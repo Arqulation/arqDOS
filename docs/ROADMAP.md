@@ -21,7 +21,8 @@ description and a test of the machine. No CPU yet, so nothing runs.
   386, 486, Pentium) as a switch. The Pentium is the newest there will be (decided 2026-12-25). Arqulators' V30 stays as it is: it steps NEC's V30MZ prefetch clock by clock with NEC's
   timings, and has no 8086 bus unit, segment caches or 32-bit registers, so most of it would have to change
   under the machines that use it. It is still useful to compare 16-bit arithmetic results with.
-- **BIOS and DOS services of our own,** if agreed: written from public documentation, no dumped code.
+- **BIOS and DOS services of our own** (decided 2026-12-25): written from public documentation, no dumped code. A real
+  DOS can be booted from the user's own disk image instead.
 - **Fonts drawn by us,** as the ROMs' can't be copied.
 
 ## 1. The first PC
@@ -83,8 +84,12 @@ by default. Our CPU stays the default and the reference, and the core builds and
 
 ## 7. SVGA and beyond
 
-S3, Tseng and VESA modes, and the Pentium, the last CPU. Not planned unless asked for: 3dfx and Windows 95.
-Waiting for his answer: the PC-98.
+S3, Tseng and VESA modes, and the Pentium with MMX, the last CPU. Not planned unless asked for: 3dfx and Windows 95.
+
+## 8. The PC-98
+
+A later machine in arqDOS (decided 2026-12-25), started any time after milestone 4: the same CPUs and disk code, with
+its own video, sound and BIOS.
 
 ## Before a GitHub repository
 
