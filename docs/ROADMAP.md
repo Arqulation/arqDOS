@@ -6,7 +6,7 @@ What is to be done, in order. A milestone is finished when its checks pass on x8
 
 The skeleton: the machine's clock and memory, whole and quick save states, the libretro core, the app's
 description and a test of the machine. The 8086's instructions (`cpu/x86` in Arqulators, on its branch `x86`) match the
-measured chip in the 8086 v2 minimal set, undefined flags and opcodes included. It has no bus timing and isn't in the machine
+measured chip in all 1,386,714 tests of the 8086 v2 core, supplemental and undefined sets, flags included. It has no bus timing and isn't in the machine
 yet, so nothing runs.
 
 ## The design
