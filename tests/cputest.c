@@ -26,7 +26,23 @@ static void put(uint32_t at, uint8_t data) {
 	}
 }
 
+// What the bus and the queue do in each clock, as the sets record it
+static struct Clock { uint8_t cycle, t, queue; } trace[4096];
+static unsigned clocks;
+static bool wide = true;
+
+static void tick(unsigned cycle, unsigned t, unsigned queue) {
+	if (clocks < sizeof(trace) / sizeof(*trace)) {
+		// (The status pins are passive again from T3)
+		trace[clocks] = (struct Clock) { t == 1 || t == 2 ? (uint8_t) cycle : 0, (uint8_t) t, (uint8_t) queue };
+	}
+	clocks++;
+}
+
 #define x86 cpu
+#define X86_WIDE wide
+#define X86_CLOCK(cycle, t, queue) tick(cycle, t, queue)
+#define X86_WAITS(cycle) 0
 #define X86_READ8(at) memory[at]
 #define X86_READ16(at) (memory[at] | memory[(at) + 1] << 8)
 #define X86_WRITE8(at, data) put(at, data)
@@ -92,7 +108,9 @@ static void registers(const uint8_t* p, uint16_t* out) {
 	}
 }
 
-static unsigned long tests, failed, undefined;
+static unsigned long tests, failed, undefined, mistimed;
+static bool timing;
+static unsigned shown = 1;
 
 static uint8_t* unpack(const char* path, size_t* size) {
 	gzFile const f = gzopen(path, "rb");
@@ -116,7 +134,7 @@ static void run(const char* path) {
 	size_t size;
 	uint8_t* const data = unpack(path, &size);
 	const char* const name = strrchr(path, '/') ? strrchr(path, '/') + 1 : path;
-	unsigned long count = 0, bad = 0, soft = 0;
+	unsigned long count = 0, bad = 0, soft = 0, off = 0, late = 0;
 	const uint8_t* const end = data + size;
 	uint32_t n = 0;
 	for (const uint8_t* p = data; data && end - p >= 8; p += 8 + n) {
@@ -160,12 +178,25 @@ static void run(const char* path) {
 			memory[u32(ram + 4 + i * 5) & 0xfffff] = ram[8 + i * 5];
 		}
 		writes = 0;
+		clocks = 0;
+		uint32_t queueSize = 0, cycleSize = 0;
+		const uint8_t* const queue = chunk(init, init + initSize, "QUEU", &queueSize);
+		const uint8_t* const cycles = chunk(t, e, "CYCL", &cycleSize);
+		if (queue) {
+			cpu.queued = (uint8_t) u32(queue);
+			memcpy(cpu.queue, queue + 4, cpu.queued <= 6 ? cpu.queued : 6);
+		}
+		cpu.rested = 1;
 		// (A test of several instructions has them all in its name)
 		x86Instruction();
 		for (uint32_t i = 4; text && i < textSize; i++) {
 			if (text[i] == ';') {
 				x86Instruction();
 			}
+		}
+		// (A recording ends where the next instruction's first byte is read)
+		while (!cpu.queued && !cpu.halted && clocks < sizeof(trace) / sizeof(*trace)) {
+			x86Work_(1);
 		}
 		char why[512] = "";
 		size_t w = 0;
@@ -199,6 +230,30 @@ static void run(const char* path) {
 			}
 		}
 		count++;
+		if (timing && cycles) {
+			unsigned const all = u32(cycles);
+			bool same = all == clocks;
+			for (unsigned i = 0; i < all && i < clocks && same; i++) {
+				const uint8_t* const c = cycles + 4 + i * 15;
+				static const uint8_t kinds[8] = { X86_ACK, X86_IN, X86_OUT, X86_HALT, X86_FETCH, X86_READ, X86_WRITE, X86_IDLE };
+				same = trace[i].cycle == kinds[c[11] & 7] && trace[i].t == c[12] && trace[i].queue == (c[13] & 3);
+			}
+			if (!same && !any) {
+				if (late++ < shown) {
+					printf("%s #%u %.*s: %u clocks, not %u\n", name, u32(p + 8), text ? (int) textSize - 4 : 0, text ? (const char*) text + 4 : "", clocks, all);
+					for (int k = 0; k < 2; k++) {
+						printf(k ? "  is  " : "  want");
+						for (unsigned i = 0; i < (k ? clocks : all) && i < 90; i++) {
+							const uint8_t* const c = cycles + 4 + i * 15;
+							struct Clock const w = k ? trace[i] : (struct Clock) { (uint8_t) "\6\4\5\7\1\2\3\0"[c[11] & 7], c[12], c[13] & 3 };
+							printf(" %c%c%c", ".CRWIOAH"[w.cycle & 7], "i1234w"[w.t % 6], " FES"[w.queue]);
+						}
+						printf("\n");
+					}
+				}
+			}
+			off += !same;
+		}
 		if (any) {
 			if ((hard ? bad : soft) < 2) {
 				printf("%s #%u %.*s:%s%s\n", name, u32(p + 8), text ? (int) textSize - 4 : 0, text ? (const char*) text + 4 : "", hard ? "" : " (undefined)", why);
@@ -215,6 +270,10 @@ static void run(const char* path) {
 	if (bad || soft || !count) {
 		printf("%s: %lu of %lu failed, %lu more differ where undefined\n", name, bad, count, soft);
 	}
+	if (off) {
+		printf("%s: %lu of %lu mistimed\n", name, off, count);
+	}
+	mistimed += off;
 	failed += !count;
 	tests += count;
 	failed += bad;
@@ -224,8 +283,15 @@ static void run(const char* path) {
 
 int main(int argc, char** argv) {
 	for (int i = 1; i < argc; i++) {
+		if (argv[i][0] == '-') {   // -t: the timing too; -8: an 8088; -n4: how many mistimed ones to show a file
+			timing = timing || argv[i][1] == 't';
+			wide = wide && argv[i][1] != '8';
+			shown = argv[i][1] == 'n' ? (unsigned) atoi(argv[i] + 2) : shown;
+			continue;
+		}
 		run(argv[i]);
 	}
-	printf("%lu tests, %lu failed, %lu more differ where undefined\n", tests, failed, undefined);
-	return failed || !tests;
+	printf("%lu tests, %lu failed, %lu more differ where undefined", tests, failed, undefined);
+	printf(timing ? ", %lu mistimed\n" : "\n", mistimed);
+	return failed || mistimed || !tests;
 }
