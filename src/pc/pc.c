@@ -1,0 +1,152 @@
+/* Copyright (c) 2026 Magnominus
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later */
+#include "pc.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+bool pcCreate(struct Pc* pc, uint32_t ramSize) {
+	memset(pc, 0, sizeof(*pc));
+	if (ramSize < PC_RAM_LEAST || ramSize > PC_RAM_MOST || ramSize & ((1u << PC_PAGE) - 1)) {
+		return false;
+	}
+	pc->ram = calloc(1, ramSize);
+	pc->touched = malloc(ramSize >> PC_PAGE);
+	if (!pc->ram || !pc->touched) {
+		pcDestroy(pc);
+		return false;
+	}
+	pc->ramSize = ramSize;
+	pcPower(pc);
+	return true;
+}
+
+void pcDestroy(struct Pc* pc) {
+	free(pc->ram);
+	free(pc->touched);
+	pc->ram = pc->touched = NULL;
+	pc->ramSize = 0;
+}
+
+void pcPower(struct Pc* pc) {
+	memset(&pc->m, 0, sizeof(pc->m));
+	memset(pc->ram, 0, pc->ramSize);
+	memset(pc->touched, 0xff, pc->ramSize >> PC_PAGE);
+	memset(pc->picture, 0, sizeof(pc->picture));
+	pc->soundCount = 0;
+}
+
+// The samples due by a clock: 48000 to 315000000 / 22, which is 44 to 13125
+static uint64_t samplesBy(uint64_t clock) {
+	return clock / 13125 * 44 + clock % 13125 * 44 / 13125;
+}
+
+void pcRunFrame(struct Pc* pc) {
+	struct PcState* const m = &pc->m;
+	m->frameEnd += PC_FRAME_CLOCKS;
+	m->clock = m->frameEnd;          // (nothing runs in it yet)
+	uint64_t const due = samplesBy(m->clock);
+	pc->soundCount = (unsigned) (due - m->samples);
+	memset(pc->sound, 0, pc->soundCount * 2 * sizeof(int16_t));
+	m->samples = due;
+}
+
+// --- Save states: a header, struct PcState and the memory
+
+enum { STATE_MAGIC = 0x534f4441, STATE_VERSION = 1 };   // "ADOS"
+
+struct Header {
+	uint32_t magic, version, ramSize;
+	uint32_t mark;                   // which quick state it is, 0 for any other
+};
+enum { MEMORY_AT = sizeof(struct Header) + sizeof(struct PcState) };
+
+size_t pcStateSize(const struct Pc* pc) { return MEMORY_AT + pc->ramSize; }
+
+static void saveRest(const struct Pc* pc, uint8_t* out, uint32_t mark) {
+	struct Header const header = { STATE_MAGIC, STATE_VERSION, pc->ramSize, mark };
+	memcpy(out, &header, sizeof(header));
+	memcpy(out + sizeof(header), &pc->m, sizeof(pc->m));
+}
+
+void pcSaveState(struct Pc* pc, uint8_t* out) {
+	saveRest(pc, out, 0);
+	memcpy(out + MEMORY_AT, pc->ram, pc->ramSize);
+}
+
+// The place whose quick state is still at this address, or -1
+static int placeOf(const struct Pc* pc, const uint8_t* at) {
+	for (int i = 0; i < PC_PLACES; i++) {
+		if (pc->places[i].at == at && pc->places[i].mark) {
+			struct Header header;
+			memcpy(&header, at, sizeof(header));
+			return header.magic == STATE_MAGIC && header.version == STATE_VERSION && header.ramSize == pc->ramSize &&
+				header.mark == pc->places[i].mark ? i : -1;
+		}
+	}
+	return -1;
+}
+
+void pcSaveQuick(struct Pc* pc, uint8_t* out) {
+	int place = placeOf(pc, out);
+	bool const known = place >= 0;
+	if (!known) {
+		place = (int) (pc->marks % PC_PLACES);
+		for (int i = 0; i < PC_PLACES; i++) {
+			if (pc->places[i].at == out) {
+				place = i;
+			}
+		}
+	}
+	uint8_t const bit = (uint8_t) (1u << place);
+	for (uint32_t n = 0; n < pc->ramSize >> PC_PAGE; n++) {
+		if (!known || (pc->touched[n] & bit)) {
+			memcpy(out + MEMORY_AT + ((size_t) n << PC_PAGE), pc->ram + ((size_t) n << PC_PAGE), 1u << PC_PAGE);
+			pc->touched[n] &= (uint8_t) ~bit;
+		}
+	}
+	pc->marks = pc->marks + 1 ? pc->marks + 1 : 1;
+	pc->places[place].at = out;
+	pc->places[place].mark = pc->marks;
+	saveRest(pc, out, pc->marks);
+}
+
+// A made-up state's numbers brought into the range the machine gives them; one it saved itself is unchanged
+static void loaded(struct Pc* pc) {
+	struct PcState* const m = &pc->m;
+	m->frameEnd &= UINT64_MAX >> 8;
+	if (m->clock > m->frameEnd || m->frameEnd - m->clock > PC_FRAME_CLOCKS) {
+		m->clock = m->frameEnd;
+	}
+	if (m->samples != samplesBy(m->clock)) {
+		m->samples = samplesBy(m->clock);
+	}
+}
+
+bool pcLoadState(struct Pc* pc, const uint8_t* in, size_t size) {
+	struct Header header;
+	if (size < pcStateSize(pc)) {
+		return false;
+	}
+	memcpy(&header, in, sizeof(header));
+	if (header.magic != STATE_MAGIC || header.version != STATE_VERSION || header.ramSize != pc->ramSize) {
+		return false;
+	}
+	memcpy(&pc->m, in + sizeof(header), sizeof(pc->m));
+	loaded(pc);
+	int const place = placeOf(pc, in);
+	if (place < 0) {
+		memcpy(pc->ram, in + MEMORY_AT, pc->ramSize);
+		memset(pc->touched, 0xff, pc->ramSize >> PC_PAGE);
+		return true;
+	}
+	uint8_t const bit = (uint8_t) (1u << place);
+	for (uint32_t n = 0; n < pc->ramSize >> PC_PAGE; n++) {
+		if (pc->touched[n] & bit) {
+			memcpy(pc->ram + ((size_t) n << PC_PAGE), in + MEMORY_AT + ((size_t) n << PC_PAGE), 1u << PC_PAGE);
+			pc->touched[n] = (uint8_t) ~bit;   // (changed for every other place)
+		}
+	}
+	return true;
+}

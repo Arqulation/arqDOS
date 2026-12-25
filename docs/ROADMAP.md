@@ -1,0 +1,91 @@
+# arqDOS roadmap
+
+What is to be done, in order. A milestone is finished when its checks pass on x86-64 and 64-bit ARM.
+
+## Where it stands
+
+The skeleton: the machine's clock and memory, whole and quick save states, the libretro core, the app's
+description and a test of the machine. No CPU yet, so nothing runs.
+
+## The design
+
+- **One clock.** The PC's 14.318 MHz crystal, counted from power-on. Every chip is run up to the CPU's
+  access. A faster CPU gets its own ratio to that clock, never the host's time.
+- **Repeatable.** The DOS date and time start from a fixed date and follow the emulated clock. A choice to
+  start from the real date can come later, off by default, and never in netplay.
+- **Memory changes are tracked by 4 KB page.** A state for running ahead copies only the pages written since
+  the last one in the same place, as arqPALM does. Everything that writes to the RAM marks its page: the CPU,
+  DMA, and later the recompiler.
+- **The user's files are only read.** What a game writes is kept beside the saves.
+- **One CPU core for the family,** `cpu/x86` in Arqulators on its own branch, with its generation (8086, 286,
+  386, 486) as a switch. Arqulators' V30 stays as it is: it steps NEC's V30MZ prefetch clock by clock with NEC's
+  timings, and has no 8086 bus unit, segment caches or 32-bit registers, so most of it would have to change
+  under the machines that use it. It is still useful to compare 16-bit arithmetic results with.
+- **BIOS and DOS services of our own,** if agreed: written from public documentation, no dumped code.
+- **Fonts drawn by us,** as the ROMs' can't be copied.
+
+## 1. The first PC
+
+1. The 8086 and 8088 with their prefetch queue and bus timing, then the 286 in real mode. Checked against the
+   published single-instruction tests, flags and undefined opcodes included.
+2. The 8259, 8253, 8237, 8255 and the keyboard, each with a test from its data sheet.
+3. MDA and CGA from Arqulators' 6845, then EGA. Text, graphics, and the CGA's composite colours.
+4. The BIOS and DOS services, a program loader for .COM and .EXE, and files straight from a zip.
+5. The keyboard, the on-screen keyboard and pad buttons as keys, from Arqulators' `keys` and `osk`.
+
+Check: small games start from a zip, answer keys, and give the same frames on both architectures.
+
+## 2. The 386 and 486
+
+1. Protected mode on the 286 and 386: descriptors, privilege, task switches, faults.
+2. Paging, virtual 8086 mode, the 387 and the 486's FPU with 80-bit results.
+3. XMS, EMS and a DPMI host.
+4. VGA, by its registers: unchained modes, split screen, panning, palette changes in the frame.
+
+Check: a protected-mode CPU test program, then games that use DOS extenders.
+
+## 3. Sound and controls
+
+PC speaker, Tandy (`snd/sn76489`), AdLib (`snd/opl`), Sound Blaster to the SB16 with DMA, MPU-401, MT-32
+(its ROMs from the system folder), Gravis Ultrasound. Joystick and mouse.
+
+## 4. Disks
+
+Hard disk and floppy images (`floppy/`), CD images with audio tracks (`disc/`), swapping (`libretro/disks`),
+written sectors and files kept beside the saves.
+
+## 5. A game just starts
+
+What to run in a zip, the machine and its speed. General rules checked over the library, with a table entry
+only where a file is known to be wrong. Pads to keys and mouse.
+
+## 6. Speed
+
+Measure the interpreter on the RK3566 first. Then a recompiler laid out like arqGBA's, for AArch64, x86-64 and
+32-bit ARM, checked block by block against the interpreter.
+
+### FEX, opt in
+
+Decided 2026-12-25: use FEX (MIT), which translates x86 to ARM64, as an option that is off
+by default. Our CPU stays the default and the reference, and the core builds and is complete without FEX.
+
+- **Where it fits:** 32-bit protected-mode programs under a DOS extender on a 64-bit ARM device, which are the
+  heaviest games. FEX is made for user-mode programs.
+- **What stays with our CPU:** real mode, virtual 8086 mode, ring 0, and anything that faults or touches a
+  chip. With our own DPMI host, a game's code can be at ring 3 and enter the host only at known points.
+- **To find out first,** from FEX's source and a small test program: 16-bit segments and segment limits, games
+  whose own extender runs at ring 0, paging, self-modifying code, x87 precision, stopping after a given number
+  of instructions, and reading the whole CPU state out for a save state.
+- **Cost:** a large C++ library, so an optional part of the build with its licence file. ARM64 only.
+- **If it can't be repeatable to the cycle,** the option says so and it is off in netplay and run-ahead.
+- **Order:** after milestone 2, when there is a 386 to compare it with. Our recompiler is still needed for
+  32-bit ARM, x86-64 and 16-bit code, so FEX's gain is measured against it before more is built on it.
+
+## 7. SVGA and beyond
+
+S3, Tseng and VESA modes, then whatever is chosen of the Pentium with MMX, 3dfx, Windows 95 and the PC-98.
+
+## Before a GitHub repository
+
+The nightly and release workflows from arqCLSC, an icon, and the options in the layout of Arqulators'
+docs/OPTIONS.md, checked with its `optcheck`.

@@ -1,0 +1,67 @@
+cmake_minimum_required(VERSION 3.13)
+project(arqDOS C)
+
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_C_EXTENSIONS ON)
+if(NOT CMAKE_BUILD_TYPE)
+	set(CMAKE_BUILD_TYPE Release)
+endif()
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+add_compile_options(-Wall -Wextra -Wno-unused-parameter)
+
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "^arm" AND NOT CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
+	include(CheckCSourceCompiles)
+	check_c_source_compiles("#if !defined(__ARM_ARCH) || __ARM_ARCH < 7 || __ARM_ARCH_PROFILE == 'M'
+#error not ARMv7-A or later
+#endif
+int main(void) { return 0; }" ARQ_DOS_THUMB2)
+	# Thumb-2's smaller machine code improves i-cache locality and cuts the binary's size
+	if(ARQ_DOS_THUMB2)
+		add_compile_options(-mthumb)
+		add_link_options(-mthumb)
+	endif()
+endif()
+
+# Arqulators, from the arqulators submodule (git submodule update --init): libretro.h and the libretro
+# core's files, and the app.
+if(NOT EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/arqulators/CMakeLists.txt)
+	message(FATAL_ERROR "arqDOS builds with the arqulators submodule: git submodule update --init")
+endif()
+add_subdirectory(arqulators)
+
+add_library(arq_dos STATIC src/pc/pc.c)
+target_include_directories(arq_dos PUBLIC src)
+target_compile_options(arq_dos PRIVATE -O3 -falign-functions=64)
+include(CheckIPOSupported)
+check_ipo_supported(RESULT ipo)
+if(ipo)
+	set_property(TARGET arq_dos PROPERTY INTERPROCEDURAL_OPTIMIZATION TRUE)
+endif()
+
+# The libretro core, with Arqulators' libretro pieces
+add_library(arq_dos_libretro SHARED libretro/libretro.c)
+if(ANDROID)
+	set_target_properties(arq_dos_libretro PROPERTIES OUTPUT_NAME arq_dos_libretro_android)
+endif()
+target_link_libraries(arq_dos_libretro arq_dos arqulators-libretro ZLIB::ZLIB m)
+set_target_properties(arq_dos_libretro PROPERTIES PREFIX "")
+target_link_options(arq_dos_libretro PRIVATE -Wl,--version-script=${ARQULATORS_LINK_SCRIPT} -Wl,--no-undefined)
+
+# arq_dos, the standalone app: Arqulators' (arqulators/app) with the core linked in, named by app.cmake
+option(ARQ_DOS_APP "Build arq_dos, the standalone SDL2 app" OFF)
+if(ARQ_DOS_APP)
+	arqulators_app(arq_dos-app DESCRIPTOR ${CMAKE_CURRENT_SOURCE_DIR}/app.cmake
+		SOURCES libretro/libretro.c app/hooks.c INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/libretro
+		LIBS arq_dos arqulators-libretro)
+endif()
+
+# Drives the libretro core like a frontend and checks save states replay exactly
+add_executable(coretest tests/coretest.c)
+target_include_directories(coretest PRIVATE arqulators/libretro)
+target_link_libraries(coretest ZLIB::ZLIB dl)
+
+# The tests that need no files
+enable_testing()
+add_executable(pctest tests/pctest.c)
+target_link_libraries(pctest arq_dos)
+add_test(NAME pc COMMAND pctest)
