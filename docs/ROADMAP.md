@@ -5,7 +5,9 @@ What is to be done, in order. A milestone is finished when its checks pass on x8
 ## Where it stands
 
 The skeleton: the machine's clock and memory, whole and quick save states, the libretro core, the app's
-description and a test of the machine. No CPU yet, so nothing runs.
+description and a test of the machine. The 8086's instructions (`cpu/x86` in Arqulators, on its branch `x86`) match the
+measured chip in the 8086 v2 minimal set, undefined flags and opcodes included. It has no bus timing and isn't in the machine
+yet, so nothing runs.
 
 ## The design
 
