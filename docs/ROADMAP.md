@@ -18,7 +18,7 @@ description and a test of the machine. No CPU yet, so nothing runs.
   DMA, and later the recompiler.
 - **The user's files are only read.** What a game writes is kept beside the saves.
 - **One CPU core for the family,** `cpu/x86` in Arqulators on its own branch, with its generation (8086, 286,
-  386, 486) as a switch. Arqulators' V30 stays as it is: it steps NEC's V30MZ prefetch clock by clock with NEC's
+  386, 486, Pentium) as a switch. The Pentium is the newest there will be (decided 2026-12-25). Arqulators' V30 stays as it is: it steps NEC's V30MZ prefetch clock by clock with NEC's
   timings, and has no 8086 bus unit, segment caches or 32-bit registers, so most of it would have to change
   under the machines that use it. It is still useful to compare 16-bit arithmetic results with.
 - **BIOS and DOS services of our own,** if agreed: written from public documentation, no dumped code.
@@ -83,7 +83,8 @@ by default. Our CPU stays the default and the reference, and the core builds and
 
 ## 7. SVGA and beyond
 
-S3, Tseng and VESA modes, then whatever is chosen of the Pentium with MMX, 3dfx, Windows 95 and the PC-98.
+S3, Tseng and VESA modes, and the Pentium, the last CPU. Not planned unless asked for: 3dfx and Windows 95.
+Waiting for his answer: the PC-98.
 
 ## Before a GitHub repository
 
