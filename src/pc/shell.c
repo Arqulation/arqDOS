@@ -680,7 +680,8 @@ void pcShellStart(struct Pc* pc) {
 void pcShell(struct Pc* pc) {
 	struct PcDos* const d = &pc->m.dos;
 	pcShellFrame(pc);
-	for (unsigned n = 0; n < 1000; n++) {
+	// (Some batch files start themselves for ever: so many lines, and then the next interrupt is waited for)
+	for (unsigned n = 0; n < 32; n++) {
 		char line[PC_LINE], full[PC_LINE];
 		struct PcBatch* const b = running(pc);
 		uint16_t key;
