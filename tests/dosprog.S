@@ -170,6 +170,12 @@ parent:
 	cmp bl, dh
 	je 1b
 	// What hooks the timer may use AX, DX and DS
+	push es
+	mov ax, 0x351c
+	int 0x21
+	mov cs:[ticks], bx
+	mov cs:[ticks + 2], es
+	pop es
 	mov dx, offset hook
 	mov ax, 0x251c
 	int 0x21
@@ -187,9 +193,7 @@ parent:
 	loop 2b
 3:	pushf
 	mov ds, bp
-	mov dx, 0xf000
-	mov ds, dx
-	mov dx, 0xe000 + 21 * 32
+	lds dx, cs:[ticks]
 	mov ax, 0x251c
 	int 0x21
 	mov ds, bp
@@ -258,6 +262,7 @@ tail:	.byte 2
 	.ascii " 7\r"
 parameters: .word 0, tail, 0, 0x5c, 0, 0x6c, 0
 hooked:	.byte 0
+ticks:	.word 0, 0
 line:	.byte 10, 0
 	.space 12
 	.balign 2

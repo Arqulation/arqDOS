@@ -85,9 +85,11 @@ static inline void out16(uint16_t port, uint16_t data) {
 #include "x86.inc"
 
 // The 80286, on a card in the 8088's place as they were sold for the XT: its 8 MHz are 176 clocks to 315 of the crystal's, its
-// memory has one wait state as the PC AT's, and what is on the 8-bit bus has more. It sees the board's megabyte.
+// memory has one wait state as the PC AT's, and what is on the 8-bit bus has more. The memory past the first megabyte is
+// on the card, and with it what a PC AT has to reach it: ports 60h and 64h as its keyboard controller's, 70h and 71h, and 92h of the PS/2.
 enum { FAST_CLOCK = 315, FAST_PARTS = 176, MEMORY_WAITS = 1, SLOW_WAITS = 4 };
 static uint32_t fraction;
+static uint32_t lines;               // the address lines let through
 static uint64_t ending;              // where the CPU is to stop
 
 static inline void spend(unsigned clocks) {
@@ -100,7 +102,7 @@ static inline void spend(unsigned clocks) {
 	}
 }
 static inline uint8_t fastRead8(uint32_t at) {
-	at &= 0xfffff;
+	at &= lines;
 	if (__builtin_expect(pcIsVideo(at), 0)) {
 		spend(SLOW_WAITS);
 	}
@@ -111,7 +113,7 @@ static inline uint16_t fastRead16(uint32_t at) {
 	return (uint16_t) (fastRead8(at) | fastRead8(at + 1) << 8);
 }
 static inline void fastWrite8(uint32_t at, uint8_t data) {
-	at &= 0xfffff;
+	at &= lines;
 	if (__builtin_expect(pcIsVideo(at), 0)) {
 		spend(SLOW_WAITS);
 	}
@@ -121,8 +123,13 @@ static inline void fastWrite16(uint32_t at, uint16_t data) {
 	fastWrite8(at, (uint8_t) data);
 	fastWrite8(at + 1, (uint8_t) (data >> 8));
 }
-// Halted, nothing happens before the next thing due
+static void fastReset(void);
+// Halted, nothing happens before the next thing due. (A processor that has given up is reset by the board.)
 static void fastDoze(void) {
+	if (cpu.shut) {
+		fastReset();
+		return;
+	}
 	uint64_t const end = due < ending ? due : ending;
 	if (end > now) {
 		now = end;
@@ -147,6 +154,83 @@ static void fastDoze(void) {
 #define X86P_ACKNOWLEDGE() acknowledge()
 #include "x86p.inc"
 #undef x86
+
+static void gateLines(const struct PcState* m) { lines = m->gate.a20 ? 0xffffff : 0xefffff; }
+static void fastPower(void) {
+	x86pPower();
+	cpu.base[X86_CS] = PC_ROM;       // (the ROM is only at the end of the first megabyte)
+}
+static void fastReset(void) {
+	fastPower();
+	cpu.irq = i8259Output(&on->m.pic);
+	on->m.gate.reset = 1;
+}
+
+// The PC AT's ports: false if this isn't one
+static bool gateIn(struct PcState* m, uint16_t port, uint8_t* data) {
+	struct PcGate* const g = &m->gate;
+	switch (port) {
+	case 0x60:
+		if (g->command != 0xd0) {
+			return false;
+		}
+		g->command = 0;
+		*data = (uint8_t) (0xcd | g->a20 << 1);
+		return true;
+	case 0x64: *data = (uint8_t) (0x14 | (g->command == 0xd0 || m->keyboard.full)); return true;
+	case 0x70: return true;
+	case 0x71: {
+		uint32_t const more = (on->ramSize >> 10) - 1024;
+		switch (g->index) {
+		case 0x0f: *data = g->shutdown; break;
+		case 0x15: *data = (uint8_t) (PC_LOW_RAM >> 10 & 0xff); break;
+		case 0x16: *data = PC_LOW_RAM >> 18; break;
+		case 0x17: case 0x30: *data = (uint8_t) more; break;
+		case 0x18: case 0x31: *data = (uint8_t) (more >> 8); break;
+		default: *data = 0; break;   // (there's no clock)
+		}
+		return true;
+	}
+	case 0x92: *data = (uint8_t) (g->a20 << 1); return true;
+	default: return false;
+	}
+}
+static bool gateOut(struct PcState* m, uint16_t port, uint8_t data) {
+	struct PcGate* const g = &m->gate;
+	switch (port) {
+	case 0x60:
+		if (g->command != 0xd1) {
+			return false;
+		}
+		g->command = 0;
+		g->a20 = data >> 1 & 1;
+		if (!(data & 1)) {
+			fastReset();
+		}
+		break;
+	case 0x64:
+		g->command = data == 0xd0 || data == 0xd1 ? data : 0;
+		if (data >= 0xf0 && !(data & 1)) {
+			fastReset();
+		}
+		break;
+	case 0x70: g->index = data & 0x7f; break;
+	case 0x71:
+		if (g->index == 0x0f) {
+			g->shutdown = data;
+		}
+		break;
+	case 0x92:
+		g->a20 = data >> 1 & 1;
+		if (data & 1) {
+			fastReset();
+		}
+		break;
+	default: return false;
+	}
+	gateLines(m);
+	return true;
+}
 
 // --- The keyboard: it sends while its clock isn't held and the last code has been cleared
 
@@ -330,6 +414,9 @@ static uint8_t in(uint16_t port) {
 	struct PcState* const m = &on->m;
 	uint8_t data = 0xff;
 	catchUp();
+	if (m->processor != PC_8088 && gateIn(m, port, &data)) {
+		return data;
+	}
 	switch (port >> 5 & 31) {
 	case 0: data = i8237Read(&m->dma, port & 15); break;
 	case 1: data = i8259Read(&m->pic, port & 1); break;
@@ -354,6 +441,9 @@ static uint8_t in(uint16_t port) {
 static void out(uint16_t port, uint8_t data) {
 	struct PcState* const m = &on->m;
 	catchUp();
+	if (m->processor != PC_8088 && gateOut(m, port, data)) {
+		return;
+	}
 	switch (port >> 5 & 31) {
 	case 0: i8237Write(&m->dma, port & 15, data); break;
 	case 1: i8259Write(&m->pic, port & 1, data); break;
@@ -376,13 +466,14 @@ static void out(uint16_t port, uint8_t data) {
 	case 5: m->nmiOn = data >> 7; break;
 	case 7:
 		// The ROM's own port: the service whose code this is
-		if (port == PC_SERVICE_PORT && cpu.s[X86_CS] == PC_ROM >> 4 && pcServiceAt(cpu.ip) >= 0) {
+		if (port == PC_SERVICE_PORT && cpu.s[X86_CS] == PC_ROM >> 4 && !(cpu.cr0 & X86_PE) && pcServiceAt(cpu.ip) >= 0) {
 			videoRun(on, now);
 			m->cpu = cpu;
 			pcService(on, pcServiceAt(cpu.ip));
 			cpu = m->cpu;
 			if (m->processor != PC_8088) {
 				cpu.flags = (cpu.flags & (X86_ARITHMETIC | X86_TF | X86_IF | X86_DF)) | 2;
+				gateLines(m);
 			}
 		}
 		break;
@@ -415,7 +506,7 @@ void pcBoardPower(struct Pc* pc) {
 	if (m->processor == PC_8088) {
 		x86Power();
 	} else {
-		x86pPower();
+		fastPower();
 	}
 	m->cpu = cpu;
 	i8253Power(&m->pit, false);
@@ -446,6 +537,7 @@ void pcBoardRun(struct Pc* pc, uint64_t until) {
 	busFree = m->busFree;
 	catchUp();
 	fraction = m->fraction;
+	gateLines(m);
 	ending = until;
 	if (m->processor != PC_8088) {
 		x86pRun();
@@ -514,4 +606,6 @@ void pcBoardLoaded(struct Pc* pc) {
 		m->pages[n] &= 15;
 	}
 	m->nmiOn = m->nmiOn != 0;
+	m->gate.a20 = m->processor != PC_8088 && m->gate.a20;
+	m->gate.reset = m->gate.reset != 0;
 }

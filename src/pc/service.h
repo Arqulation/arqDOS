@@ -15,6 +15,7 @@ enum { PC_SERVICE_PORT = 0xe6, PC_SERVICES = 0xe000, PC_SERVICE_SIZE = 32, PC_SE
 enum PcServices {
 	PC_BOOT, PC_SHELL, PC_DIVIDE, PC_TIMER, PC_KEYBOARD, PC_VIDEO, PC_EQUIPMENT, PC_MEMORY, PC_DISKS, PC_SERIAL, PC_CASSETTE,
 	PC_KEYS, PC_PRINTER, PC_TIME, PC_DOS_END, PC_DOS, PC_ABSOLUTE, PC_DOS_STAY, PC_FAST_OUT, PC_DOS_BREAK,
+	PC_MULTIPLEX, PC_XMS,
 	PC_SERVICE_COUNT,
 	PC_CRITICAL = PC_SERVICE_COUNT, PC_NOTHING, PC_NO_IRQ, PC_ROUTINES,   // (these need nothing of ours)
 };
@@ -49,12 +50,14 @@ typedef uint16_t __attribute__((may_alias)) PcHalf;
 #define DH R8(X86_DX, 1)
 #define SEG(n) (pc->m.cpu.s[n])
 
-static inline uint32_t pcAt(uint16_t segment, uint32_t offset) { return (((uint32_t) segment << 4) + (offset & 0xffff)) & 0xfffff; }
-static inline uint8_t get8(const struct Pc* pc, uint16_t segment, uint32_t offset) { return pcRead8(pc, pcAt(segment, offset)); }
+static inline uint32_t pcAt(const struct Pc* pc, uint16_t segment, uint32_t offset) {
+	return (((uint32_t) segment << 4) + (offset & 0xffff)) & (pc->m.gate.a20 ? 0x1fffff : 0xfffff);
+}
+static inline uint8_t get8(const struct Pc* pc, uint16_t segment, uint32_t offset) { return pcRead8(pc, pcAt(pc, segment, offset)); }
 static inline uint16_t get16(const struct Pc* pc, uint16_t segment, uint32_t offset) {
 	return (uint16_t) (get8(pc, segment, offset) | get8(pc, segment, offset + 1) << 8);
 }
-static inline void put8(struct Pc* pc, uint16_t segment, uint32_t offset, uint8_t data) { pcWrite8(pc, pcAt(segment, offset), data); }
+static inline void put8(struct Pc* pc, uint16_t segment, uint32_t offset, uint8_t data) { pcWrite8(pc, pcAt(pc, segment, offset), data); }
 static inline void put16(struct Pc* pc, uint16_t segment, uint32_t offset, uint16_t data) {
 	put8(pc, segment, offset, (uint8_t) data);
 	put8(pc, segment, offset + 1, (uint8_t) (data >> 8));
@@ -94,6 +97,12 @@ void pcKeyTaken(struct Pc* pc);
 // video.c
 void pcVideo(struct Pc* pc);
 void pcCardRom(uint8_t* rom);                        // the EGA's: its fonts, and what programs know the card by
+// xms.c
+void pcXmsStart(struct Pc* pc);
+void pcXmsLoaded(struct Pc* pc);
+void pcXms(struct Pc* pc);
+void pcMultiplex(struct Pc* pc);                     // INT 2Fh
+bool pcExtendedMemory(struct Pc* pc);                // INT 15h, functions 87h and 88h: whether it was one of them
 // dos.c
 void pcDosStart(struct Pc* pc);
 void pcDosLoaded(struct Pc* pc);

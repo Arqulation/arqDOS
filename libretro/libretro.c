@@ -176,7 +176,7 @@ static struct retro_core_option_v2_category categories[] = {
 	{ NULL, NULL, NULL },
 };
 static struct retro_core_option_v2_definition optionDefinitions[] = {
-	{ "arq_dos_cpu", "Processor", NULL, "The 8088 is the first PC's, and early games are timed for it. The 80286 is several times as fast, for later ones. Applies on Restart.", NULL,
+	{ "arq_dos_cpu", "Processor", NULL, "The 8088 is the first PC's, and early games are timed for it. The 80286 is several times as fast, for later ones. Applies on Restart. The 80286 also has 4 MB of memory, when it is chosen before the game is opened.", NULL,
 		"system", { { "8088", "8088 (4.77 MHz)" }, { "80286", "80286 (8 MHz)" }, { NULL, NULL } }, "8088" },
 	{ "arq_dos_video", "Graphics Card", NULL, "EGA has 16 colors and up to 640x350, and shows nearly all CGA games too. CGA has 4 colors, and suits a few early games better. Applies on Restart.", NULL,
 		"system", { { "ega", "EGA" }, { "cga", "CGA" }, { NULL, NULL } }, "ega" },
@@ -231,9 +231,12 @@ static void giveOptions(void) {
 	environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2, &options);
 }
 
-static void readOptions(void) {
+static uint8_t chosenProcessor(void) {
 	struct retro_variable processor = { "arq_dos_cpu", NULL };
-	pc.processor = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &processor) && processor.value && !strcmp(processor.value, "80286") ? PC_80286 : PC_8088;
+	return environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &processor) && processor.value && !strcmp(processor.value, "80286") ? PC_80286 : PC_8088;
+}
+static void readOptions(void) {
+	pc.processor = chosenProcessor();
 	struct retro_variable video = { "arq_dos_video", NULL };
 	pc.card = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &video) && video.value && !strcmp(video.value, "cga") ? PC_CARD_CGA : PC_CARD_EGA;
 	struct retro_variable osk = { "arq_dos_osk", NULL };
@@ -425,7 +428,8 @@ bool retro_load_game(const struct retro_game_info* game) {
 		return false;
 	}
 	struct PcContent const content = { .count = memberCount, .name = memberName, .size = memberSize, .read = memberRead };
-	if (!pcCreate(&pc, 1 << 20) || !pcDiskGive(&pc, &content)) {
+	// (The memory is in the save states, whose size may not change while the game is open)
+	if (!pcCreate(&pc, chosenProcessor() == PC_8088 ? 1 << 20 : 4 << 20) || !pcDiskGive(&pc, &content)) {
 		pcDestroy(&pc);
 		closeFiles();
 		arqLoadError(environ_cb, logger, "arqDOS", "there isn't enough memory for the PC's");

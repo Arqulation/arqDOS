@@ -68,7 +68,7 @@ void pcRunFrame(struct Pc* pc) {
 
 // --- Save states: a header, struct PcState and the memory
 
-enum { STATE_MAGIC = 0x534f4441, STATE_VERSION = 8 };   // "ADOS"
+enum { STATE_MAGIC = 0x534f4441, STATE_VERSION = 9 };   // "ADOS"
 
 struct Header {
 	uint32_t magic, version, ramSize;
@@ -139,6 +139,7 @@ static void loaded(struct Pc* pc) {
 	m->fraction %= 176;
 	pcBoardLoaded(pc);
 	pcDosLoaded(pc);
+	pcXmsLoaded(pc);
 }
 
 bool pcLoadState(struct Pc* pc, const uint8_t* in, size_t size) {

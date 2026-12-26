@@ -22,6 +22,7 @@ static void routine(uint8_t* rom, unsigned n, const uint8_t* code, unsigned size
 void pcServiceRom(uint8_t* rom) {
 	static uint8_t const plain[] = { 0xe6, PC_SERVICE_PORT, 0xcf };         // out; iret
 	static uint8_t const absolute[] = { 0xe6, PC_SERVICE_PORT, 0xcb };      // out; retf (the flags stay on the stack)
+	static uint8_t const far[] = { 0xeb, 0x03, 0x90, 0x90, 0x90, 0xe6, PC_SERVICE_PORT, 0xcb };   // jmp over; three nops; over: out; retf
 	static uint8_t const timer[] = {
 		// (What hooks INT 1Ch may use AX, DX and DS, and finds the BIOS's data in DS)
 		0xfb, 0x1e, 0x50, 0x52, 0xb8, 0x40, 0x00, 0x8e, 0xd8,                // sti; push ds; push ax; push dx; mov ax,40h; mov ds,ax
@@ -41,6 +42,7 @@ void pcServiceRom(uint8_t* rom) {
 		routine(rom, n, plain, sizeof(plain));
 	}
 	routine(rom, PC_ABSOLUTE, absolute, sizeof(absolute));
+	routine(rom, PC_XMS, far, sizeof(far));
 	routine(rom, PC_TIMER, timer, sizeof(timer));
 	routine(rom, PC_KEYBOARD, keyboard, sizeof(keyboard));
 	routine(rom, PC_CRITICAL, critical, sizeof(critical));
@@ -70,6 +72,23 @@ static void vector(struct Pc* pc, unsigned n, int routine) {
 	put16(pc, 0, n * 4 + 2, PC_ROM >> 4);
 }
 
+// After a reset of the processor alone a program may have asked to go on where 40h:67h says
+static bool resume(struct Pc* pc) {
+	struct PcGate* const g = &pc->m.gate;
+	uint8_t const why = g->reset ? g->shutdown : 0;
+	g->reset = g->shutdown = 0;
+	if (why != 0x05 && why != 0x0a) {
+		return false;
+	}
+	if (why == 0x05) {
+		pcBoardOut(pc, 0x20, 0x20);
+	}
+	uint16_t const ip = bda16(pc, 0x67);
+	setSegment(pc, X86_CS, bda16(pc, 0x69));
+	pc->m.cpu.ip = ip;
+	return true;
+}
+
 static void boot(struct Pc* pc) {
 	static uint8_t const chips[][2] = {
 		{ 0xa0, 0x00 }, { 0x63, 0x99 }, { 0x61, 0xc8 }, { 0x61, 0x48 },      // no NMI; the 8255, and the keyboard cleared
@@ -83,8 +102,12 @@ static void boot(struct Pc* pc) {
 		{ 0x00, PC_DIVIDE }, { 0x08, PC_TIMER }, { 0x09, PC_KEYBOARD }, { 0x10, PC_VIDEO }, { 0x11, PC_EQUIPMENT }, { 0x12, PC_MEMORY },
 		{ 0x13, PC_DISKS }, { 0x14, PC_SERIAL }, { 0x15, PC_CASSETTE }, { 0x16, PC_KEYS }, { 0x17, PC_PRINTER }, { 0x18, PC_BOOT },
 		{ 0x19, PC_BOOT }, { 0x1a, PC_TIME }, { 0x20, PC_DOS_END }, { 0x21, PC_DOS }, { 0x22, PC_SHELL }, { 0x23, PC_DOS_BREAK },
-		{ 0x24, PC_CRITICAL }, { 0x25, PC_ABSOLUTE }, { 0x26, PC_ABSOLUTE }, { 0x27, PC_DOS_STAY }, { 0x29, PC_FAST_OUT },
+		{ 0x24, PC_CRITICAL }, { 0x25, PC_ABSOLUTE }, { 0x26, PC_ABSOLUTE }, { 0x27, PC_DOS_STAY }, { 0x29, PC_FAST_OUT }, { 0x2f, PC_MULTIPLEX },
 	};
+	if (resume(pc)) {
+		return;
+	}
+	pcXmsStart(pc);
 	for (unsigned n = 0; n < 0x700; n++) {
 		pcWrite8(pc, n, 0);
 	}
@@ -357,11 +380,16 @@ void pcService(struct Pc* pc, int service) {
 			setFlag(pc, X86_CF, false);
 			break;
 		}
+		if (pcExtendedMemory(pc)) {
+			break;
+		}
 		AH = 0x86;
 		setFlag(pc, X86_CF, true);
 		break;
 	case PC_KEYS: keys(pc); break;
 	case PC_TIME: timeOfDay(pc); break;
+	case PC_MULTIPLEX: pcMultiplex(pc); break;
+	case PC_XMS: pcXms(pc); break;
 	default: pcDosService(pc, service); break;
 	}
 }

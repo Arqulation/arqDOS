@@ -72,6 +72,32 @@ struct PcJoystick {
 	uint8_t reserved[3];
 };
 
+// What the 80286's board has of a PC AT's: address line 20's gate, and a reset of the processor alone, which is how it leaves
+// protected mode
+struct PcGate {
+	uint8_t a20;                     // the line is let through; low, a megabyte's odd multiples are the even ones
+	uint8_t command;                 // the keyboard controller's, still to have its byte: D0h to be read, D1h to be written
+	uint8_t index;                   // of the clock chip's memory
+	uint8_t shutdown;                // its byte 0Fh: what the BIOS does after a reset
+	uint8_t reset;                   // the processor was, and the BIOS hasn't seen it yet
+	uint8_t reserved[3];
+};
+
+// The XMS driver's
+enum { PC_XMS_BLOCKS = 32 };
+struct PcXmsBlock {
+	uint32_t base, size;             // in KB
+	uint8_t used, locks;
+	uint8_t reserved[2];
+};
+struct PcXms {
+	struct PcXmsBlock blocks[PC_XMS_BLOCKS];
+	uint16_t local;                  // how often the line was asked for
+	uint8_t global, high;            // it was for all the time; the first 64 KB are lent
+	uint8_t asked;                   // a program knows of the driver
+	uint8_t reserved[3];
+};
+
 // What a save state has besides the memory: flat, with nothing in it that points outside
 struct PcState {
 	uint64_t clock;                  // since power-on; between frames up to an instruction past the last one's end
@@ -94,6 +120,8 @@ struct PcState {
 	uint8_t card;                    // which of the two is there
 	uint8_t processor;               // enum PcProcessor
 	uint8_t fraction;                // the 80286's time past the clock, in 176ths of one
+	struct PcGate gate;
+	struct PcXms xms;
 };
 
 struct Pc {
@@ -119,7 +147,7 @@ struct Pc {
 	unsigned soundCount;             // the last frame's
 };
 
-// The memory allocated, a whole number of pages between the least and the most; false without room for it
+// The memory allocated, all of it from the first address on with the adapters' part included: a whole number of pages between the least and the most; false without room for it
 bool pcCreate(struct Pc* pc, uint32_t ramSize);
 void pcDestroy(struct Pc* pc);
 // (The disk's changes stay)

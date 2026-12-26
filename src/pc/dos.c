@@ -313,7 +313,7 @@ static void stamp(struct Pc* pc, uint16_t* onDate, uint16_t* onTime) {
 
 static uint32_t handleAt(const struct Pc* pc, uint16_t handle) {
 	uint16_t const psp = pc->m.dos.psp;
-	return handle < get16(pc, psp, 0x32) ? pcAt(get16(pc, psp, 0x36), get16(pc, psp, 0x34) + (uint32_t) handle) : 0;
+	return handle < get16(pc, psp, 0x32) ? pcAt(pc, get16(pc, psp, 0x36), get16(pc, psp, 0x34) + (uint32_t) handle) : 0;
 }
 
 static struct PcOpen* opened(struct Pc* pc, uint16_t handle) {
