@@ -18,6 +18,10 @@ bool pcCreate(struct Pc* pc, uint32_t ramSize) {
 		return false;
 	}
 	pc->ramSize = ramSize;
+	// Until there is a BIOS: CLI, HLT
+	memset(pc->rom, 0xff, sizeof(pc->rom));
+	pc->rom[0xfff0] = 0xfa;
+	pc->rom[0xfff1] = 0xf4;
 	pcPower(pc);
 	return true;
 }
@@ -35,6 +39,7 @@ void pcPower(struct Pc* pc) {
 	memset(pc->touched, 0xff, pc->ramSize >> PC_PAGE);
 	memset(pc->picture, 0, sizeof(pc->picture));
 	pc->soundCount = 0;
+	pcBoardPower(pc);
 }
 
 // The samples due by a clock: 48000 to 315000000 / 22, which is 44 to 13125
@@ -45,8 +50,8 @@ static uint64_t samplesBy(uint64_t clock) {
 void pcRunFrame(struct Pc* pc) {
 	struct PcState* const m = &pc->m;
 	m->frameEnd += PC_FRAME_CLOCKS;
-	m->clock = m->frameEnd;          // (nothing runs in it yet)
-	uint64_t const due = samplesBy(m->clock);
+	pcBoardRun(pc, m->frameEnd);
+	uint64_t const due = samplesBy(m->frameEnd);
 	pc->soundCount = (unsigned) (due - m->samples);
 	memset(pc->sound, 0, pc->soundCount * 2 * sizeof(int16_t));
 	m->samples = due;
@@ -54,7 +59,7 @@ void pcRunFrame(struct Pc* pc) {
 
 // --- Save states: a header, struct PcState and the memory
 
-enum { STATE_MAGIC = 0x534f4441, STATE_VERSION = 1 };   // "ADOS"
+enum { STATE_MAGIC = 0x534f4441, STATE_VERSION = 2 };   // "ADOS"
 
 struct Header {
 	uint32_t magic, version, ramSize;
@@ -116,12 +121,12 @@ void pcSaveQuick(struct Pc* pc, uint8_t* out) {
 static void loaded(struct Pc* pc) {
 	struct PcState* const m = &pc->m;
 	m->frameEnd &= UINT64_MAX >> 8;
-	if (m->clock > m->frameEnd || m->frameEnd - m->clock > PC_FRAME_CLOCKS) {
+	// (The longest instruction is a repeated one's 65,535 words, less than this)
+	if (m->clock < m->frameEnd || m->clock - m->frameEnd > 1u << 23) {
 		m->clock = m->frameEnd;
 	}
-	if (m->samples != samplesBy(m->clock)) {
-		m->samples = samplesBy(m->clock);
-	}
+	m->samples = samplesBy(m->frameEnd);
+	pcBoardLoaded(pc);
 }
 
 bool pcLoadState(struct Pc* pc, const uint8_t* in, size_t size) {

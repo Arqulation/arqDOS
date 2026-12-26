@@ -7,6 +7,12 @@
 // The PC: its memory, its clock and what is on its buses. Everything runs from one clock, the PC's own
 // 14.318 MHz crystal, and nothing is taken from the host's, so the same inputs always give the same frames.
 
+#include "i8237.h"
+#include "i8253.h"
+#include "i8255.h"
+#include "i8259.h"
+#include "x86.h"
+
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -23,22 +29,50 @@ enum {
 	PC_SAMPLES_MOST = 1024,          // more than a frame has
 	PC_PAGE = 12,                    // what is kept of the memory's changes: pages of 4 KB
 	PC_PLACES = 8,                   // the states kept track of, for running ahead
+	PC_CPU_CLOCK = 3, PC_TIMER_CLOCK = 12,   // the crystal's clocks to one of the 8088's and of the 8253's
+	PC_LOW_RAM = 640 << 10,          // the RAM below the adapters
+	PC_ROM = 0xf0000, PC_ROM_SIZE = 0x10000,
 	PC_RAM_LEAST = 64 << 10, PC_RAM_MOST = 64 << 20,
 };
 // The crystal is 315/22 MHz exactly
 #define PC_CLOCK_RATE (315000000.0 / 22)
 
+// The XT's keyboard and the shift register its codes arrive in
+struct PcKeyboard {
+	uint64_t due;                    // when the code being sent has arrived, 0 none
+	uint64_t repeat;                 // when the key held down longest ago comes again, 0 none
+	uint64_t heldAt;                 // when the system pulled the keyboard's clock low
+	uint8_t codes[16];               // to be sent, the first first
+	uint8_t count;
+	uint8_t latch, full;             // what has arrived, and whether it's still to be cleared
+	uint8_t held;                    // the clock is pulled low
+	uint8_t key;                     // the one that repeats, 0 none
+	uint8_t reserved[3];
+};
+
 // What a save state has besides the memory: flat, with nothing in it that points outside
 struct PcState {
-	uint64_t clock;                  // since power-on
+	uint64_t clock;                  // since power-on; between frames up to an instruction past the last one's end
 	uint64_t frameEnd;               // the clock the running frame ends at
+	uint64_t timed;                  // how many of its own clocks the timer has been run
+	uint64_t busFree;                // when the DMA controller gives the bus back
 	uint64_t samples;                // sound samples given since power-on
+	struct PcKeyboard keyboard;
+	struct X86 cpu;
+	struct I8253 pit;
+	struct I8237 dma;
+	struct I8259 pic;
+	struct I8255 ppi;
+	uint8_t pages[4];                // the DMA channels' address bits 16-19
+	uint8_t nmiOn;
+	uint8_t reserved[3];
 };
 
 struct Pc {
 	struct PcState m;
 	uint8_t* ram;
 	uint32_t ramSize;
+	uint8_t rom[PC_ROM_SIZE];        // in no state
 	// The host's side, in no state
 	uint8_t* touched;                // for each page a bit for each place: written since that state was made or loaded
 	struct { const void* at; uint32_t mark; } places[PC_PLACES];
@@ -53,13 +87,25 @@ bool pcCreate(struct Pc* pc, uint32_t ramSize);
 void pcDestroy(struct Pc* pc);
 void pcPower(struct Pc* pc);
 void pcRunFrame(struct Pc* pc);
+// A key goes down or up, between frames, by the code the XT's keyboard gives it (1 to 53h)
+void pcKey(struct Pc* pc, uint8_t code, bool down);
 
-// Memory by its physical address; outside the RAM reads are ones, as on an empty bus. Every write to the RAM goes
+// The board's side (board.c): the CPU run to a clock, power-on, and everything in range after a state is loaded
+void pcBoardPower(struct Pc* pc);
+void pcBoardRun(struct Pc* pc, uint64_t until);
+void pcBoardLoaded(struct Pc* pc);
+
+// Memory by its physical address; where there is none reads are ones, as on an empty bus. Every write to the RAM goes
 // through pcTouch, or a state for running ahead would miss it.
 static inline void pcTouch(struct Pc* pc, uint32_t address) { pc->touched[address >> PC_PAGE] = 0xff; }
-static inline uint8_t pcRead8(const struct Pc* pc, uint32_t address) { return address < pc->ramSize ? pc->ram[address] : 0xff; }
+static inline uint8_t pcRead8(const struct Pc* pc, uint32_t address) {
+	if (address < PC_LOW_RAM || address >= 1 << 20) {
+		return address < pc->ramSize ? pc->ram[address] : 0xff;
+	}
+	return address >= PC_ROM ? pc->rom[address - PC_ROM] : 0xff;
+}
 static inline void pcWrite8(struct Pc* pc, uint32_t address, uint8_t data) {
-	if (address < pc->ramSize) {
+	if (address < pc->ramSize && (address < PC_LOW_RAM || address >= 1 << 20)) {
 		pc->ram[address] = data;
 		pcTouch(pc, address);
 	}

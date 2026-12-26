@@ -1,0 +1,322 @@
+/* Copyright (c) 2026 Magnominus
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later */
+// The XT's system board, from IBM's Technical Reference: the 8088, its support chips and what is wired between them. The
+// CPU's clock drives everything: the chips are caught up when something of theirs is due and at each access to a port.
+
+#include "pc.h"
+
+#include <string.h>
+
+enum {
+	// A code takes about ten of the keyboard's own clocks of 0.1 ms to arrive, and a reset is a clock held low for 20 ms.
+	// A key held for half a second comes again 10.9 times a second.
+	CODE_TIME = 14318, RESET_TIME = 286364, SELF_TEST_TIME = 143182, REPEAT_FIRST = 7159091, REPEAT_NEXT = 1313595,
+	REFRESH_CLOCKS = 4,              // of the CPU's, that it has to wait for the bus
+};
+
+// While it runs, the CPU and the times it looks at in every clock are here
+static struct X86 cpu;
+static struct Pc* on;
+static uint64_t now, due, busFree;
+
+static void catchUp(void);
+
+static inline void tick(void) {
+	now += PC_CPU_CLOCK;
+	if (__builtin_expect(now >= due, 0)) {
+		catchUp();
+	}
+}
+
+// A cycle can't end until the DMA controller is off the bus, and a port's has a wait state of the board's
+static inline unsigned waits(unsigned cycle) {
+	unsigned const taken = busFree > now ? (unsigned) (busFree - now + PC_CPU_CLOCK - 1) / PC_CPU_CLOCK : 0;
+	return taken + (cycle == X86_IN || cycle == X86_OUT);
+}
+
+static uint8_t acknowledge(void);
+static uint8_t in(uint16_t port);
+static void out(uint16_t port, uint8_t data);
+
+static inline uint16_t read16(uint32_t at) { return (uint16_t) (pcRead8(on, at) | pcRead8(on, at + 1) << 8); }
+static inline void write16(uint32_t at, uint16_t data) {
+	pcWrite8(on, at, (uint8_t) data);
+	pcWrite8(on, at + 1, (uint8_t) (data >> 8));
+}
+static inline uint16_t in16(uint16_t port) {
+	uint8_t const low = in(port);
+	return (uint16_t) (low | in((uint16_t) (port + 1)) << 8);
+}
+static inline void out16(uint16_t port, uint16_t data) {
+	out(port, (uint8_t) data);
+	out((uint16_t) (port + 1), (uint8_t) (data >> 8));
+}
+
+#define x86 cpu
+#define X86_WIDE 0
+#define X86_CLOCK(cycle, t, queue) tick()
+#define X86_WAITS(cycle) waits(cycle)
+#define X86_READ8(at) pcRead8(on, at)
+#define X86_READ16(at) read16(at)
+#define X86_WRITE8(at, data) pcWrite8(on, at, (uint8_t) (data))
+#define X86_WRITE16(at, data) write16(at, (uint16_t) (data))
+#define X86_IN8(port) in(port)
+#define X86_IN16(port) in16(port)
+#define X86_OUT8(port, data) out(port, data)
+#define X86_OUT16(port, data) out16(port, (uint16_t) (data))
+#define X86_ACKNOWLEDGE() acknowledge()
+#include "x86.inc"
+#undef x86
+
+// --- The keyboard: it sends while its clock isn't held and the last code has been cleared
+
+static void keyboardSend(struct PcState* m, uint64_t at) {
+	struct PcKeyboard* const k = &m->keyboard;
+	if (!k->due && k->count && !k->full && !k->held && !(i8255Output(&m->ppi, 1) & 0x80)) {
+		k->due = at + CODE_TIME;
+	}
+}
+
+static void keyboardQueue(struct PcKeyboard* k, uint8_t code) {
+	if (k->count < sizeof(k->codes)) {
+		k->codes[k->count++] = code;
+	}
+}
+
+static void keyboardRun(struct PcState* m) {
+	struct PcKeyboard* const k = &m->keyboard;
+	if (k->repeat && now >= k->repeat) {
+		keyboardQueue(k, k->key);
+		k->repeat += REPEAT_NEXT;
+	}
+	if (k->due && now >= k->due) {
+		k->due = 0;
+		k->latch = k->codes[0];
+		k->full = 1;
+		k->count--;
+		memmove(k->codes, k->codes + 1, k->count);
+		i8259Line(&m->pic, 1, true);
+	}
+	keyboardSend(m, now);
+}
+
+// Port B changed: bit 7 clears what has arrived, bit 6 low holds the clock
+static void keyboardLines(struct PcState* m) {
+	struct PcKeyboard* const k = &m->keyboard;
+	uint8_t const lines = i8255Output(&m->ppi, 1);
+	if (lines & 0x80) {
+		k->latch = k->full = 0;
+		k->due = 0;                  // (a code cut off is sent again)
+		i8259Line(&m->pic, 1, false);
+	}
+	if (!(lines & 0x40) && !k->held) {
+		k->held = 1;
+		k->heldAt = now;
+		k->due = 0;
+	} else if (lines & 0x40 && k->held) {
+		k->held = 0;
+		if (now - k->heldAt >= RESET_TIME) {
+			k->count = k->key = 0;
+			k->repeat = 0;
+			keyboardQueue(k, 0xaa);  // its self-test is done, and all is well
+			k->due = lines & 0x80 ? 0 : now + SELF_TEST_TIME;
+		}
+	}
+	keyboardSend(m, now);
+}
+
+void pcKey(struct Pc* pc, uint8_t code, bool down) {
+	struct PcKeyboard* const k = &pc->m.keyboard;
+	if (!code || code > 0x53 || (down && k->key == code)) {
+		return;
+	}
+	keyboardQueue(k, down ? code : code | 0x80);
+	if (down) {
+		k->key = code;
+		k->repeat = pc->m.clock + REPEAT_FIRST;
+	} else if (k->key == code) {
+		k->key = 0;
+		k->repeat = 0;
+	}
+	keyboardSend(&pc->m, pc->m.clock);
+}
+
+// --- What is due
+
+// The DMA controller takes the bus after the cycle that's on it. (The refresh is the only one there is yet.)
+static void refresh(struct PcState* m) {
+	i8237Line(&m->dma, 0, true);
+	if (i8237Next(&m->dma) == 0) {
+		i8237Transfer(&m->dma, 0);
+		i8237Line(&m->dma, 0, false);
+		uint64_t const idle = now + (cpu.t ? (4u - cpu.t + cpu.waits) * PC_CPU_CLOCK : 0);
+		busFree = (busFree > idle ? busFree : idle) + REFRESH_CLOCKS * PC_CPU_CLOCK;
+	}
+}
+
+static void timerRun(struct PcState* m, unsigned counter, uint32_t clocks) {
+	struct I8253Counter const* const c = &m->pit.counters[counter];
+	while (clocks) {
+		uint32_t const next = i8253Next(&m->pit, counter), some = next < clocks ? next : clocks;
+		uint8_t const was = c->out;
+		i8253Run(&m->pit, counter, some);
+		clocks -= some;
+		if (c->out != was && counter == 0) {
+			i8259Line(&m->pic, 0, c->out);
+		} else if (c->out && !was && counter == 1) {
+			refresh(m);
+		}
+	}
+}
+
+static void catchUp(void) {
+	struct PcState* const m = &on->m;
+	uint64_t const timed = now / PC_TIMER_CLOCK;
+	uint32_t const clocks = (uint32_t) (timed - m->timed);
+	for (unsigned n = 0; n < 3; n++) {
+		timerRun(m, n, clocks);
+	}
+	m->timed = timed;
+	keyboardRun(m);
+	cpu.irq = i8259Output(&m->pic);
+	uint32_t const tick = i8253Next(&m->pit, 0), row = i8253Next(&m->pit, 1);
+	due = (timed + (tick < row ? tick : row)) * PC_TIMER_CLOCK;
+	struct PcKeyboard const* const k = &m->keyboard;
+	due = k->due && k->due < due ? k->due : due;
+	due = k->repeat && k->repeat < due ? k->repeat : due;
+}
+
+static uint8_t acknowledge(void) {
+	struct PcState* const m = &on->m;
+	catchUp();
+	uint8_t const vector = i8259Vector(&m->pic, i8259Acknowledge(&m->pic));
+	cpu.irq = i8259Output(&m->pic);
+	return vector;
+}
+
+// --- The ports. The board looks at bits 5 to 9 of the address, so each chip is there more than once.
+
+// Port C: the switches (no 8087, all four banks of memory, an 80-column colour display, one drive), and the timer's third output
+static uint8_t portC(const struct PcState* m) {
+	unsigned const switches = i8255Output(&m->ppi, 1) & 0x08 ? 0x02 : 0x0d;
+	return (uint8_t) (switches | (unsigned) m->pit.counters[2].out << 5);
+}
+
+static uint8_t in(uint16_t port) {
+	struct PcState* const m = &on->m;
+	uint8_t data = 0xff;
+	catchUp();
+	switch (port >> 5 & 31) {
+	case 0: data = i8237Read(&m->dma, port & 15); break;
+	case 1: data = i8259Read(&m->pic, port & 1); break;
+	case 2: data = i8253Read(&m->pit, port & 3); break;
+	case 3: data = i8255Read(&m->ppi, port & 3, (port & 3) == 0 ? m->keyboard.latch : (port & 3) == 2 ? portC(m) : 0xff); break;
+	default: break;
+	}
+	cpu.irq = i8259Output(&m->pic);   // (a poll acknowledges)
+	return data;
+}
+
+static void out(uint16_t port, uint8_t data) {
+	struct PcState* const m = &on->m;
+	catchUp();
+	switch (port >> 5 & 31) {
+	case 0: i8237Write(&m->dma, port & 15, data); break;
+	case 1: i8259Write(&m->pic, port & 1, data); break;
+	case 2: {
+		uint8_t const was = m->pit.counters[0].out;
+		i8253Write(&m->pit, port & 3, data);
+		if (m->pit.counters[0].out != was) {
+			i8259Line(&m->pic, 0, !was);
+		}
+		break;
+	}
+	case 3:
+		i8255Write(&m->ppi, port & 3, data);
+		i8253Gate(&m->pit, 2, i8255Output(&m->ppi, 1) & 1);
+		keyboardLines(m);
+		break;
+	case 4: m->pages[port & 3] = data & 15; break;
+	case 5: m->nmiOn = data >> 7; break;
+	default: break;
+	}
+	catchUp();
+}
+
+// --- Running it
+
+void pcBoardPower(struct Pc* pc) {
+	struct PcState* const m = &pc->m;
+	x86Power();
+	m->cpu = cpu;
+	i8253Power(&m->pit, false);
+	i8253Gate(&m->pit, 0, true);
+	i8253Gate(&m->pit, 1, true);
+	i8237Power(&m->dma);
+	i8259Power(&m->pic);
+	i8255Power(&m->ppi);
+	i8253Gate(&m->pit, 2, true);     // (its lines are inputs, and high)
+}
+
+// Halted, with nothing on the bus and no line up, the clocks before the next thing due do nothing: to the last of them
+static inline void doze(uint64_t until) {
+	uint64_t const end = due < until ? due : until;
+	if (!cpu.due && !cpu.halting && !cpu.t && !cpu.next && !cpu.arriving && !cpu.flushed && !cpu.irq && !cpu.nmi && !cpu.seen &&
+			!cpu.tracing && !cpu.trapped && !cpu.waited && end > now) {
+		now += (end - 1 - now) / PC_CPU_CLOCK * PC_CPU_CLOCK;
+	}
+}
+
+void pcBoardRun(struct Pc* pc, uint64_t until) {
+	struct PcState* const m = &pc->m;
+	on = pc;
+	cpu = m->cpu;
+	now = m->clock;
+	busFree = m->busFree;
+	catchUp();
+	while (now < until) {
+		if (cpu.halted) {
+			doze(until);
+		}
+		x86Instruction();
+	}
+	catchUp();
+	m->cpu = cpu;
+	m->clock = now;
+	m->busFree = busFree > now ? busFree : 0;
+}
+
+void pcBoardLoaded(struct Pc* pc) {
+	struct PcState* const m = &pc->m;
+	struct PcKeyboard* const k = &m->keyboard;
+	cpu = m->cpu;
+	x86Loaded();
+	m->cpu = cpu;
+	i8253Loaded(&m->pit);
+	i8237Loaded(&m->dma);
+	i8259Loaded(&m->pic);
+	i8255Loaded(&m->ppi);
+	m->timed = m->clock / PC_TIMER_CLOCK;
+	if (m->busFree && (m->busFree <= m->clock || m->busFree - m->clock > 1000)) {
+		m->busFree = 0;
+	}
+	k->count = k->count <= sizeof(k->codes) ? k->count : 0;
+	k->full = k->full != 0;
+	k->held = k->held != 0;
+	k->heldAt = k->heldAt <= m->clock ? k->heldAt : m->clock;
+	if (k->due && (!k->count || k->due > m->clock + SELF_TEST_TIME)) {
+		k->due = 0;
+	}
+	k->key = k->key <= 0x53 ? k->key : 0;
+	if (!k->key || k->repeat > m->clock + REPEAT_FIRST || k->repeat + REPEAT_NEXT < m->clock) {
+		k->key = 0;
+		k->repeat = 0;
+	}
+	memset(k->reserved, 0, sizeof(k->reserved));
+	for (int n = 0; n < 4; n++) {
+		m->pages[n] &= 15;
+	}
+	m->nmiOn = m->nmiOn != 0;
+	memset(m->reserved, 0, sizeof(m->reserved));
+}
