@@ -87,10 +87,13 @@ static inline void out16(uint16_t port, uint16_t data) {
 // The 80286, on a card in the 8088's place as they were sold for the XT: its 8 MHz are 176 clocks to 315 of the crystal's, its
 // memory has one wait state as the PC AT's, and what is on the 8-bit bus has more. The memory past the first megabyte is
 // on the card, and with it what a PC AT has to reach it: ports 60h and 64h as its keyboard controller's, 70h and 71h, and 92h of the PS/2.
-// (The 80386's 33 MHz are 242 to 105; with a cache its memory has none, and an access to the bus takes as long as the 80286's.)
-enum { FAST_CLOCK = 3465, QUICK_CLOCK = 840, MEMORY_WAITS = 1, SLOW_WAITS = 4, QUICK_WAITS = 23 };   // clocks in PC_FRACTIONS of the crystal's
+// (The 80386's 33 MHz are 242 to 105; with a cache its memory has none, and an access to the bus takes as long as the 80286's. The 80486 is
+// a DX2 at 66 MHz, and its video card is on a local bus as they came to be then: four bytes at once, in about 120 ns written and 360 read.)
+enum { FAST_CLOCK = 3465, QUICK_CLOCK = 840, DOUBLE_CLOCK = 420, MEMORY_WAITS = 1, SLOW_WAITS = 4, QUICK_WAITS = 23, LOCAL_WRITE = 8, LOCAL_READ = 24 };   // clocks in PC_FRACTIONS of the crystal's
 static uint32_t fraction, clocksTo = FAST_CLOCK;
 static uint32_t lines;               // the address lines let through
+static unsigned busWaits = QUICK_WAITS;   // the 80386's and 80486's clocks for a byte on the slow bus
+static bool local;                   // the video card is on the other one
 static uint64_t ending;              // where the CPU is to stop
 
 static inline void spend(unsigned clocks) {
@@ -155,23 +158,29 @@ static void fastDoze(void) {
 #define X86P_ACKNOWLEDGE() acknowledge()
 #include "x86p.inc"
 
-// The 80386, in the same place and with the same about it
+// The 80386 and 80486, in the same place and with the same about it
 static __attribute__((noinline)) uint32_t busRead(uint32_t at, unsigned n) {
 	uint32_t data = 0;
+	if (local && pcIsVideo(at & lines)) {
+		spend(LOCAL_READ);
+	}
 	for (unsigned i = 0; i < n; i++) {
 		uint32_t const place = (at + i) & lines;
-		if (pcIsVideo(place)) {
-			spend(QUICK_WAITS);
+		if (!local && pcIsVideo(place)) {
+			spend(busWaits);
 		}
 		data |= (uint32_t) pcRead8(on, place) << 8 * i;
 	}
 	return data;
 }
 static __attribute__((noinline)) void busWrite(uint32_t at, unsigned n, uint32_t data) {
+	if (local && pcIsVideo(at & lines)) {
+		spend(LOCAL_WRITE);
+	}
 	for (unsigned i = 0; i < n; i++) {
 		uint32_t const place = (at + i) & lines;
-		if (pcIsVideo(place)) {
-			spend(QUICK_WAITS);
+		if (!local && pcIsVideo(place)) {
+			spend(busWaits);
 		}
 		write8(place, (uint8_t) (data >> 8 * i));
 	}
@@ -213,11 +222,13 @@ static inline void quickWrite(uint32_t at, unsigned n, uint32_t data) {
 #define X86P_WRITE8(at, data) quickWrite(at, 1, data)
 #define X86P_WRITE16(at, data) quickWrite(at, 2, data)
 #define X86P_WRITE32(at, data) quickWrite(at, 4, data)
-#define X86P_IN8(port) (spend(QUICK_WAITS), in(port))
-#define X86P_IN16(port) (spend(2 * QUICK_WAITS), in16(port))
+#define X86P_IN8(port) (spend(busWaits), in(port))
+#define X86P_IN16(port) (spend(2 * busWaits), in16(port))
 #define X86P_IN32(port) in32(port)
-#define X86P_OUT8(port, data) (spend(QUICK_WAITS), out(port, (uint8_t) (data)))
-#define X86P_OUT16(port, data) (spend(2 * QUICK_WAITS), out16(port, (uint16_t) (data)))
+#define X86P_OUT8(port, data) (spend(busWaits), out(port, (uint8_t) (data)))
+#define X86P_OUT16(port, data) (spend(2 * busWaits), out16(port, (uint16_t) (data)))
+// (The PC AT has it on its second interrupt controller's IRQ 13. There is only the first here, and nothing masks this)
+#define X86P_ERROR() 0x75
 #define X86P_OUT32(port, data) (X86P_OUT16(port, data), X86P_OUT16((uint16_t) ((port) + 2), (data) >> 16))
 static uint32_t in32(uint16_t port) {
 	uint32_t const low = X86P_IN16(port);
@@ -226,10 +237,11 @@ static uint32_t in32(uint16_t port) {
 #include "x86e.inc"
 #undef x86
 
-static void gateLines(const struct PcState* m) { lines = (m->processor == PC_80386 ? 0xffffffff : 0xffffff) & ~(m->gate.a20 ? 0u : 1u << 20); }
+static void gateLines(const struct PcState* m) { lines = (m->processor >= PC_80386 ? 0xffffffff : 0xffffff) & ~(m->gate.a20 ? 0u : 1u << 20); }
 static void fastPower(void) {
-	if (on->m.processor == PC_80386) {
-		x86ePower();
+	if (on->m.processor >= PC_80386) {
+		x86ePower(on->m.processor == PC_80486 ? X86_486 : X86_386);
+		cpu.cr0 = X86_ET;            // (its cache on, as a BIOS leaves it)
 	} else {
 		x86pPower();
 	}
@@ -295,6 +307,7 @@ static bool gateOut(struct PcState* m, uint16_t port, uint8_t data) {
 			g->shutdown = data;
 		}
 		break;
+	case 0xf0: cpu.fpu.ignored = cpu.fpu.status >> 7 & 1; break;   // the program has seen the floating-point error
 	case 0x92:
 		g->a20 = data >> 1 & 1;
 		if (data & 1) {
@@ -669,8 +682,10 @@ void pcBoardRun(struct Pc* pc, uint64_t until) {
 	fraction = m->fraction;
 	gateLines(m);
 	ending = until;
-	clocksTo = m->processor == PC_80386 ? QUICK_CLOCK : FAST_CLOCK;
-	if (m->processor == PC_80386) {
+	clocksTo = m->processor == PC_80486 ? DOUBLE_CLOCK : m->processor == PC_80386 ? QUICK_CLOCK : FAST_CLOCK;
+	local = m->processor == PC_80486;
+	busWaits = local ? 2 * QUICK_WAITS : QUICK_WAITS;
+	if (m->processor >= PC_80386) {
 		x86eRun();
 	} else if (m->processor != PC_8088) {
 		x86pRun();
@@ -697,7 +712,8 @@ void pcBoardLoaded(struct Pc* pc) {
 	cpu = m->cpu;
 	if (m->processor == PC_8088) {
 		x86Loaded();
-	} else if (m->processor == PC_80386) {
+	} else if (m->processor >= PC_80386) {
+		cpu.model = m->processor == PC_80486 ? X86_486 : X86_386;
 		x86eLoaded();
 	} else {
 		x86pLoaded();

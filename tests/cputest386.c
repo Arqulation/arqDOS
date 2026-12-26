@@ -42,6 +42,7 @@ static void put(uint32_t at, uint8_t data) {
 #define X86P_SPEND(n) (clocks += (n))
 #define X86P_MORE (!cpu.halted && left && left--)
 #define X86P_DOZE() (left = 0)
+#define X86P_ERROR() 0x75
 #define X86P_ACKNOWLEDGE() 0xff
 #include "x86p.inc"
 #include "x86e.inc"
@@ -172,7 +173,7 @@ static void run(const char* path) {
 		}
 		uint32_t want[REGS] = { 0 };
 		registers(regs, want);
-		x86ePower();
+		x86ePower(X86_386);
 		for (int i = 0; i < REGS; i++) {
 			set(i, want[i]);
 		}

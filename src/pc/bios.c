@@ -36,6 +36,7 @@ void pcServiceRom(uint8_t* rom) {
 	};
 	static uint8_t const critical[] = { 0xb0, 0x03, 0xcf };                  // mov al,3 (fail); iret
 	static uint8_t const nothing[] = { 0xcf };
+	static uint8_t const maths[] = { 0x50, 0x30, 0xc0, 0xe6, 0xf0, 0x58, 0xcd, 0x02, 0xcf };   // push ax; xor al,al; out f0h,al; pop ax; int 2; iret
 	static uint8_t const noIrq[] = { 0x50, 0xb0, 0x20, 0xe6, 0x20, 0x58, 0xcf };
 	memset(rom, 0xff, PC_ROM_SIZE);
 	for (unsigned n = 0; n < PC_SERVICE_COUNT; n++) {
@@ -59,6 +60,7 @@ void pcServiceRom(uint8_t* rom) {
 	routine(rom, PC_CRITICAL, critical, sizeof(critical));
 	routine(rom, PC_NOTHING, nothing, sizeof(nothing));
 	routine(rom, PC_NO_IRQ, noIrq, sizeof(noIrq));
+	routine(rom, PC_MATHS, maths, sizeof(maths));
 	// Programs read the first half of the font where IBM's ROM has it
 	memcpy(rom + FONT_AT, pcFont, 128 * 8);
 	memcpy(rom + FONT_HIGH, pcFont + 128, 128 * 8);
@@ -114,7 +116,7 @@ static void boot(struct Pc* pc) {
 		{ 0x13, PC_DISKS }, { 0x14, PC_SERIAL }, { 0x15, PC_CASSETTE }, { 0x16, PC_KEYS }, { 0x17, PC_PRINTER }, { 0x18, PC_BOOT },
 		{ 0x19, PC_BOOT }, { 0x1a, PC_TIME }, { 0x20, PC_DOS_END }, { 0x21, PC_DOS }, { 0x22, PC_SHELL }, { 0x23, PC_DOS_BREAK },
 		{ 0x24, PC_CRITICAL }, { 0x25, PC_ABSOLUTE }, { 0x26, PC_ABSOLUTE }, { 0x27, PC_DOS_STAY }, { 0x29, PC_FAST_OUT }, { 0x2f, PC_MULTIPLEX },
-		{ 0x0c, PC_MOUSE_IRQ }, { 0x33, PC_MOUSE },
+		{ 0x0c, PC_MOUSE_IRQ }, { 0x33, PC_MOUSE }, { 0x75, PC_MATHS },
 	};
 	if (resume(pc)) {
 		return;
@@ -136,7 +138,7 @@ static void boot(struct Pc* pc) {
 	}
 	put16(pc, 0, 0x1f * 4, FONT_HIGH);
 	put16(pc, 0, 0x1f * 4 + 2, PC_ROM >> 4);
-	setBda16(pc, 0x10, 0x002d);      // a disk drive, all of the board's memory, an 80-column colour display
+	setBda16(pc, 0x10, pc->m.processor == PC_80486 ? 0x002f : 0x002d);   // a disk drive, the 80486's floating-point unit, all of the board's memory, an 80-column colour display
 	setBda16(pc, 0x13, PC_LOW_RAM >> 10);
 	setBda16(pc, 0x1a, 0x1e);
 	setBda16(pc, 0x1c, 0x1e);

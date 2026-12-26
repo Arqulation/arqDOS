@@ -3,7 +3,8 @@
  * SPDX-License-Identifier: GPL-2.0-or-later */
 
 // The 80386's protected mode, pages, virtual-8086 mode and debug registers, rule by rule, as Intel's 386 DX Programmer's Reference Manual
-// (230985-003) has them: each test sets a processor up, runs an instruction or a few, and looks at what became of it.
+// (230985-003) has them: each test sets a processor up, runs an instruction or a few, and looks at what became of it. With 486 it is an
+// 80486, which has to do all of that too, and what its own manual adds.
 
 #include "x86.h"
 
@@ -13,6 +14,7 @@
 static struct X86 cpu;
 static uint8_t memory[1 << 21];
 static unsigned left;
+static enum X86Model model;
 
 #define x86 cpu
 #define AT(at) memory[(at) & 0x1fffff]
@@ -31,6 +33,7 @@ static unsigned left;
 #define X86P_SPEND(n) ((void) (n))
 #define X86P_MORE (left && left--)
 #define X86P_DOZE() (left = 0)
+#define X86P_ERROR() 0x75
 #define X86P_ACKNOWLEDGE() 0x40
 #include "x86p.inc"
 #include "x86e.inc"
@@ -76,7 +79,7 @@ static void put(unsigned segment, uint32_t selector) {
 }
 static void fresh(unsigned level) {
 	memset(memory, 0, 0x94000);
-	x86ePower();
+	x86ePower(model);
 	for (unsigned n = 0; n < 4; n++) {
 		describe(GDT + CODE + 8 * n, 0x10000 + 0x10000 * n, 0xffff, 0x9a | n << 5, 4);
 		describe(GDT + DATA + 8 * n, 0x10000 + 0x10000 * n, 0xffff, 0x92 | n << 5, 4);
@@ -527,7 +530,7 @@ static void entry(void) {
 	for (uint32_t n = 0; n < 512; n++) {
 		dword(TABLE0 + 4 * n, n << 12 | 7);
 	}
-	x86ePower();
+	x86ePower(model);
 	x86eRealSegment_(X86_CS, 0x1000);
 	x86eRealSegment_(X86_SS, 0x5000);
 	cpu.r[X86_SP] = 0x800;
@@ -545,7 +548,97 @@ static void entry(void) {
 	CHECK(cpu.ip == START && cpu.flags == (X86_VM | 0x202u) && cpu.base[X86_CS] == 0x40000 && cpu.r[X86_SP] == 0x700 && cpu.base[X86_GS] == 0x40 && cpu.cpl == 3);
 }
 
-int main(void) {
+// What the 80486 adds
+static void later(void) {
+	enum { MF = 16, AC = 17 };
+	#define MATHS(level) do { fresh(level); x87Initialize_(); } while (0)
+	bool const has = model == X86_486;
+	// The flag that tells it from an 80386
+	fresh(0); cpu.r[X86_BX] = 0; run(3, 3, "\x53\x9d\x9c"); dword(0x507fc, 0x40002); cpu.r[X86_SP] = 0x7fc; run(2, 2, "\x9d\x9c");
+	CHECK((top(0) & 0x40000) == (has ? 0x40000u : 0));
+	static const struct { const char* bytes; unsigned size; } added[] = { { "\x0f\xc8", 2 }, { "\x0f\xb1\xd9", 3 }, { "\x0f\xc1\xd9", 3 }, { "\x0f\x08", 2 }, { "\x0f\x09", 2 }, { "\x0f\x01\x38", 3 } };
+	for (unsigned n = 0; n < sizeof(added) / sizeof(*added); n++) {
+		fresh(0); run(1, added[n].size, added[n].bytes); CHECK(has ? cpu.ip == START + added[n].size : cpu.ip == HANDLER + UD);
+	}
+	if (!has) {
+		fresh(0); RUN("\xd9\xe8"); CHECK(cpu.ip == START + 2);     // (nobody is there to do it)
+		fresh(0); AX(0x50011); RUN("\x0f\x22\xc0"); CHECK(cpu.cr0 == 0x11);
+		return;
+	}
+	fresh(3); AX(0x12345678); RUN("\x0f\xc8"); CHECK(cpu.r[X86_AX] == 0x78563412);
+	fresh(3); cpu.r[X86_DI] = 0x01020304; RUN("\x0f\xcf"); CHECK(cpu.r[X86_DI] == 0x04030201);
+	// XADD
+	fresh(3); cpu.r[X86_CX] = 5; cpu.r[X86_BX] = 0xffffffff; RUN("\x0f\xc1\xd9"); CHECK(cpu.r[X86_CX] == 4 && cpu.r[X86_BX] == 5 && cpu.flags & X86_CF && !(cpu.flags & X86_ZF));
+	fresh(3); cpu.r[X86_CX] = 5; RUN("\x0f\xc1\xc9"); CHECK(cpu.r[X86_CX] == 10);
+	fresh(3); dword(0x40010, 7); cpu.r[X86_BX] = 3; RUN("\xf0\x0f\xc1\x1d\x10\x00\x00\x00"); CHECK(get(0x40010) == 10 && cpu.r[X86_BX] == 7);
+	fresh(3); dword(0x40010, 0x7f0); cpu.r[X86_BX] = 0x20; RUN("\x0f\xc0\x1d\x10\x00\x00\x00"); CHECK(get(0x40010) == 0x710 && cpu.r[X86_BX] == 0xf0 && cpu.flags & X86_CF);
+	fresh(3); RUN("\xf0\x0f\xc1\xd9"); CHECK(cpu.ip == HANDLER + UD && top(0) == START);
+	// CMPXCHG
+	fresh(3); dword(0x40010, 7); AX(7); cpu.r[X86_BX] = 3; RUN("\xf0\x0f\xb1\x1d\x10\x00\x00\x00"); CHECK(get(0x40010) == 3 && cpu.r[X86_AX] == 7 && cpu.flags & X86_ZF);
+	fresh(3); dword(0x40010, 8); AX(7); cpu.r[X86_BX] = 3; RUN("\x0f\xb1\x1d\x10\x00\x00\x00");
+	CHECK(get(0x40010) == 8 && cpu.r[X86_AX] == 8 && !(cpu.flags & X86_ZF) && cpu.flags & X86_CF);
+	fresh(3); AX(0x1107); cpu.r[X86_CX] = 0x2207; cpu.r[X86_BX] = 0x33; RUN("\x0f\xb0\xd9"); CHECK(cpu.r[X86_CX] == 0x2233 && cpu.r[X86_AX] == 0x1107);
+	// Privilege, and the control register's bits
+	FAULTS(3, "\x0f\x08", GP, 0);
+	FAULTS(3, "\x0f\x09", GP, 0);
+	FAULTS(3, "\x0f\x01\x38", GP, 0);
+	fresh(0); RUN("\x0f\x01\xf8"); CHECK(cpu.ip == HANDLER + UD);
+	fresh(0); AX(0x7fffffff); RUN("\x0f\x22\xc0"); CHECK(cpu.cr0 == 0x6005003f);
+	FAULTS_WITH(0, AX(0x20000011), "\x0f\x22\xc0", GP, 0);
+	// Pages: a supervisor's writes where a user may not, and one of them forgotten
+	fresh(0); pages(); dword(ENTRY(0x10010), 0x10005); RUN("\xa3\x10\x00\x00\x00"); CHECK(cpu.ip == START + 5);
+	fresh(0); pages(); cpu.cr0 |= X86_WP; dword(ENTRY(0x10010), 0x10005); RUN("\xa3\x10\x00\x00\x00"); CHECK(cpu.ip == HANDLER + PF || cpu.ip == START + 5);
+	fresh(0); pages(); cpu.cr0 |= X86_WP; { uint32_t const at = cpu.base[X86_DS] + 0x10; dword(ENTRY(at), (at & ~0xfffu) | 5); }
+	RUN("\xa3\x10\x00\x00\x00"); CHECK(cpu.ip == HANDLER + PF && top(0) == 3 && cpu.cr2 == cpu.base[X86_DS] + 0x10);
+	fresh(0); pages(); { uint32_t const at = cpu.base[X86_DS] + 0x10; RUN("\xa1\x10\x00\x00\x00"); dword(ENTRY(at), 0); run(1, 5, "\xa1\x10\x00\x00\x00"); }
+	CHECK(cpu.ip == START + 10);     // (it is still known)
+	AX(0x10); run(2, 8, "\x0f\x01\x38\xa1\x10\x00\x00\x00"); CHECK(cpu.ip == HANDLER + PF);
+	// Alignment: asked for, by a program at level 3, of data
+	#define ASKS() (cpu.cr0 |= X86_AM, cpu.flags |= X86_AC, x86eCare_())
+	FAULTS_WITH(3, ASKS(), "\xa1\x02\x00\x00\x00", AC, 0);
+	FAULTS_WITH(3, ASKS(), "\xa3\x02\x00\x00\x00", AC, 0);
+	FAULTS_WITH(3, ASKS(), "\x66\xa1\x01\x00\x00\x00", AC, 0);
+	FAULTS_WITH(3, ASKS(), "\x01\x05\x02\x00\x00\x00", AC, 0);
+	FAULTS_WITH(3, ASKS(), "\xdd\x05\x04\x00\x00\x00", AC, 0);
+	fresh(3); ASKS(); RUN("\xa1\x04\x00\x00\x00"); CHECK(cpu.ip == START + 5);
+	fresh(3); ASKS(); RUN("\xa0\x03\x00\x00\x00"); CHECK(cpu.ip == START + 5);
+	fresh(3); ASKS(); cpu.flags &= ~(uint32_t) X86_AC; RUN("\xa1\x02\x00\x00\x00"); CHECK(cpu.ip == START + 5);
+	fresh(0); ASKS(); RUN("\xa1\x02\x00\x00\x00"); CHECK(cpu.ip == START + 5);
+	// The floating-point unit: asked for when it may not be used, and one there isn't
+	enum { NM = 7 };
+	MATHS(3); cpu.cr0 |= X86_EM; RUN("\xd9\xe8"); CHECK(cpu.ip == HANDLER + NM && top(0) == START);
+	MATHS(3); cpu.cr0 |= X86_TS; RUN("\xdb\xe3"); CHECK(cpu.ip == HANDLER + NM);
+	MATHS(3); cpu.cr0 |= X86_TS; RUN("\x9b"); CHECK(cpu.ip == START + 1);
+	MATHS(3); cpu.cr0 |= X86_TS | X86_MP; RUN("\x9b"); CHECK(cpu.ip == HANDLER + NM);
+	MATHS(3); RUN("\xd9\xe2"); CHECK(cpu.ip == HANDLER + UD);
+	MATHS(3); RUN("\xd9\x08"); CHECK(cpu.ip == HANDLER + UD);
+	MATHS(3); run(2, 4, "\xdb\xe3\xdf\xe0"); CHECK((cpu.r[X86_AX] & 0xffff) == 0);
+	// What it leaves about itself: FLD1; FADD [10h]; FNSTENV [100h]
+	MATHS(3); dword(0x40010, 0x40000000); run(3, 14, "\xd9\xe8\xd8\x05\x10\x00\x00\x00\xd9\x35\x00\x01\x00\x00");
+	CHECK(get(0x40000 + 0x100) == 0xffff037f && get(0x40104) == 0xffff3800 && get(0x40108) == 0xffff3fff && get(0x4010c) == START + 2 && get(0x40110) == (C(3) | 0x5u << 16) &&
+		get(0x40114) == 0x10 && get(0x40118) == (0xffff0000 | D(3)) && cpu.fpu.m[7] == 0xc000000000000000 && cpu.fpu.se[7] == 0x4000);
+	// FNSAVE, FRSTOR
+	MATHS(3); run(2, 8, "\xd9\xeb\xdd\x35\x00\x02\x00\x00"); CHECK(cpu.fpu.control == 0x37f && !cpu.fpu.status && !cpu.fpu.used && get(0x4021c) == 0x2168c235 && get16(0x40224) == 0x4000);
+	cpu.fpu.m[7] = 0; run(1, 6, "\xdd\x25\x00\x02\x00\x00"); CHECK(cpu.fpu.m[7] == 0xc90fdaa22168c235 && cpu.fpu.used == 0x80 && cpu.fpu.status == 0x3800);
+	// In real mode the pointers are addresses; 16 bits each here
+	x86ePower(X86_486); x86eRealSegment_(X86_CS, 0x1234); x86eRealSegment_(X86_DS, 0x2345); cpu.ip = START; cpu.cr0 = X86_ET;
+	word(0x23450 + 0x10, 3); run(2, 8, "\xdf\x06\x10\x00\xd9\x36\x00\x01");
+	CHECK(get16(0x23450 + 0x106) == 0x2440 && get16(0x23450 + 0x108) == 0x1706 && get16(0x23450 + 0x10a) == 0x3460 && get16(0x23450 + 0x10c) == 0x2000);
+	// An error that isn't masked comes with the next that waits: as a fault
+	#define DIVIDES "\xd9\xe8\xd9\xee\xd8\xf9"
+	MATHS(3); cpu.cr0 |= X86_NE; cpu.fpu.control = 0x37b; run(3, 6, "\xd9\xe8\xd9\xee\xd8\xf9"); CHECK(cpu.ip == START + 6 && (cpu.fpu.status & 0x80ff) == 0x8084 && !cpu.fpu.m[6]);
+	run(1, 2, "\xdf\xe0"); CHECK(cpu.ip == START + 8); run(1, 1, "\x9b"); CHECK(cpu.ip == HANDLER + MF && top(0) == START + 8);
+	// or as the board's interrupt, for which it stands still
+	MATHS(3); cpu.fpu.control = 0x37b; cpu.flags &= ~(uint32_t) X86_IF; run(3, 6, "\xd9\xe8\xd9\xee\xd8\xf9"); run(1, 2, "\xd9\xe8"); CHECK(cpu.ip == START + 6);
+	cpu.idtLimit = 0x7ff; gate(IDT + 8 * 0x75, C(0), HANDLER + 0x75, 0, 0x8e); cpu.flags |= X86_IF; run(1, 2, "\xd9\xe8"); CHECK(cpu.ip == HANDLER + 0x75 && top(0) == START + 6);
+	cpu.fpu.ignored = 1; cpu.ip = START + 6; put(X86_CS, C(3)); put(X86_DS, D(3)); put(X86_SS, S(3)); cpu.cpl = 3; run(1, 2, "\xd9\xe8"); CHECK(cpu.ip == START + 8);
+	run(1, 2, "\xdb\xe2"); CHECK(!(cpu.fpu.status & 0x80ff) && !cpu.fpu.ignored);
+	// A store that faults leaves the stack as it was
+	MATHS(3); RUN("\xd9\xe8"); cpu.ip = START; RUN("\xdd\x1d\xfc\xff\xff\xff"); CHECK(cpu.ip == HANDLER + GP && cpu.fpu.used == 0x80 && (cpu.fpu.status & 0x3800) == 0x3800);
+}
+
+int main(int argc, char** argv) {
+	model = argc > 1 && !strcmp(argv[1], "486") ? X86_486 : X86_386;
 	segments();
 	transfers();
 	interrupts();
@@ -556,6 +649,7 @@ int main(void) {
 	old();
 	debug();
 	entry();
+	later();
 	printf("prottest386: %d checks, %d failed\n", checks, failures);
 	return failures != 0;
 }

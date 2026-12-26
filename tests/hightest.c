@@ -32,7 +32,7 @@ int main(int argc, char** argv) {
 		return 1;
 	}
 	int failures = 0;
-	pc.processor = argc > 1 && !strcmp(argv[1], "386") ? PC_80386 : PC_80286;
+	pc.processor = argc > 1 && !strcmp(argv[1], "486") ? PC_80486 : argc > 1 && !strcmp(argv[1], "386") ? PC_80386 : PC_80286;
 	uint8_t* const state = malloc(pcStateSize(&pc));
 	for (unsigned round = 0; round < 3; round++) {
 		pcPower(&pc);
