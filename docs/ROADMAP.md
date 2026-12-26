@@ -187,6 +187,10 @@ by default. Our CPU stays the default and the reference, and the core builds and
 The PC-98 (decided 2026-12-25) and the FM Towns and Marty (decided 2026-12-26), started any time after milestone 4: machines of their
 own with the same CPUs, disk code and, where they fit, sound chips.
 
+The PC-98 comes after the PC's milestones, beside it and not in its place, so the PC's chips, memory map, video and BIOS services stay
+apart from the CPU. Before writing any part of it: the YM2608 and .d88 disks are in arqZ80's PC-88, the uPD765 in Arqulators, and arqCADE or
+arqZ80 may have a uPD7220. Its ROMs are the player's own, found by hash.
+
 ## Before a GitHub repository
 
 The nightly and release workflows from arqCLSC, an icon, and the options in the layout of Arqulators'
