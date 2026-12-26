@@ -10,7 +10,11 @@ match the measured chips in registers, flags, memory and in every clock of the b
 of the 8086 v2 core, supplemental and undefined sets, and all 1,356,116 of the 8088 v3 core set. In the minimal
 interrupt sets, everything matches when INTR, NMI and TF are set before the instruction. When a line rises in the middle of one,
 102 of 11,845 tests end differently on the 8086 and 208 on the 8088; `HLT` with a trap or an interrupt, 13 and 16 of 24; the 8088's
-`LOCK WAIT`, 3 of 64. The full interrupt sets haven't been run. The CPU isn't in the machine yet, so nothing runs.
+`LOCK WAIT`, 3 of 64. The full interrupt sets haven't been run.
+
+The 8088 runs on an XT's system board (`src/pc/board.c`): interrupts, timer, memory refresh through the DMA controller, ports and
+keyboard, with the chips in Arqulators' `io/intel`. A test program of our own runs on it. There is no BIOS, video card, speaker or
+disk yet, so nothing shows or sounds.
 
 ## The design
 
@@ -34,7 +38,8 @@ interrupt sets, everything matches when INTR, NMI and TF are set before the inst
 
 1. The 8086 and 8088 with their prefetch queue and bus timing, then the 286 in real mode. Checked against the
    published single-instruction tests, flags and undefined opcodes included.
-2. The 8259, 8253, 8237, 8255 and the keyboard, each with a test from its data sheet.
+2. The 8259, 8253, 8237, 8255 and the keyboard, each with a test from its data sheet. (Done, but for the speaker
+   and the DMA channels that cards use.)
 3. MDA and CGA from Arqulators' 6845, then EGA. Text, graphics, and the CGA's composite colours.
 4. The BIOS and DOS services, a program loader for .COM and .EXE, and files straight from a zip.
 5. The keyboard, the on-screen keyboard and pad buttons as keys, from Arqulators' `keys` and `osk`.
