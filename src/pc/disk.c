@@ -158,14 +158,15 @@ static bool give(struct Pc* pc, const char* name, uint32_t file, uint32_t size) 
 	return true;
 }
 
-// What is likely a game's program: near the root, named like its folder or the zip's others, not a tool beside it
-static int rank(const char* path) {
+// What is likely a game's program: near the root, named like its folder or the files beside it, not a tool
+static int rank(const struct Pc* pc, const char* path) {
 	static const char* const tools[] = { "SETUP", "INSTALL", "CONFIG", "SETSOUND", "SOUND", "README", "UNINST", "CATALOG", "ORDER",
-		"HELPME", "VIEW", "DOS4GW", "CWSDPMI", "LOADFIX", "UNIVBE", "PKUNZIP", "INST" };
+		"HELPME", "VIEW", "DOS4GW", "CWSDPMI", "LOADFIX", "UNIVBE", "PKUNZIP", "INST",
+		"BASIC", "GWBASIC", "QBASIC" };
 	const char* const slash = strrchr(path, '\\');
 	const char* const name = slash ? slash + 1 : path;
 	const char* const dot = strrchr(name, '.');
-	int value = !dot ? 0 : !strcmp(dot, ".BAT") ? 3 : !strcmp(dot, ".EXE") || !strcmp(dot, ".COM") ? 2 : 0;
+	int value = !dot ? 0 : !strcmp(dot, ".BAT") ? 11 : !strcmp(dot, ".EXE") || !strcmp(dot, ".COM") ? 2 : 0;
 	if (!value) {
 		return 0;
 	}
@@ -184,6 +185,12 @@ static int rank(const char* path) {
 		unsigned const length = (unsigned) (dot - name);
 		value += length <= (unsigned) (slash - folder) && !strncmp(folder, name, length < 4 ? length : 4) ? 20 : 0;
 	}
+	size_t const stem = (size_t) (dot - path) + 1;
+	int beside = -1;
+	for (unsigned n = 0; n < pc->givenCount; n++) {
+		beside += !strncmp(pc->given[n].path, path, stem);
+	}
+	value += beside > 3 ? 15 : beside * 5;
 	return value;
 }
 
@@ -210,7 +217,13 @@ bool pcDiskGive(struct Pc* pc, const struct PcContent* content) {
 		if (!g || g->attributes & PC_DIRECTORY) {
 			continue;
 		}
-		int const value = content->program ? !strcmp(content->program, name) : rank(g->path);
+		if (content->program && !strcmp(content->program, name)) {
+			memcpy(pc->program, g->path, sizeof(pc->program));
+		}
+	}
+	for (unsigned n = 0; n < pc->givenCount && !content->program; n++) {
+		struct PcGiven const* const g = &pc->given[n];
+		int const value = g->attributes & PC_DIRECTORY ? 0 : rank(pc, g->path);
 		if (value > chosen) {
 			chosen = value;
 			memcpy(pc->program, g->path, sizeof(pc->program));

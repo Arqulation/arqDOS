@@ -19,7 +19,8 @@ draws its text and graphics modes a character at a time, with a font of our own 
 The BIOS and DOS services (`bios.c`, `video.c`, `dos.c`, `shell.c`) are C, called from short routines in our ROM. The player's
 files are drive C (`disk.c`); what a program changes lies over them, behind the PC's memory, so it's in the save states, and is the
 frontend's save file. A batch file, .COM or .EXE starts from a zip, and there's a prompt when it ends. Services take no emulated time
-beyond their routines, so files load at once. Not there yet: the speaker, sectors (INT 13h, 25h), EGA.
+beyond their routines, so files load at once. The speaker's sound is
+added up exactly from the timer's output. Not there yet: sectors (INT 13h, 25h), EGA, a joystick.
 
 ## The design
 
@@ -43,13 +44,13 @@ beyond their routines, so files load at once. Not there yet: the speaker, sector
 
 1. The 8086 and 8088 with their prefetch queue and bus timing, then the 286 in real mode. Checked against the
    published single-instruction tests, flags and undefined opcodes included.
-2. The 8259, 8253, 8237, 8255 and the keyboard, each with a test from its data sheet. (Done, but for the speaker
-   and the DMA channels that cards use.)
+2. The 8259, 8253, 8237, 8255 and the keyboard, each with a test from its data sheet. (Done, but for the
+   DMA channels that cards use.)
 3. MDA and CGA from Arqulators' 6845, then EGA. (The CGA is done, but for its composite output, snow, memory waits
    and border.) Text, graphics, and the CGA's composite colours.
-4. The BIOS and DOS services, a program loader for .COM and .EXE, and files straight from a zip. (Done; the library's games will
-   show what is missing.)
-5. The keyboard, the on-screen keyboard and pad buttons as keys, from Arqulators' `keys` and `osk`.
+4. The BIOS and DOS services, a program loader for .COM and .EXE, and files straight from a zip. (Done; 54 small zips of the
+   1980s tried: nearly all show their titles, menus or play; the others want an EGA, a floppy image or another program of theirs.)
+5. The keyboard, the on-screen keyboard and pad buttons as keys, from Arqulators' `keys` and `osk`. (Done.)
 
 Check: small games start from a zip, answer keys, and give the same frames on both architectures.
 
