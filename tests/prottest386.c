@@ -222,7 +222,7 @@ static void transfers(void) {
 	fresh(3); RUN("\x9a\x34\x12\x00\x00\x23\x00"); CHECK(cpu.ip == 0x1234 && cpu.r[X86_SP] == 0x7f8 && top(0) == START + 7 && top(1) == C(3));
 	fresh(3); RUN("\x66\x9a\x34\x12\x23\x00"); CHECK(cpu.ip == 0x1234 && cpu.r[X86_SP] == 0x7fc && top16(0) == START + 6 && top16(1) == C(3));
 	fresh(3); RUN("\x9a\x34\x12\x00\x00\x68\x00"); CHECK(cpu.ip == 0x1234 && cpu.cpl == 3 && cpu.s[X86_CS] == (OPEN0 | 3));
-	fresh(3); RUN("\xea\x34\x12\x00\x00\xd3\x00"); CHECK(cpu.ip == 0x1234 && !(cpu.rights[X86_CS] & X86_WIDE));
+	fresh(3); RUN("\xea\x34\x12\x00\x00\xd3\x00"); CHECK(cpu.ip == 0x1234 && !(cpu.rights[X86_CS] & X86_BIG));
 	FAULTS(3, "\xea\x34\x12\x00\x00\x00\x00", GP, 0);
 	FAULTS(3, "\xea\x34\x12\x00\x00\x08\x00", GP, 0x08);
 	FAULTS(0, "\xea\x34\x12\x00\x00\x20\x00", GP, 0x20);
@@ -532,7 +532,7 @@ static void entry(void) {
 	dword(0x602, GDT);
 	// LGDT; MOV EAX, 90000h; MOV CR3, EAX; MOV EAX, 80000001h; MOV CR0, EAX; JMP 8:120h
 	run(6, 28, "\x66\x0f\x01\x16\x00\x06\x66\xb8\x00\x00\x09\x00\x0f\x22\xd8\x66\xb8\x01\x00\x00\x80\x0f\x22\xc0\xea\x20\x01\x08");
-	CHECK(cpu.ip == 0x120 && cpu.s[X86_CS] == C(0) && cpu.cr0 & X86_PG && !cpu.cpl && cpu.rights[X86_CS] & X86_WIDE);
+	CHECK(cpu.ip == 0x120 && cpu.s[X86_CS] == C(0) && cpu.cr0 & X86_PG && !cpu.cpl && cpu.rights[X86_CS] & X86_BIG);
 	static const uint32_t frame[] = { START, 0x4000, X86_VM | 0x202, 0x700, 0x5300, 1, 2, 3, 4 };
 	for (unsigned n = 0; n < 9; n++) {
 		dword(0x50700 + 4 * n, frame[n]);

@@ -80,11 +80,15 @@ Check: small games start from a zip, answer keys, and give the same frames on bo
 The 80386's real mode is written (`cpu/x86/x86e.inc` in Arqulators), with the 32-bit registers, operands and addresses. Of
 1,758,700 tests recorded from a 386EX, 18 differ in what is defined: 6 read ports the 386EX has devices of its own at, 4 write over
 instructions the chip had fetched already, and 8 are PUSHAD past the end of the stack, which writes on after the fault. 1,623 more
-differ in flags the manual leaves undefined. Its clocks are the manual's. It can't be chosen yet: it has no protected mode, paging,
-virtual-8086 mode or debug traps.
+differ in flags the manual leaves undefined. Its clocks are the manual's.
 
-1. Protected mode on the 286 and 386: descriptors, privilege, task switches, faults. (The 286's is done.)
-2. Paging, virtual 8086 mode, the 387 and the 486's FPU with 80-bit results.
+Its protected mode, pages, virtual-8086 mode and debug registers follow the manual's lists of checks, with a test of our own
+(`tests/prottest386.c`), as no measured one covers them. The 387 and LOADALL aren't there, nor the misaligned operands' extra clocks.
+It can be chosen in the 8088's place like the 80286, at 33 MHz, with 4 MB and no wait states but on the bus. Four games of 1993 to 1995
+with a DOS extender start on it, one with virtual memory, and go on until they want a VGA.
+
+1. Protected mode on the 286 and 386: descriptors, privilege, task switches, faults. (Done.)
+2. Paging and virtual 8086 mode (done), the 387 and the 486's FPU with 80-bit results.
 3. XMS, EMS and a DPMI host. (XMS 2.0 is done, but for upper memory blocks.)
 4. VGA, by its registers: unchained modes, split screen, panning, palette changes in the frame.
 
