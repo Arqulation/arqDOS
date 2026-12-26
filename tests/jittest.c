@@ -36,6 +36,21 @@ static uint32_t load(uint32_t at, unsigned n) {
 	}
 	return data;
 }
+// A port's data is as the device's; and it lets an interrupt come or go
+static uint32_t portIn(uint32_t port) {
+	now += DEVICE_WAITS;
+	device = device * 1664525 + 1013904223 + (uint32_t) now + port;
+	cpu.irq = interrupts && device >> 28 == 3;
+	return device >> 8;
+}
+static void portOut(uint32_t port, uint32_t data) {
+	now += DEVICE_WAITS;
+	device = device * 69069 + data * 31 + port + (uint32_t) now;
+	cpu.irq = interrupts && device >> 29 == 3;
+	if (device >> 20 & 1 && ending - now > 200) {
+		ending = now + 60 + (device >> 8 & 127);
+	}
+}
 static void store(uint32_t at, unsigned n, uint32_t data) {
 	for (unsigned i = 0; i < n; i++) {
 		uint32_t const place = (at + i) & lines;
@@ -56,12 +71,12 @@ static void store(uint32_t at, unsigned n, uint32_t data) {
 #define X86P_WRITE8(at, data) store(at, 1, data)
 #define X86P_WRITE16(at, data) store(at, 2, data)
 #define X86P_WRITE32(at, data) store(at, 4, data)
-#define X86P_IN8(port) ((void) (port), 0xff)
-#define X86P_IN16(port) ((void) (port), 0xffff)
+#define X86P_IN8(port) (portIn(port) & 0xff)
+#define X86P_IN16(port) (portIn(port) & 0xffff)
 #define X86P_IN32(port) ((void) (port), 0xffffffff)
 #define X86P_OUT32(port, data) ((void) (port), (void) (data))
-#define X86P_OUT8(port, data) ((void) (port), (void) (data))
-#define X86P_OUT16(port, data) ((void) (port), (void) (data))
+#define X86P_OUT8(port, data) portOut(port, (uint8_t) (data))
+#define X86P_OUT16(port, data) portOut(port, (uint16_t) (data))
 #define X86P_SPEND(n) spend(n)
 #define X86P_MORE (now < ending)
 #define X86P_DOZE() (now = ending)
@@ -76,6 +91,7 @@ static void store(uint32_t at, unsigned n, uint32_t data) {
 #define X86J_LEFT() ((int32_t) (ending > now ? ending - now - 1 : 0))
 #define X86J_SLACK (4 * DEVICE_WAITS + 1)
 #define X86J_TOUCHED(page) ((void) (page))
+#define X86J_PORT(port, write) (((port) & 0xf0) != 0x60)
 #include "x86j.inc"
 
 static void wrote(uint32_t at, uint32_t n) {
@@ -142,7 +158,7 @@ static void instruction(void) {
 		put(0x66, 1);
 	}
 	unsigned const w = any(3) != 0, n = w ? size : 1;
-	switch (any(38)) {
+	switch (any(39)) {
 	case 0 ... 5: put(any(8) << 3 | any(2) << 1 | w, 1); operand(any(8), false); break;
 	case 6: case 7: put(any(8) << 3 | 4 | w, 1); put(number(), n); break;
 	case 8 ... 10: {
@@ -171,6 +187,7 @@ static void instruction(void) {
 	case 30: { static uint8_t const single[] = { 0x98, 0x99, 0xf5, 0xf8, 0xf9, 0xfc, 0xfd, 0x90, 0x91, 0x96, 0x9f, 0x9e, 0x27, 0x9c }; put(single[any(14)], 1); break; }
 	case 34: put(0xd2 | w, 1); operand(any(8), false); break;
 	case 35: put(0xfa | any(2), 1); break;
+	case 38: { bool const named = any(2); put((named ? 0xe4 : 0xec) | any(4), 1); if (named) { put(any(256), 1); } break; }
 	case 36:                             // segments: a push of one, or one read
 		if (any(2)) {
 			put(any(4) << 3 | 6, 1);
@@ -188,7 +205,18 @@ static void instruction(void) {
 		break;
 	case 37:
 		if (wide) {
-			put(0x90, 1);
+			static uint8_t const which[] = { 0xc0, 0xe0, 0xe8 }, pushed[] = { 0x07, 0xa1, 0xa9 };
+			unsigned const s = any(3), selector = (any(8) ? 4 + any(2) : any(11)) * 8 + (any(4) ? 0 : 3);
+			if (any(2)) {
+				put(0xb8, 1); put(selector, 4);
+				put(0x8e, 1); put(which[s], 1);
+			} else {
+				put(0x68, 1); put(selector, 4);
+				if (s) {
+					put(0x0f, 1);
+				}
+				put(pushed[s], 1);
+			}
 		} else if (any(4)) {
 			put(0xb8, 1); put(0x1f00 + any(0x200), 2);
 			if (size == 4) {
@@ -334,7 +362,9 @@ static void program(unsigned which) {
 static void set(unsigned which) {
 	memcpy(memory, start, SIZE);
 	x86ePower(which & 2 ? X86_486 : X86_386);
-	static uint32_t const gdt[] = { 0, 0, 0x0000ffff, 0x00cf9a00, 0x0000ffff, 0x00cf9200, 0x0000ffff, 0x00409200 };
+	static uint32_t const gdt[] = { 0, 0, 0x0000ffff, 0x00cf9a00, 0x0000ffff, 0x00cf9200, 0x0000ffff, 0x00409200,
+		// And for ES, FS and GS: some alike, one not yet read, one of 64 KB, one that isn't there, all there is
+		0x00003fff, 0x0042f300, 0x00403fff, 0x0042f300, 0x00803fff, 0x0042f200, 0x0000ffff, 0x0040f300, 0x00003fff, 0x00427300, 0x0000ffff, 0x00cff300 };
 	memcpy(memory + 0x800, gdt, sizeof(gdt));
 	lines = which & 4 ? 0xffffffff : 0xffefffff;
 	for (unsigned s = 0; s < 6; s++) {
@@ -352,7 +382,7 @@ static void set(unsigned which) {
 	}
 	cpu.cr0 = which & 1 ? cpu.cr0 | X86_PE : cpu.cr0;
 	cpu.gdt = 0x800;
-	cpu.gdtLimit = 31;
+	cpu.gdtLimit = sizeof(gdt) - 1;
 	cpu.idt = which & 1 ? 0x1000 : 0;
 	cpu.idtLimit = 0x7ff;
 	cpu.ip = which & 1 ? CODE : 0;

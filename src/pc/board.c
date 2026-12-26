@@ -291,6 +291,12 @@ static inline int32_t clocksLeft(void) {
 #define X86J_LEFT() clocksLeft()
 #define X86J_SLACK (int32_t) (4 * busWaits + LOCAL_READ)
 #define X86J_TOUCHED(page) (on->touched[page] = 0xff)
+#define X86J_PORT(port, write) portIsPlain(port)
+// Those of the DMA, the interrupts, the timer, the speaker, the joystick, the sound cards and the graphics card. Not those that can turn an
+// address line off or start the processor again, nor the ROM's
+static inline bool portIsPlain(unsigned port) {
+	return port < 0x60 || port == 0x61 || (port >= 0x200 && port < 0x3e0);
+}
 #undef SP                            // (service.h's)
 #include "x86j.inc"
 #undef x86
