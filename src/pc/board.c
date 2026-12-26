@@ -161,6 +161,11 @@ static void fastDoze(void) {
 // The 80386 and 80486, in the same place and with the same about it
 static __attribute__((noinline)) uint32_t busRead(uint32_t at, unsigned n) {
 	uint32_t whole;
+	if (((at ^ (at + n - 1)) & ~0x3fffu) == 0 && pcUpperAt(on, at & lines, &whole)) {
+		uint32_t all = 0;
+		memcpy(&all, on->ram + whole, n);
+		return all;
+	}
 	if (pcSvgaAt(on, at & lines, n, &whole)) {
 		spend(LOCAL_READ >> (clocksTo == QUICK_CLOCK));
 		uint32_t all = 0;
@@ -182,6 +187,11 @@ static __attribute__((noinline)) uint32_t busRead(uint32_t at, unsigned n) {
 }
 static __attribute__((noinline)) void busWrite(uint32_t at, unsigned n, uint32_t data) {
 	uint32_t whole;
+	if (((at ^ (at + n - 1)) & ~0x3fffu) == 0 && pcUpperAt(on, at & lines, &whole)) {
+		memcpy(on->ram + whole, &data, n);
+		pcTouch(on, whole);
+		return;
+	}
 	if (pcSvgaAt(on, at & lines, n, &whole)) {
 		spend(LOCAL_WRITE >> (clocksTo == QUICK_CLOCK));
 		memcpy(on->ram + whole, &data, n);

@@ -49,6 +49,7 @@ enum {
 	PC_COLORS_AT = PC_WIDTH_MOST * PC_HEIGHT_MOST,   // behind that picture, the VGA's colours at its start and their changes since
 	PC_CHANGES_AT = PC_COLORS_AT + 256 * 4, PC_CHANGES_MOST = 4096,
 	PC_EGA_SWITCHES = 9,
+	PC_EMS_FRAME = 0xd0000, PC_UPPER = 0xe0000, PC_UPPER_SIZE = 0x10000,   // with an 80286 or more
 	PC_CARD_ROM = 0xc0000, PC_CARD_ROM_SIZE = 0x4000,
 	PC_RAM_LEAST = 1 << 20, PC_RAM_MOST = 64 << 20,
 };
@@ -92,7 +93,8 @@ struct PcGate {
 };
 
 // The XMS driver's
-enum { PC_XMS_BLOCKS = 32 };
+enum { PC_XMS_BLOCKS = 32, PC_UPPER_BLOCKS = 8, PC_HIGH_AREA = 1088 };   // (that in KB: past the 64 KB above the first megabyte)
+enum PcBlockUse { PC_BLOCK_FREE, PC_BLOCK_XMS, PC_BLOCK_EMS };
 struct PcXmsBlock {
 	uint32_t base, size;             // in KB
 	uint8_t used, locks;
@@ -104,6 +106,11 @@ struct PcXms {
 	uint8_t global, high;            // it was for all the time; the first 64 KB are lent
 	uint8_t asked;                   // a program knows of the driver
 	uint8_t reserved[3];
+	// Expanded memory: what the four pages at PC_EMS_FRAME show, in 16 KB of the RAM, 0 nothing; and for each block a name and such a set
+	uint16_t frame[4];
+	uint16_t saved[PC_XMS_BLOCKS][4];
+	uint8_t names[PC_XMS_BLOCKS][8], isSaved[PC_XMS_BLOCKS];
+	struct { uint16_t segment, size; } upper[PC_UPPER_BLOCKS];   // of the 64 KB at PC_UPPER, in paragraphs, by address; size 0 none
 };
 
 // The mouse and its driver. Positions are the driver's: 640 across in every mode
@@ -226,12 +233,26 @@ static inline bool pcHasVga(const struct Pc* pc) { return pc->m.card == PC_CARD_
 static inline uint32_t pcVram(const struct Pc* pc) { return pcDrawn(pc) + PC_EGA_DRAWN_SIZE; }
 static inline uint32_t pcVramSize(const struct Pc* pc) { return pc->ramSize >= PC_SVGA_RAM ? PC_VRAM_SIZE : 0; }
 static inline bool pcHasSvga(const struct Pc* pc) { return pcHasVga(pc) && pcVramSize(pc); }
+static inline bool pcHasDrivers(const struct Pc* pc) { return pc->m.processor != PC_8088 && pc->ramSize >= 2 << 20; }
+// The RAM between the cards' and the BIOS's: whether that address has some, and where that is
+static inline bool pcUpperAt(const struct Pc* pc, uint32_t address, uint32_t* at) {
+	if (address - PC_EMS_FRAME >= PC_ROM - PC_EMS_FRAME || !pcHasDrivers(pc)) {
+		return false;
+	}
+	uint32_t const page = address < PC_UPPER ? pc->m.xms.frame[(address - PC_EMS_FRAME) >> 14] : address >> 14;
+	*at = page << 14 | (address & 0x3fff);
+	return page;
+}
 static inline uint8_t pcRead8(const struct Pc* pc, uint32_t address) {
 	if (address < PC_LOW_RAM || address >= 1 << 20) {
 		return address < pc->ramSize ? pc->ram[address] : 0xff;
 	}
 	if (address >= PC_ROM) {
 		return pc->rom[address - PC_ROM];
+	}
+	uint32_t at;
+	if (pcUpperAt(pc, address, &at)) {
+		return pc->ram[at];
 	}
 	if (pcHasEga(pc)) {
 		return address < PC_CARD_ROM ? pcEgaRead(pc, address) :
@@ -254,7 +275,7 @@ static inline void pcWrite8(struct Pc* pc, uint32_t address, uint8_t data) {
 		pcTouch(pc, address);
 		return;
 	}
-	if (address < pc->ramSize && (address < PC_LOW_RAM || address >= 1 << 20)) {
+	if ((address < pc->ramSize && (address < PC_LOW_RAM || address >= 1 << 20)) || pcUpperAt(pc, address, &address)) {
 		pc->ram[address] = data;
 		pcTouch(pc, address);
 	}

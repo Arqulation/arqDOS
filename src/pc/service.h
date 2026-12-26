@@ -15,7 +15,7 @@ enum { PC_SERVICE_PORT = 0xe6, PC_SERVICES = 0xe000, PC_SERVICE_SIZE = 32, PC_SE
 enum PcServices {
 	PC_BOOT, PC_SHELL, PC_DIVIDE, PC_TIMER, PC_KEYBOARD, PC_VIDEO, PC_EQUIPMENT, PC_MEMORY, PC_DISKS, PC_SERIAL, PC_CASSETTE,
 	PC_KEYS, PC_PRINTER, PC_TIME, PC_DOS_END, PC_DOS, PC_ABSOLUTE, PC_DOS_STAY, PC_FAST_OUT, PC_DOS_BREAK,
-	PC_MULTIPLEX, PC_XMS, PC_MOUSE, PC_MOUSE_IRQ,
+	PC_MULTIPLEX, PC_XMS, PC_MOUSE, PC_MOUSE_IRQ, PC_EMS,
 	PC_SERVICE_COUNT,
 	PC_CRITICAL = PC_SERVICE_COUNT, PC_NOTHING, PC_NO_IRQ, PC_MOUSE_END, PC_MATHS, PC_ROUTINES,   // (these need nothing of ours)
 };
@@ -104,6 +104,12 @@ void pcVesaRom(uint8_t* rom);
 void pcXmsStart(struct Pc* pc);
 void pcXmsLoaded(struct Pc* pc);
 void pcXms(struct Pc* pc);
+uint32_t pcBlocksFree(const struct Pc* pc, uint32_t unit, uint32_t* all);
+int pcBlockTake(struct Pc* pc, uint32_t size, uint32_t align, uint8_t use);
+bool pcBlockResize(struct Pc* pc, struct PcXmsBlock* b, uint32_t size, uint32_t align);
+// ems.c
+void pcEms(struct Pc* pc);                           // INT 67h
+void pcEmsLoaded(struct Pc* pc);
 void pcMultiplex(struct Pc* pc);                     // INT 2Fh
 bool pcExtendedMemory(struct Pc* pc);                // INT 15h, functions 87h and 88h: whether it was one of them
 // The card's memory for a row and column of text, and a dot of the picture: its colour, and with one that isn't negative a new one

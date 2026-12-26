@@ -8,16 +8,14 @@
 
 #include <string.h>
 
-enum { HIGH_AREA = 1088 };           // in KB, where the 64 KB after the first megabyte end: they are lent on their own
 enum {
 	X_NONE = 0x80, X_NO_HIGH = 0x90, X_HIGH_USED = 0x91, X_HIGH_FREE = 0x93, X_LINE_ON = 0x94, X_FULL = 0xa0, X_HANDLES = 0xa1, X_HANDLE = 0xa2,
 	X_FROM = 0xa3, X_FROM_AT = 0xa4, X_TO = 0xa5, X_TO_AT = 0xa6, X_LENGTH = 0xa7, X_UNLOCKED = 0xaa, X_LOCKED = 0xab, X_LOCKS = 0xac,
-	X_NO_UPPER = 0xb1, X_UPPER = 0xb2,
+	X_LESS_UPPER = 0xb0, X_NO_UPPER = 0xb1, X_UPPER = 0xb2,
 };
 
 // In KB; 0 with an 8088, which can't reach it
 static uint32_t extended(const struct Pc* pc) { return pc->m.processor == PC_8088 ? 0 : (pc->ramSize >> 10) - 1024; }
-static bool driver(const struct Pc* pc) { return extended(pc) >= 64; }
 
 void pcXmsStart(struct Pc* pc) {
 	memset(&pc->m.xms, 0, sizeof(pc->m.xms));
@@ -29,15 +27,29 @@ void pcXmsLoaded(struct Pc* pc) {
 	uint32_t const end = pc->ramSize >> 10;
 	for (unsigned n = 0; n < PC_XMS_BLOCKS; n++) {
 		struct PcXmsBlock* const b = &x->blocks[n];
-		if (!b->used || b->base < HIGH_AREA || b->base > end || b->size > end - b->base) {
+		if (!b->used || b->base < PC_HIGH_AREA || b->base > end || b->size > end - b->base) {
 			memset(b, 0, sizeof(*b));
 		}
-		b->used = b->used != 0;
+		b->used = b->used <= PC_BLOCK_EMS ? b->used : PC_BLOCK_XMS;
+		if (b->used == PC_BLOCK_EMS) {
+			b->base &= ~15u;
+			b->size &= ~15u;
+		}
 	}
+	uint32_t at = PC_UPPER >> 4;
+	for (unsigned n = 0; n < PC_UPPER_BLOCKS; n++) {
+		uint32_t const from = x->upper[n].segment, size = x->upper[n].size;
+		if (!size || from < at || from + size > (PC_UPPER + PC_UPPER_SIZE) >> 4) {
+			memset(&x->upper[n], 0, sizeof(x->upper[n]) * (PC_UPPER_BLOCKS - n));
+			break;
+		}
+		at = from + size;
+	}
+	pcEmsLoaded(pc);
 }
 
 static struct PcXmsBlock* block(struct Pc* pc, uint16_t handle) {
-	return handle && handle <= PC_XMS_BLOCKS && pc->m.xms.blocks[handle - 1].used ? &pc->m.xms.blocks[handle - 1] : NULL;
+	return handle && handle <= PC_XMS_BLOCKS && pc->m.xms.blocks[handle - 1].used == PC_BLOCK_XMS ? &pc->m.xms.blocks[handle - 1] : NULL;
 }
 
 // The free memory from a place on: where it starts, and its size, 0 past the last
@@ -60,14 +72,16 @@ static uint32_t gap(const struct Pc* pc, uint32_t* at) {
 		}
 	}
 }
-static bool room(const struct Pc* pc, uint32_t size, uint32_t* at) {
+static bool room(const struct Pc* pc, uint32_t size, uint32_t align, uint32_t* at) {
 	uint32_t free;
-	*at = HIGH_AREA;
+	*at = PC_HIGH_AREA;
 	if (!size) {
 		return true;
 	}
 	while ((free = gap(pc, at)) != 0) {
-		if (free >= size) {
+		uint32_t const lost = -*at & (align - 1);
+		if (free >= lost && free - lost >= size) {
+			*at += lost;
 			return true;
 		}
 		*at += free;
@@ -116,24 +130,84 @@ static uint8_t move(struct Pc* pc) {
 	return 0;
 }
 
-static uint8_t resize(struct Pc* pc, struct PcXmsBlock* b, uint32_t size) {
-	if (b->locks) {
-		return X_LOCKED;
+// What is free, in one piece and in all, counted in whole units of so many KB
+uint32_t pcBlocksFree(const struct Pc* pc, uint32_t unit, uint32_t* all) {
+	uint32_t at = PC_HIGH_AREA, most = 0, free;
+	*all = 0;
+	while ((free = gap(pc, &at)) != 0) {
+		uint32_t const lost = -at & (unit - 1), whole = free > lost ? (free - lost) & ~(unit - 1) : 0;
+		most = whole > most ? whole : most;
+		*all += whole;
+		at += free;
 	}
+	return most;
+}
+// A new block's handle; 0 without the room, -1 without a handle
+int pcBlockTake(struct Pc* pc, uint32_t size, uint32_t align, uint8_t use) {
+	struct PcXms* const x = &pc->m.xms;
+	uint32_t at;
+	for (unsigned n = 0; n < PC_XMS_BLOCKS; n++) {
+		if (!x->blocks[n].used) {
+			if (!room(pc, size, align, &at)) {
+				return 0;
+			}
+			x->blocks[n] = (struct PcXmsBlock) { .base = at, .size = size, .used = use };
+			return (int) n + 1;
+		}
+	}
+	return -1;
+}
+bool pcBlockResize(struct Pc* pc, struct PcXmsBlock* b, uint32_t size, uint32_t align) {
 	uint32_t const was = b->size;
 	uint32_t at = b->base + was;
 	if (size > was && (!was || at == pc->ramSize >> 10 || gap(pc, &at) < size - was || at != b->base + was)) {
+		uint8_t const use = b->used;
 		b->used = 0;                 // (its own memory may be part of the new place)
-		bool const found = room(pc, size, &at);
-		b->used = 1;
+		bool const found = room(pc, size, align, &at);
+		b->used = use;
 		if (!found) {
-			return X_FULL;
+			return false;
 		}
 		copy(pc, b->base << 10, at << 10, was << 10);
 		b->base = at;
 	}
 	b->size = size;
-	return 0;
+	return true;
+}
+
+// Upper memory: as many paragraphs as DX says, and none less
+static uint8_t takeUpper(struct Pc* pc) {
+	struct PcXms* const x = &pc->m.xms;
+	uint32_t at = PC_UPPER >> 4, most = 0;
+	unsigned n = 0;
+	for (;; n++) {
+		bool const last = n == PC_UPPER_BLOCKS || !x->upper[n].size;
+		uint32_t const free = (last ? (PC_UPPER + PC_UPPER_SIZE) >> 4 : x->upper[n].segment) - at;
+		most = free > most ? free : most;
+		if (DX && free >= DX && !x->upper[PC_UPPER_BLOCKS - 1].size) {
+			memmove(&x->upper[n + 1], &x->upper[n], sizeof(x->upper[0]) * (PC_UPPER_BLOCKS - 1 - n));
+			x->upper[n].segment = BX = (uint16_t) at;
+			x->upper[n].size = DX;
+			return 0;
+		}
+		if (last) {
+			break;
+		}
+		at = x->upper[n].segment + x->upper[n].size;
+	}
+	DX = (uint16_t) most;
+	return most ? X_LESS_UPPER : X_NO_UPPER;
+}
+static uint8_t freeUpper(struct Pc* pc) {
+	struct PcXms* const x = &pc->m.xms;
+	for (unsigned n = 0; n < PC_UPPER_BLOCKS; n++) {
+		if (x->upper[n].size && x->upper[n].segment == DX) {
+			memmove(&x->upper[n], &x->upper[n + 1], sizeof(x->upper[0]) * (PC_UPPER_BLOCKS - 1 - n));
+			memset(&x->upper[PC_UPPER_BLOCKS - 1], 0, sizeof(x->upper[0]));
+			return 0;
+		}
+	}
+	return X_UPPER;
 }
 
 static uint8_t line(struct Pc* pc) {
@@ -168,28 +242,16 @@ void pcXms(struct Pc* pc) {
 		BL = 0;
 		return;
 	case 0x08: {
-		uint32_t at = HIGH_AREA, most = 0, all = 0, free;
-		while ((free = gap(pc, &at)) != 0) {
-			most = free > most ? free : most;
-			all += free;
-			at += free;
-		}
-		AX = (uint16_t) most;
+		uint32_t all;
+		AX = (uint16_t) pcBlocksFree(pc, 1, &all);
 		DX = (uint16_t) all;
 		BL = all ? 0 : X_FULL;
 		return;
 	}
 	case 0x09: {
-		uint32_t at;
-		unsigned n = 0;
-		while (n < PC_XMS_BLOCKS && x->blocks[n].used) {
-			n++;
-		}
-		error = n == PC_XMS_BLOCKS ? X_HANDLES : room(pc, DX, &at) ? 0 : X_FULL;
-		if (!error) {
-			x->blocks[n] = (struct PcXmsBlock) { .base = at, .size = DX, .used = 1 };
-			DX = (uint16_t) (n + 1);
-		}
+		int const n = pcBlockTake(pc, DX, 1, PC_BLOCK_XMS);
+		error = n < 0 ? X_HANDLES : n ? 0 : X_FULL;
+		DX = n > 0 ? (uint16_t) n : DX;
 		break;
 	}
 	case 0x0a:
@@ -224,9 +286,9 @@ void pcXms(struct Pc* pc) {
 			DX = (uint16_t) b->size;
 		}
 		break;
-	case 0x0f: error = b ? resize(pc, b, BX) : X_HANDLE; break;
-	case 0x10: error = X_NO_UPPER; DX = 0; break;
-	case 0x11: error = X_UPPER; break;
+	case 0x0f: error = !b ? X_HANDLE : b->locks ? X_LOCKED : pcBlockResize(pc, b, BX, 1) ? 0 : X_FULL; break;
+	case 0x10: error = takeUpper(pc); break;
+	case 0x11: error = freeUpper(pc); break;
 	default: error = X_NONE; break;
 	}
 	AX = !error;
@@ -236,7 +298,7 @@ void pcXms(struct Pc* pc) {
 }
 
 void pcMultiplex(struct Pc* pc) {
-	if (!driver(pc) || AH != 0x43) {
+	if (!pcHasDrivers(pc) || AH != 0x43) {
 		return;                      // (nobody answers)
 	}
 	if (AL == 0x00) {

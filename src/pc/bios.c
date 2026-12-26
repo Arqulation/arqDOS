@@ -10,7 +10,7 @@
 
 // --- The ROM
 
-enum { FONT_AT = 0xfa6e, FONT_HIGH = 0xd000, POWER_AT = 0xfff0 };
+enum { FONT_AT = 0xfa6e, FONT_HIGH = 0xd000, POWER_AT = 0xfff0, EMS_AT = 0x1000 };
 
 static void routine(uint8_t* rom, unsigned n, const uint8_t* code, unsigned size) {
 	uint8_t* const at = rom + PC_SERVICES + n * PC_SERVICE_SIZE;
@@ -70,6 +70,12 @@ void pcServiceRom(uint8_t* rom) {
 		0xfe, 0xff,                                                          // the model: a PC XT
 	};
 	memcpy(rom + POWER_AT, power, sizeof(power));
+	// Expanded memory's interrupt has a segment of its own, where programs look for its driver's name
+	static uint8_t const expanded[] = {
+		0xea, (PC_SERVICES + PC_EMS * PC_SERVICE_SIZE) & 0xff, (PC_SERVICES + PC_EMS * PC_SERVICE_SIZE) >> 8, 0x00, 0xf0,
+		0, 0, 0, 0, 0, 'E', 'M', 'M', 'X', 'X', 'X', 'X', '0',
+	};
+	memcpy(rom + EMS_AT, expanded, sizeof(expanded));
 }
 
 void pcServiceAgain(struct Pc* pc, int service) {
@@ -135,6 +141,10 @@ static void boot(struct Pc* pc) {
 	}
 	for (unsigned n = 0; n < sizeof(vectors) / sizeof(*vectors); n++) {
 		vector(pc, vectors[n][0], vectors[n][1]);
+	}
+	if (pcHasDrivers(pc)) {
+		put16(pc, 0, 0x67 * 4, 0);
+		put16(pc, 0, 0x67 * 4 + 2, (PC_ROM + EMS_AT) >> 4);
 	}
 	put16(pc, 0, 0x1f * 4, FONT_HIGH);
 	put16(pc, 0, 0x1f * 4 + 2, PC_ROM >> 4);
@@ -408,6 +418,7 @@ void pcService(struct Pc* pc, int service) {
 	case PC_KEYS: keys(pc); break;
 	case PC_TIME: timeOfDay(pc); break;
 	case PC_MULTIPLEX: pcMultiplex(pc); break;
+	case PC_EMS: pcEms(pc); break;
 	case PC_XMS: pcXms(pc); break;
 	case PC_MOUSE: pcMouseService(pc); break;
 	case PC_MOUSE_IRQ: pcMouseMoved(pc); break;

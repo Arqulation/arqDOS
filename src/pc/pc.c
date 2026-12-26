@@ -70,7 +70,7 @@ void pcRunFrame(struct Pc* pc) {
 
 // --- Save states: a header, struct PcState and the memory
 
-enum { STATE_MAGIC = 0x534f4441, STATE_VERSION = 16 };   // "ADOS"
+enum { STATE_MAGIC = 0x534f4441, STATE_VERSION = 17 };   // "ADOS"
 
 struct Header {
 	uint32_t magic, version, ramSize;

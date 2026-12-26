@@ -17,7 +17,7 @@ enum {
 	SYSTEM = 8,                      // the owner of DOS's own block
 	C = 2,                           // the drive, from 0
 };
-enum { FILE_, CON, NUL, AUX, PRN };  // PcOpen.device
+enum { FILE_, CON, NUL, AUX, PRN, EMM };  // PcOpen.device
 enum {
 	E_FUNCTION = 1, E_FILE, E_PATH, E_HANDLES, E_ACCESS, E_HANDLE, E_BLOCKS, E_MEMORY, E_BLOCK, E_ENVIRONMENT, E_FORMAT, E_MODE,
 	E_DATA, E_DRIVE = 15, E_CURRENT, E_DEVICE, E_NO_MORE, E_EXISTS = 80,
@@ -202,15 +202,15 @@ static const char* lastOf(const char* path) {
 	return slash ? slash + 1 : path;
 }
 
-static uint8_t deviceOf(const char* path) {
-	static const struct { char name[5]; uint8_t device; } devices[] = {
-		{ "CON", CON }, { "NUL", NUL }, { "AUX", AUX }, { "COM1", AUX }, { "PRN", PRN }, { "LPT1", PRN },
+static uint8_t deviceOf(const struct Pc* pc, const char* path) {
+	static const struct { char name[9]; uint8_t device; } devices[] = {
+		{ "CON", CON }, { "NUL", NUL }, { "AUX", AUX }, { "COM1", AUX }, { "PRN", PRN }, { "LPT1", PRN }, { "EMMXXXX0", EMM },
 	};
 	const char* const name = lastOf(path);
 	size_t const length = strcspn(name, ".");
 	for (unsigned n = 0; n < sizeof(devices) / sizeof(*devices); n++) {
 		if (length == strlen(devices[n].name) && !memcmp(name, devices[n].name, length)) {
-			return devices[n].device;
+			return devices[n].device != EMM || pcHasDrivers(pc) ? devices[n].device : FILE_;
 		}
 	}
 	return FILE_;
@@ -367,7 +367,7 @@ static int changing(struct Pc* pc, int file) {
 }
 
 static uint16_t openPath(struct Pc* pc, const char* path, uint8_t mode, uint16_t* handle) {
-	uint8_t const device = deviceOf(path);
+	uint8_t const device = deviceOf(pc, path);
 	if (device) {
 		return openNew(pc, -1, device, 2, handle);
 	}
@@ -412,7 +412,7 @@ static uint16_t makePath(struct Pc* pc, const char* path, uint8_t attributes, in
 }
 
 static uint16_t createPath(struct Pc* pc, const char* path, uint8_t attributes, uint16_t* handle) {
-	uint8_t const device = deviceOf(path);
+	uint8_t const device = deviceOf(pc, path);
 	int file;
 	uint16_t const error = device ? 0 : makePath(pc, path, attributes, &file);
 	return error ? error : openNew(pc, device ? -1 : file, device, 2, handle);
@@ -1287,7 +1287,7 @@ static void control(struct Pc* pc) {
 	}
 	switch (AL) {
 	case 0: {
-		static uint16_t const words[] = { 0, 0x80d3, 0x8084, 0x80c0, 0xa0c0 };
+		static uint16_t const words[] = { 0, 0x80d3, 0x8084, 0x80c0, 0xa0c0, 0xc080 };
 		DX = o->device ? words[o->device] : (uint16_t) (C | (o->written ? 0 : 0x40));
 		AX = DX;
 		break;
@@ -1444,7 +1444,7 @@ static void openOrMake(struct Pc* pc, uint16_t segment, uint16_t offset, uint8_t
 	char path[PC_PATH];
 	uint16_t handle = 0, error = named(pc, segment, offset, path), did = 1;
 	if (!error) {
-		if (pcDiskFind(pc, path) >= 0 || deviceOf(path)) {
+		if (pcDiskFind(pc, path) >= 0 || deviceOf(pc, path)) {
 			error = (action & 15) == 1 ? openPath(pc, path, mode, &handle) : (action & 15) == 2 ? createPath(pc, path, CL, &handle) : E_EXISTS;
 			did = (action & 15) == 1 ? 1 : 3;
 		} else {
@@ -1906,7 +1906,7 @@ void pcDosStart(struct Pc* pc) {
 void pcDosLoaded(struct Pc* pc) {
 	struct PcDos* const d = &pc->m.dos;
 	for (unsigned n = 0; n < PC_OPEN_FILES; n++) {
-		d->open[n].device = d->open[n].device <= PRN ? d->open[n].device : NUL;
+		d->open[n].device = d->open[n].device <= EMM ? d->open[n].device : NUL;
 	}
 	d->batch = d->batch <= PC_BATCHES ? d->batch : 0;
 	for (unsigned n = 0; n < PC_BATCHES; n++) {
