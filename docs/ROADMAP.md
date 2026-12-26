@@ -162,20 +162,23 @@ code generator for each kind of host. A block runs only when nothing can happen 
 runs: so the clocks are the same too. Flags are worked out only when something looks at them. Code that rewrites its own operands
 reads them as it runs. `tests/jittest.c` runs made-up programs through both and compares registers, flags, memory and clocks.
 
-It has the whole-number instructions that programs use most, page tables, real mode's segment loads and far calls, and CLI and STI. A DX2
-at 66 MHz on ARM handhelds' fast cores, in times real speed, interpreted and recompiled; memory, picture, sound and clock were the
-same in all eight games:
+It has the whole-number instructions that programs use most, page tables, segment loads in real and protected mode, real mode's far
+calls, CLI and STI, IN and OUT. It makes code for x86-64, AArch64 and 32-bit ARM. A DX2 at 66 MHz on ARM handhelds' fast cores, in times
+real speed, interpreted and recompiled; memory, picture, sound and clock were the same in all eight games:
 
 | Program's code | Interpreted | Recompiled |
 |---|---|---|
-| 32-bit, flat | 1.0, 1.3 | 3.2, 3.9 |
-| 32-bit, page tables | 1.3 | 3.5 |
-| real mode | 2.2, 2.0, 1.4 | 3.9, 3.0, 6.4 |
-| mixed 16 and 32-bit | 1.5 | 3.2 |
-| 16-bit protected, with a loop that asks a port | 1.9 | 2.1 |
+| 32-bit, flat | 1.3, 1.3 | 4.1, 4.2 |
+| 32-bit, page tables | 1.5 | 4.8 |
+| real mode | 2.3, 2.0, 1.4 | 4.2, 3.0, 8.1 |
+| mixed 16 and 32-bit | 1.7 | 3.9 |
+| 16-bit protected | 2.2 | 2.6 |
 
-Still to come: 32-bit ARM; protected mode's segment loads, IN and OUT, INT, division, strings and rotations without leaving compiled
-code; the floating-point unit; the RG353M's speed; then a DX4 at 100 MHz. Before it was written, the plan was:
+The 32-bit ARM build, on the same kind of core and before the last of those instructions: 0.6 to 1.6 interpreted, 1.7 to 2.4 recompiled.
+Samples of where the time goes had little of it in the compiled code: most was in going in and out of it and in drawing the picture.
+
+Still to come: INT, division, strings and rotations without leaving compiled code; the floating-point unit; the RG353M's speed; then a DX4
+at 100 MHz. Before it was written, the plan was:
 
 Measure the interpreter on the RK3566 first. Then a recompiler laid out like arqGBA's, for AArch64, x86-64 and
 32-bit ARM, checked block by block against the interpreter.
