@@ -162,7 +162,31 @@ static void characters(struct Pc* pc, struct PcEga* e, unsigned y, unsigned colu
 	int const most = (int) screen(e), from0 = (int) left(e) - (int) (panned(e) * each);
 	uint32_t const line = pcDrawn(pc) + y * (unsigned) most;
 	int low = most, high = 0;
+	// Whole characters of 256 colours that are the DAC's as they are, which is how most such programs have them
+	bool const quick = plain && each == 1 && across == 8 && !slow && (mode & 3) == 3 && (under | mode) & 0x40;
 	for (; column < past; column++) {
+		int const start0 = from0 + (int) (column * across);
+		if (quick && start0 >= 0 && start0 + 8 <= most) {
+			unsigned const whole = (unsigned) (most - start0) / 8, all = past - column < whole ? past - column : whole;
+			uint8_t* out = pc->ram + line + start0;
+			for (unsigned n = 0; n < all; n++, out += 8) {
+				unsigned const counted = (base + column + n) & 0xffff;
+				uint32_t four;
+				memcpy(&four, memory + ((under & 0x40 ? counted << 2 | counted >> 14 : counted) & reach) * 4, 4);
+				uint64_t dots = four;
+				dots = (dots | dots << 16) & 0x0000ffff0000ffffu;
+				dots = (dots | dots << 8) & 0x00ff00ff00ff00ffu;
+				dots |= dots << 8;
+				memcpy(out, &dots, 8);
+			}
+			e->shown = out[-8];
+			low = low < start0 ? low : start0;
+			high = start0 + (int) all * 8;
+			column += all;
+			if (column >= past) {
+				break;
+			}
+		}
 		unsigned const counted = (base + (column >> slow)) & 0xffff;
 		unsigned at = under & 0x40 ? counted << 2 | counted >> 14 :
 			mode & 0x40 ? counted : counted << 1 | (counted >> (mode & 0x20 ? 15 : 13) & 1);
@@ -444,11 +468,12 @@ void pcEgaRun(struct Pc* pc, uint64_t to) {
 		// As many characters as end by then, but no more than the line has
 		struct Rate const r = rate(e);
 		uint32_t const each = characterDots(e) * r.clocks;
-		uint64_t const fit = ((to - e->run + 1) * r.dots - 1 - e->part) / each;
-		unsigned const all = across(e), rest = e->column < all ? all - e->column : 1, count = fit < rest ? (unsigned) fit : rest;
-		if (!count) {
+		uint64_t const passed = (to - e->run + 1) * r.dots - 1 - e->part;
+		if (passed < each) {
 			return;
 		}
+		uint64_t const fit = passed / each;
+		unsigned const all = across(e), rest = e->column < all ? all - e->column : 1, count = fit < rest ? (unsigned) fit : rest;
 		uint64_t const part = e->part + (uint64_t) count * each;
 		e->run += part / r.dots;
 		e->part = (uint32_t) (part % r.dots);
