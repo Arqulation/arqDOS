@@ -176,8 +176,8 @@ static struct retro_core_option_v2_category categories[] = {
 	{ NULL, NULL, NULL },
 };
 static struct retro_core_option_v2_definition optionDefinitions[] = {
-	{ "arq_dos_video", "Graphics Card", NULL, "CGA has 4 colors, or 16 in text. EGA has 16 in both, and up to 640x350. Games from before 1985 may need CGA. Applies on Restart.", NULL,
-		"system", { { "cga", "CGA" }, { "ega", "EGA" }, { NULL, NULL } }, "cga" },
+	{ "arq_dos_video", "Graphics Card", NULL, "EGA has 16 colors and up to 640x350, and shows nearly all CGA games too. CGA has 4 colors, and suits a few early games better. Applies on Restart.", NULL,
+		"system", { { "ega", "EGA" }, { "cga", "CGA" }, { NULL, NULL } }, "ega" },
 	{ "arq_dos_osk", "On-Screen Keyboard", NULL, "Select opens a keyboard on the screen. A presses a key, Y holds it down, L and R change the page.", NULL,
 		"input", { { "enabled", "On" }, { "disabled", "Off" }, { NULL, NULL } }, "enabled" },
 	{ "arq_dos_key_up", "Key for D-Pad Up", "D-Pad Up", "The key controller 1's D-pad's up presses.", NULL, "input_keys", { { NULL, NULL } }, "Up" },
@@ -225,7 +225,7 @@ static void giveOptions(void) {
 
 static void readOptions(void) {
 	struct retro_variable video = { "arq_dos_video", NULL };
-	pc.card = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &video) && video.value && !strcmp(video.value, "ega") ? PC_CARD_EGA : PC_CARD_CGA;
+	pc.card = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &video) && video.value && !strcmp(video.value, "cga") ? PC_CARD_CGA : PC_CARD_EGA;
 	struct retro_variable osk = { "arq_dos_osk", NULL };
 	bool const wanted = !environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &osk) || !osk.value || strcmp(osk.value, "disabled");
 	static const struct OskPage* const pages[] = { &keyboardPage, &numberPage };

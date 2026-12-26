@@ -20,7 +20,11 @@ The BIOS and DOS services (`bios.c`, `video.c`, `dos.c`, `shell.c`) are C, calle
 files are drive C (`disk.c`); what a program changes lies over them, behind the PC's memory, so it's in the save states, and is the
 frontend's save file. A batch file, .COM or .EXE starts from a zip, and there's a prompt when it ends. Services take no emulated time
 beyond their routines, so files load at once. The speaker's sound is
-added up exactly from the timer's output. Not there yet: sectors (INT 13h, 25h), EGA, a joystick.
+added up exactly from the timer's output. Not there yet: sectors (INT 13h, 25h), a joystick.
+
+The EGA (`src/pc/ega.c`) has 256 KB and an Enhanced Color Display, with BIOS services and a 14-line font of our own, made from the
+8-line one. It is the default: of 24 small games from 1981 to 1987, 23 look the same on both cards, and later ones have 16 colours.
+Its memory has no waits yet, and a monochrome display, blinking graphics and the light pen are missing.
 
 ## The design
 
@@ -47,7 +51,7 @@ added up exactly from the timer's output. Not there yet: sectors (INT 13h, 25h),
 2. The 8259, 8253, 8237, 8255 and the keyboard, each with a test from its data sheet. (Done, but for the
    DMA channels that cards use.)
 3. MDA and CGA from Arqulators' 6845, then EGA. (The CGA is done, but for its composite output, snow, memory waits
-   and border.) Text, graphics, and the CGA's composite colours.
+   and border; the EGA too, but for what is said above; the MDA isn't there.) Text, graphics, and the CGA's composite colours.
 4. The BIOS and DOS services, a program loader for .COM and .EXE, and files straight from a zip. (Done; 54 small zips of the
    1980s tried: nearly all show their titles, menus or play; the others want an EGA, a floppy image or another program of theirs.)
 5. The keyboard, the on-screen keyboard and pad buttons as keys, from Arqulators' `keys` and `osk`. (Done.)
