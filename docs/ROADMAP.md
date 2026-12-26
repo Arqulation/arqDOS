@@ -77,6 +77,12 @@ Check: small games start from a zip, answer keys, and give the same frames on bo
 
 ## 2. The 386 and 486
 
+The 80386's real mode is written (`cpu/x86/x86e.inc` in Arqulators), with the 32-bit registers, operands and addresses. Of
+1,758,700 tests recorded from a 386EX, 18 differ in what is defined: 6 read ports the 386EX has devices of its own at, 4 write over
+instructions the chip had fetched already, and 8 are PUSHAD past the end of the stack, which writes on after the fault. 1,623 more
+differ in flags the manual leaves undefined. Its clocks are the manual's. It can't be chosen yet: it has no protected mode, paging,
+virtual-8086 mode or debug traps.
+
 1. Protected mode on the 286 and 386: descriptors, privilege, task switches, faults. (The 286's is done.)
 2. Paging, virtual 8086 mode, the 387 and the 486's FPU with 80-bit results.
 3. XMS, EMS and a DPMI host. (XMS 2.0 is done, but for upper memory blocks.)
