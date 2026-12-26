@@ -177,6 +177,7 @@ static int rank(const struct Pc* pc, const char* path) {
 	for (unsigned n = 0; n < sizeof(tools) / sizeof(*tools); n++) {
 		value -= !strncmp(name, tools[n], strlen(tools[n])) ? 50 : 0;
 	}
+	value -= strstr(name, "EDIT") ? 50 : 0;   // (a game's editor)
 	if (slash) {
 		const char* folder = slash;
 		while (folder > path && folder[-1] != '\\') {

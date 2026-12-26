@@ -20,7 +20,9 @@ The BIOS and DOS services (`bios.c`, `video.c`, `dos.c`, `shell.c`) are C, calle
 files are drive C (`disk.c`); what a program changes lies over them, behind the PC's memory, so it's in the save states, and is the
 frontend's save file. A batch file, .COM or .EXE starts from a zip, and there's a prompt when it ends. Services take no emulated time
 beyond their routines, so files load at once. The speaker's sound is
-added up exactly from the timer's output. A joystick can be plugged in, by IBM's timings. Not there
+added up exactly from the timer's output. A joystick can be plugged in, by IBM's timings. A two-button
+mouse has a driver of our own (INT 33h), its pointer drawn in every mode the cards have; it has no serial port
+to be found at yet, and its double speed is only kept, not used. Not there
 yet: sectors (INT 13h, 25h).
 
 The EGA (`src/pc/ega.c`) has 256 KB and an Enhanced Color Display, with BIOS services and a 14-line font of our own, made from the
@@ -85,7 +87,7 @@ Check: a protected-mode CPU test program, then games that use DOS extenders.
 ## 3. Sound and controls
 
 PC speaker, Tandy (`snd/sn76489`), AdLib (`snd/opl`), Sound Blaster to the SB16 with DMA, MPU-401, MT-32
-(its ROMs from the system folder), Gravis Ultrasound. Joystick and mouse.
+(its ROMs from the system folder), Gravis Ultrasound.
 
 ## 4. Disks
 
