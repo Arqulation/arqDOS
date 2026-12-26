@@ -291,6 +291,7 @@ static inline int32_t clocksLeft(void) {
 #define X86J_LEFT() clocksLeft()
 #define X86J_SLACK (int32_t) (4 * busWaits + LOCAL_READ)
 #define X86J_TOUCHED(page) (on->touched[page] = 0xff)
+#undef SP                            // (service.h's)
 #include "x86j.inc"
 #undef x86
 

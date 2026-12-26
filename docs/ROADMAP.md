@@ -156,6 +156,19 @@ only where a file is known to be wrong. Pads to keys and mouse.
 
 ## 6. Speed
 
+**Runs since 2026-12-26 on AArch64 and x86-64** (Arqulators' cpu/x86/x86j.inc, for the 80386 and 80486). One translator feeds a small
+code generator for each kind of host. A block runs only when nothing can happen before it ends, and anything out of the ordinary
+(a fault, a device without enough time, an instruction it doesn't have) leaves it before the instruction, which the interpreter then
+runs: so the clocks are the same too. Flags are worked out only when something looks at them. Code that rewrites its own operands
+reads them as it runs. `tests/jittest.c` runs made-up programs through both and compares registers, flags, memory and clocks.
+
+A DX2 at 66 MHz on ARM handhelds' fast cores, in times real speed, interpreted and recompiled. Memory, picture, sound and clock
+were the same in all eight games: 1.2 and 3.8, 1.4 and 3.8, 1.6 and 8.0 (32-bit code, and a loop that waits); 2.4 and 2.9, 1.9 and 2.4,
+1.5 and 2.1 (16-bit or mixed); 1.4 and 1.4, 1.7 and 1.7 (page tables; interrupts turned on and off all the time).
+
+Still to come, in this order: page tables; shifts by CL, strings, segment loads and far calls, CLI and STI, IN; the floating-point
+unit; 32-bit ARM; then a DX4 at 100 MHz. Before it was written, the plan was:
+
 Measure the interpreter on the RK3566 first. Then a recompiler laid out like arqGBA's, for AArch64, x86-64 and
 32-bit ARM, checked block by block against the interpreter.
 
