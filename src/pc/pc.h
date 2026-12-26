@@ -32,6 +32,8 @@ enum {
 	PC_FRAME_CLOCKS = 912 * 262,
 	PC_WIDTH = 640, PC_HEIGHT = 200,   // the CGA's picture
 	PC_WIDTH_MOST = 720, PC_HEIGHT_MOST = 480,   // the VGA's; the EGA has 350 lines at most
+	PC_PICTURE_WIDTH = 1280, PC_PICTURE_HEIGHT = 1024,   // and with the modes of more
+	PC_VRAM_SIZE = 2 << 20, PC_SVGA_RAM = 8 << 20,       // their memory, which a PC with that much RAM has
 	PC_SOUND_RATE = 48000,
 	PC_SAMPLES_MOST = 32768,         // more than a frame has with the longest instruction at its end
 	PC_PAGE = 12,                    // what is kept of the memory's changes: pages of 4 KB
@@ -52,6 +54,7 @@ enum {
 };
 enum PcCard { PC_CARD_CGA, PC_CARD_EGA, PC_CARD_VGA, PC_CARDS };
 enum PcProcessor { PC_8088, PC_80286, PC_80386, PC_80486, PC_80486DX2, PC_PROCESSORS };   // at 4.77 MHz, at 8 with a wait state, and at 33, 33 and 66 with none
+#define PC_LINEAR 0xe0000000u        // where that memory shows whole
 // The crystal is 315/22 MHz exactly
 #define PC_CLOCK_RATE (315000000.0 / 22)
 
@@ -159,7 +162,7 @@ struct PcState {
 
 struct Pc {
 	struct PcState m;
-	uint8_t* ram;                    // and behind it PC_DISK_SIZE bytes of the disk's changes and PC_EGA_DRAWN_SIZE of the EGA's
+	uint8_t* ram;                    // and behind it PC_DISK_SIZE bytes of the disk's changes, PC_EGA_DRAWN_SIZE of the EGA's and pcVramSize's
 	uint32_t ramSize;
 	uint8_t rom[PC_ROM_SIZE];        // in no state
 	uint8_t cardRom[PC_CARD_ROM_SIZE];
@@ -176,7 +179,7 @@ struct Pc {
 	uint8_t soundCard, soundIrq;     // and these: enum PcSoundCard, 5 or 7
 	bool composite;                  // the CGA's picture is from its composite output
 	unsigned width, height;          // the picture's, its lines one behind the other
-	uint32_t picture[PC_WIDTH_MOST * PC_HEIGHT_MOST];
+	uint32_t picture[PC_PICTURE_WIDTH * PC_PICTURE_HEIGHT];
 	int16_t sound[PC_SAMPLES_MOST * 2];
 	unsigned soundCount;             // the last frame's
 	int32_t cardSound[PC_SAMPLES_MOST * 2];
@@ -220,6 +223,9 @@ static inline uint32_t pcLatch(const struct Pc* pc) { return pcDrawn(pc) + PC_EG
 // (The VGA is an EGA too)
 static inline bool pcHasEga(const struct Pc* pc) { return pc->m.card != PC_CARD_CGA; }
 static inline bool pcHasVga(const struct Pc* pc) { return pc->m.card == PC_CARD_VGA; }
+static inline uint32_t pcVram(const struct Pc* pc) { return pcDrawn(pc) + PC_EGA_DRAWN_SIZE; }
+static inline uint32_t pcVramSize(const struct Pc* pc) { return pc->ramSize >= PC_SVGA_RAM ? PC_VRAM_SIZE : 0; }
+static inline bool pcHasSvga(const struct Pc* pc) { return pcHasVga(pc) && pcVramSize(pc); }
 static inline uint8_t pcRead8(const struct Pc* pc, uint32_t address) {
 	if (address < PC_LOW_RAM || address >= 1 << 20) {
 		return address < pc->ramSize ? pc->ram[address] : 0xff;

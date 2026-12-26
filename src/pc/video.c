@@ -21,6 +21,7 @@ void pcCardRom(uint8_t* rom) {
 	// What the VGA's BIOS says of itself: its modes, three heights of text, eight fonts, two at once
 	static uint8_t const can[16] = { 0x7f, 0x60, 0x0f, 0, 0, 0, 0, 7, 8, 2, 0xfe, 0x0c, 0, 0, 0, 0 };
 	memcpy(rom + CAN_AT, can, sizeof(can));
+	pcVesaRom(rom);
 }
 
 static bool isText(uint8_t mode) { return mode < 4 || mode == 7; }
@@ -252,6 +253,7 @@ static void setEgaMode(struct Pc* pc, uint8_t mode, bool keep) {
 	uint16_t const font = tall == 16 ? FULL_AT : tall == 14 ? TALL_AT : LOW_AT;
 	pc->m.ega.attributeData = 0;
 	pcBoardOut(pc, 0x3c0, 0);
+	pcEgaSvga(pc, 0, false);
 	pcBoardOut(pc, 0x3c4, 0);
 	pcBoardOut(pc, 0x3c5, 1);
 	for (uint8_t n = 0; n < 4; n++) {
@@ -887,6 +889,7 @@ void pcVideo(struct Pc* pc) {
 		}
 		break;
 	case 0x13: writeString(pc); break;
+	case 0x4f: pcVesa(pc); break;
 	default: break;
 	}
 }

@@ -160,6 +160,13 @@ static void fastDoze(void) {
 
 // The 80386 and 80486, in the same place and with the same about it
 static __attribute__((noinline)) uint32_t busRead(uint32_t at, unsigned n) {
+	uint32_t whole;
+	if (pcSvgaAt(on, at & lines, n, &whole)) {
+		spend(LOCAL_READ >> (clocksTo == QUICK_CLOCK));
+		uint32_t all = 0;
+		memcpy(&all, on->ram + whole, n);
+		return all;
+	}
 	uint32_t data = 0;
 	if (local && pcIsVideo(at & lines)) {
 		spend(LOCAL_READ >> (clocksTo == QUICK_CLOCK));     // (of the DX2's, twice the bus's)
@@ -174,6 +181,14 @@ static __attribute__((noinline)) uint32_t busRead(uint32_t at, unsigned n) {
 	return data;
 }
 static __attribute__((noinline)) void busWrite(uint32_t at, unsigned n, uint32_t data) {
+	uint32_t whole;
+	if (pcSvgaAt(on, at & lines, n, &whole)) {
+		spend(LOCAL_WRITE >> (clocksTo == QUICK_CLOCK));
+		memcpy(on->ram + whole, &data, n);
+		pcTouch(on, whole);
+		pcTouch(on, whole + n - 1);
+		return;
+	}
 	if (local && pcIsVideo(at & lines)) {
 		spend(LOCAL_WRITE >> (clocksTo == QUICK_CLOCK));
 	}

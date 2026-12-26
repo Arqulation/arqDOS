@@ -45,6 +45,9 @@ static void lift(struct Pc* pc) {
 		return;
 	}
 	m->drawn = 0;
+	if (pc->m.ega.svga) {
+		return;
+	}
 	struct Screen const s = screenOf(pc);
 	if (s.text) {
 		pcWrite8(pc, under(pc), m->kept[0]);
@@ -65,7 +68,7 @@ static void place(struct Pc* pc) {
 	struct Screen const s = screenOf(pc);
 	int const left = column(pc) - (s.text ? 0 : m->hotX * (int) s.dot), top = row(pc) - (s.text ? 0 : m->hotY);
 	int const right = left + (s.text ? (int) s.across : SIZE * (int) s.dot), bottom = top + (s.text ? 8 : SIZE);
-	if (m->hidden || (m->barred && left <= m->bar[2] && right > m->bar[0] && top <= m->bar[3] && bottom > m->bar[1])) {
+	if (m->hidden || pc->m.ega.svga || (m->barred && left <= m->bar[2] && right > m->bar[0] && top <= m->bar[3] && bottom > m->bar[1])) {
 		return;
 	}
 	m->drawn = 1;

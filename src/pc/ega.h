@@ -34,10 +34,28 @@ struct PcEga {
 	uint8_t dacReading;              // the address was set for that
 	uint8_t dacGiven[2];             // of a colour being written
 	uint16_t changes;                // to the colours while the picture is drawn
+	// More than a VGA, with a memory of its own behind its picture
+	uint8_t svga;                    // the mode of pcSvgaModes it is in, 0 none
+	uint8_t linear;                  // its memory shows at PC_LINEAR
+	uint8_t fine;                    // colours have 8 bits each, not 6
+	uint8_t bank;                    // the 64 KB at A0000h
+	uint8_t startHigh, reserved[3];
+	uint32_t start;                  // the picture's first byte
+	uint16_t pitch;                  // from a line to the next
+	uint16_t reserved2;
 };
-_Static_assert(sizeof(struct PcEga) == 912, "struct PcEga has no padding");
+_Static_assert(sizeof(struct PcEga) == 928, "struct PcEga has no padding");
+
+// The modes of 256 colours and more, with their timing: a dot's clocks as a fraction of the crystal's, then in dots and lines
+struct PcSvgaMode { uint16_t number, width, height; uint8_t bits, twice; uint32_t dots, clocks; uint16_t across, down, sync; };
+enum { PC_SVGA_MODES = 17 };
+extern struct PcSvgaMode const pcSvgaModes[PC_SVGA_MODES + 1];
 
 struct Pc;
+void pcEgaSvga(struct Pc* pc, unsigned mode, bool linear);
+void pcEgaColorBits(struct Pc* pc, bool fine);
+// Where the processor finds that memory, if all of that is there: the index in the PC's memory array
+bool pcSvgaAt(const struct Pc* pc, uint32_t address, unsigned size, uint32_t* at);
 void pcEgaPower(struct Pc* pc);
 void pcEgaRun(struct Pc* pc, uint64_t to);
 uint8_t pcEgaIn(struct Pc* pc, unsigned port);

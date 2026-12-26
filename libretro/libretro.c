@@ -354,8 +354,8 @@ static void readJoystick(void) {
 
 // The keyboard is drawn in 16 bits a dot, so the picture goes there and back while it's open
 static void drawOsk(void) {
-	static uint16_t frame[PC_WIDTH_MOST * PC_HEIGHT_MOST];
-	static uint32_t shown[PC_WIDTH_MOST * PC_HEIGHT_MOST];
+	static uint16_t frame[PC_PICTURE_WIDTH * PC_PICTURE_HEIGHT];
+	static uint32_t shown[PC_PICTURE_WIDTH * PC_PICTURE_HEIGHT];
 	if (pc.width != width || pc.height != height) {
 		struct retro_system_av_info info;
 		retro_get_system_av_info(&info);
@@ -441,9 +441,9 @@ void retro_get_system_info(struct retro_system_info* info) {
 void retro_get_system_av_info(struct retro_system_av_info* info) {
 	memset(info, 0, sizeof(*info));
 	info->geometry.base_width = loaded ? pc.width : PC_WIDTH;
-	info->geometry.max_width = PC_WIDTH_MOST;
+	info->geometry.max_width = PC_PICTURE_WIDTH;
 	info->geometry.base_height = loaded ? pc.height : PC_HEIGHT;
-	info->geometry.max_height = PC_HEIGHT_MOST;
+	info->geometry.max_height = PC_PICTURE_HEIGHT;
 	info->geometry.aspect_ratio = 4.f / 3.f;
 	info->timing.fps = PC_CLOCK_RATE / PC_FRAME_CLOCKS;
 	info->timing.sample_rate = PC_SOUND_RATE;

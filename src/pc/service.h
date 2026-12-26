@@ -97,6 +97,9 @@ void pcKeyTaken(struct Pc* pc);
 // video.c
 void pcVideo(struct Pc* pc);
 void pcCardRom(uint8_t* rom);                        // the EGA's: its fonts, and what programs know the card by
+// vesa.c
+void pcVesa(struct Pc* pc);                         // INT 10h, function 4Fh
+void pcVesaRom(uint8_t* rom);
 // xms.c
 void pcXmsStart(struct Pc* pc);
 void pcXmsLoaded(struct Pc* pc);

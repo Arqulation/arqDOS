@@ -124,7 +124,10 @@ it works. The DX2 takes a fast device: about real speed on a Retroid Pocket Clas
 3. XMS, EMS and a DPMI host. (XMS 2.0 is done, but for upper memory blocks.)
 4. VGA, by its registers: unchained modes, split screen, panning, palette changes in the frame. (Done; games of 1990 to 1996 reach
    play on it, others stop for a sound card.)
-5. VESA modes (some games of 1996 are set up for one).
+5. VESA modes. (Done, `src/pc/vesa.c`: version 2.0 of its BIOS, with the window, all of the memory at E0000000h, and the code for protected mode.
+   17 modes from 320x200 to 1280x1024 in 256, 32K, 64K or 16M colours, in 2 MB of memory that a PC with 8 MB or more has. A test program
+   draws in each of them both ways and every dot is compared. A picture is taken whole as its sync begins. Not there: the 16-colour and large
+   text modes, and saving the card's state. The S3's own registers are for 7.)
 
 Check: a protected-mode CPU test program, then games that use DOS extenders.
 

@@ -7,21 +7,21 @@
 #include <stdlib.h>
 #include <string.h>
 
-// What the states have: the memory, the disk's changes and the EGA's picture
-static uint32_t stored(const struct Pc* pc) { return pc->ramSize + PC_DISK_SIZE + PC_EGA_DRAWN_SIZE; }
+// What the states have: the memory, the disk's changes, the EGA's picture and the memory for the modes of more
+static uint32_t stored(const struct Pc* pc) { return pcVram(pc) + pcVramSize(pc); }
 
 bool pcCreate(struct Pc* pc, uint32_t ramSize) {
 	memset(pc, 0, sizeof(*pc));
 	if (ramSize < PC_RAM_LEAST || ramSize > PC_RAM_MOST || ramSize & ((1u << PC_PAGE) - 1)) {
 		return false;
 	}
-	pc->ram = calloc(1, ramSize + PC_DISK_SIZE + PC_EGA_DRAWN_SIZE);
-	pc->touched = malloc((ramSize + PC_DISK_SIZE + PC_EGA_DRAWN_SIZE) >> PC_PAGE);
+	pc->ramSize = ramSize;
+	pc->ram = calloc(1, stored(pc));
+	pc->touched = malloc(stored(pc) >> PC_PAGE);
 	if (!pc->ram || !pc->touched) {
 		pcDestroy(pc);
 		return false;
 	}
-	pc->ramSize = ramSize;
 	pcServiceRom(pc->rom);
 	pcCardRom(pc->cardRom);
 	pcDiskLoaded(pc);
@@ -40,7 +40,7 @@ void pcDestroy(struct Pc* pc) {
 void pcPower(struct Pc* pc) {
 	memset(&pc->m, 0, sizeof(pc->m));
 	memset(pc->ram, 0, pc->ramSize);
-	memset(pc->ram + pcDrawn(pc), 0, PC_EGA_DRAWN_SIZE);
+	memset(pc->ram + pcDrawn(pc), 0, PC_EGA_DRAWN_SIZE + pcVramSize(pc));
 	memset(pc->touched, 0xff, stored(pc) >> PC_PAGE);
 	memset(pc->picture, 0, sizeof(pc->picture));
 	pc->soundCount = pc->cardCount = pc->cardMixed = 0;
@@ -70,7 +70,7 @@ void pcRunFrame(struct Pc* pc) {
 
 // --- Save states: a header, struct PcState and the memory
 
-enum { STATE_MAGIC = 0x534f4441, STATE_VERSION = 15 };   // "ADOS"
+enum { STATE_MAGIC = 0x534f4441, STATE_VERSION = 16 };   // "ADOS"
 
 struct Header {
 	uint32_t magic, version, ramSize;
