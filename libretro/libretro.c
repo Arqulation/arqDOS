@@ -170,11 +170,14 @@ static const struct OskPage keyboardPage = { "KEYBOARD", keyboardKeys, sizeof(ke
 static const struct OskPage numberPage = { "NUMBER PAD", numberKeys, sizeof(numberKeys) / sizeof(*numberKeys) };
 
 static struct retro_core_option_v2_category categories[] = {
+	{ "system", "System", "The PC's cards." },
 	{ "input", "Input", "The keyboard on the screen." },
 	{ "input_keys", "Input: Keys", "The keys controller 1's buttons press." },
 	{ NULL, NULL, NULL },
 };
 static struct retro_core_option_v2_definition optionDefinitions[] = {
+	{ "arq_dos_video", "Graphics Card", NULL, "CGA has 4 colors, or 16 in text. EGA has 16 in both, and up to 640x350. Games from before 1985 may need CGA. Applies on Restart.", NULL,
+		"system", { { "cga", "CGA" }, { "ega", "EGA" }, { NULL, NULL } }, "cga" },
 	{ "arq_dos_osk", "On-Screen Keyboard", NULL, "Select opens a keyboard on the screen. A presses a key, Y holds it down, L and R change the page.", NULL,
 		"input", { { "enabled", "On" }, { "disabled", "Off" }, { NULL, NULL } }, "enabled" },
 	{ "arq_dos_key_up", "Key for D-Pad Up", "D-Pad Up", "The key controller 1's D-pad's up presses.", NULL, "input_keys", { { NULL, NULL } }, "Up" },
@@ -221,6 +224,8 @@ static void giveOptions(void) {
 }
 
 static void readOptions(void) {
+	struct retro_variable video = { "arq_dos_video", NULL };
+	pc.card = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &video) && video.value && !strcmp(video.value, "ega") ? PC_CARD_EGA : PC_CARD_CGA;
 	struct retro_variable osk = { "arq_dos_osk", NULL };
 	bool const wanted = !environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &osk) || !osk.value || strcmp(osk.value, "disabled");
 	static const struct OskPage* const pages[] = { &keyboardPage, &numberPage };
@@ -269,24 +274,32 @@ static void readPad(void) {
 	}
 }
 
+static unsigned height = PC_HEIGHT;   // what the frontend knows of
+
 // The keyboard is drawn in 16 bits a dot, so the picture goes there and back while it's open
 static void drawOsk(void) {
-	static uint16_t frame[PC_WIDTH * PC_HEIGHT];
-	static uint32_t shown[PC_WIDTH * PC_HEIGHT];
+	static uint16_t frame[PC_WIDTH * PC_HEIGHT_MOST];
+	static uint32_t shown[PC_WIDTH * PC_HEIGHT_MOST];
+	if (pc.height != height) {
+		struct retro_system_av_info info;
+		retro_get_system_av_info(&info);
+		environ_cb(RETRO_ENVIRONMENT_SET_GEOMETRY, &info.geometry);
+		height = pc.height;
+	}
 	if (!oskOpen()) {
-		video_cb(pc.picture, PC_WIDTH, PC_HEIGHT, PC_WIDTH * sizeof(uint32_t));
+		video_cb(pc.picture, PC_WIDTH, height, PC_WIDTH * sizeof(uint32_t));
 		return;
 	}
-	for (unsigned n = 0; n < PC_WIDTH * PC_HEIGHT; n++) {
+	for (unsigned n = 0; n < PC_WIDTH * height; n++) {
 		uint32_t const c = pc.picture[n];
 		frame[n] = (uint16_t) ((c >> 8 & 0xf800) | (c >> 5 & 0x07e0) | (c >> 3 & 0x1f));
 	}
-	oskDraw(frame, PC_WIDTH, PC_WIDTH, PC_HEIGHT);
-	for (unsigned n = 0; n < PC_WIDTH * PC_HEIGHT; n++) {
+	oskDraw(frame, PC_WIDTH, PC_WIDTH, height);
+	for (unsigned n = 0; n < PC_WIDTH * height; n++) {
 		uint32_t const c = frame[n], red = c >> 11, green = c >> 5 & 63, blue = c & 31;
 		shown[n] = (red << 3 | red >> 2) << 16 | (green << 2 | green >> 4) << 8 | (blue << 3 | blue >> 2);
 	}
-	video_cb(shown, PC_WIDTH, PC_HEIGHT, PC_WIDTH * sizeof(uint32_t));
+	video_cb(shown, PC_WIDTH, height, PC_WIDTH * sizeof(uint32_t));
 }
 
 // The machine's state has which keys are down, so a state loaded with others held is put right in the next frame
@@ -337,7 +350,8 @@ void retro_get_system_info(struct retro_system_info* info) {
 void retro_get_system_av_info(struct retro_system_av_info* info) {
 	memset(info, 0, sizeof(*info));
 	info->geometry.base_width = info->geometry.max_width = PC_WIDTH;
-	info->geometry.base_height = info->geometry.max_height = PC_HEIGHT;
+	info->geometry.base_height = loaded ? pc.height : PC_HEIGHT;
+	info->geometry.max_height = PC_HEIGHT_MOST;
 	info->geometry.aspect_ratio = 4.f / 3.f;
 	info->timing.fps = PC_CLOCK_RATE / PC_FRAME_CLOCKS;
 	info->timing.sample_rate = PC_SOUND_RATE;
@@ -381,7 +395,9 @@ bool retro_load_game(const struct retro_game_info* game) {
 		return false;
 	}
 	readOptions();
+	pcPower(&pc);                    // (with the card just chosen)
 	loaded = true;
+	height = PC_HEIGHT;
 	return true;
 }
 

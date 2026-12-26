@@ -20,7 +20,7 @@ enum {
 	DOTS_MOST = 1024, LINES_MOST = 312,
 };
 
-static uint32_t const colors[16] = {
+uint32_t const pcColors[16] = {
 	0x000000, 0x0000aa, 0x00aa00, 0x00aaaa, 0xaa0000, 0xaa00aa, 0xaa5500, 0xaaaaaa,
 	0x555555, 0x5555ff, 0x55ff55, 0x55ffff, 0xff5555, 0xff55ff, 0xffff55, 0xffffff,
 };
@@ -96,9 +96,10 @@ static void character(const struct Pc* pc, const struct PcCga* c, uint32_t* out)
 
 static void show(struct Pc* pc) {
 	uint8_t const* const from = pc->ram + PC_DRAWN;
+	pc->height = PC_HEIGHT;
 	for (unsigned n = 0; n < PC_WIDTH * PC_HEIGHT / 2; n++) {
-		pc->picture[2 * n] = colors[from[n] & 15];
-		pc->picture[2 * n + 1] = colors[from[n] >> 4];
+		pc->picture[2 * n] = pcColors[from[n] & 15];
+		pc->picture[2 * n + 1] = pcColors[from[n] >> 4];
 	}
 }
 

@@ -10,6 +10,7 @@
 #include "cga.h"
 #include "disk.h"
 #include "dos.h"
+#include "ega.h"
 #include "i8237.h"
 #include "i8253.h"
 #include "i8255.h"
@@ -28,7 +29,7 @@ extern "C" {
 enum {
 	// The CGA's 262 lines of 912 clocks, 59.92 a second
 	PC_FRAME_CLOCKS = 912 * 262,
-	PC_WIDTH = 640, PC_HEIGHT = 200,
+	PC_WIDTH = 640, PC_HEIGHT = 200, PC_HEIGHT_MOST = 350,   // (the EGA has both heights)
 	PC_SOUND_RATE = 48000,
 	PC_SAMPLES_MOST = 32768,         // more than a frame has with the longest instruction at its end
 	PC_PAGE = 12,                    // what is kept of the memory's changes: pages of 4 KB
@@ -38,8 +39,13 @@ enum {
 	PC_ROM = 0xf0000, PC_ROM_SIZE = 0x10000,
 	// In the memory array's hole between 640 KB and 1 MB: the video card's memory, and the picture it's drawing, two dots a byte
 	PC_CGA = 0xb8000, PC_CGA_SIZE = 0x4000, PC_DRAWN = 0xc0000,
+	// Or the EGA's 256 KB; its picture, a byte a dot, and latches are behind the disk's changes
+	PC_EGA = 0xa0000, PC_EGA_SIZE = 0x40000, PC_EGA_DRAWN_SIZE = 56 << 12,
+	PC_EGA_SWITCHES = 9,
+	PC_CARD_ROM = 0xc0000, PC_CARD_ROM_SIZE = 0x4000,
 	PC_RAM_LEAST = 1 << 20, PC_RAM_MOST = 64 << 20,
 };
+enum PcCard { PC_CARD_CGA, PC_CARD_EGA, PC_CARDS };
 // The crystal is 315/22 MHz exactly
 #define PC_CLOCK_RATE (315000000.0 / 22)
 
@@ -69,18 +75,21 @@ struct PcState {
 	struct I8259 pic;
 	struct I8255 ppi;
 	struct PcCga cga;
+	struct PcEga ega;
 	struct PcDos dos;
 	struct PcSpeaker speaker;
 	uint8_t pages[4];                // the DMA channels' address bits 16-19
 	uint8_t nmiOn;
-	uint8_t reserved[3];
+	uint8_t card;                    // which of the two is there
+	uint8_t reserved[2];
 };
 
 struct Pc {
 	struct PcState m;
-	uint8_t* ram;                    // and behind it PC_DISK_SIZE bytes of the disk's changes
+	uint8_t* ram;                    // and behind it PC_DISK_SIZE bytes of the disk's changes and PC_EGA_DRAWN_SIZE of the EGA's
 	uint32_t ramSize;
 	uint8_t rom[PC_ROM_SIZE];        // in no state
+	uint8_t cardRom[PC_CARD_ROM_SIZE];
 	// The host's side, in no state
 	struct PcContent content;        // the player's files, and what they're called on drive C
 	struct PcGiven* given;
@@ -89,7 +98,9 @@ struct Pc {
 	uint8_t* touched;                // for each page a bit for each place: written since that state was made or loaded
 	struct { const void* at; uint32_t mark; } places[PC_PLACES];
 	uint32_t marks;
-	uint32_t picture[PC_WIDTH * PC_HEIGHT];
+	uint8_t card;                    // the one it has from the next power-on
+	unsigned height;                 // the picture's
+	uint32_t picture[PC_WIDTH * PC_HEIGHT_MOST];
 	int16_t sound[PC_SAMPLES_MOST * 2];
 	unsigned soundCount;             // the last frame's
 };
@@ -103,7 +114,8 @@ void pcRunFrame(struct Pc* pc);
 // A key goes down or up, between frames, by the code the XT's keyboard gives it (1 to 53h)
 void pcKey(struct Pc* pc, uint8_t code, bool down);
 
-extern uint8_t const pcFont[256][8];
+extern uint8_t const pcFont[256][8], pcFontTall[256][14];
+extern uint32_t const pcColors[16];
 
 // The board's side (board.c): the CPU run to a clock, power-on, and everything in range after a state is loaded
 void pcBoardPower(struct Pc* pc);
@@ -116,6 +128,9 @@ void pcBoardOut(struct Pc* pc, uint16_t port, uint8_t data);
 // Memory by its physical address; where there is none reads are ones, as on an empty bus. Every write to the RAM goes
 // through pcTouch, or a state for running ahead would miss it.
 static inline void pcTouch(struct Pc* pc, uint32_t address) { pc->touched[address >> PC_PAGE] = 0xff; }
+static inline uint32_t pcDrawn(const struct Pc* pc) { return pc->ramSize + PC_DISK_SIZE; }
+static inline uint32_t pcLatch(const struct Pc* pc) { return pcDrawn(pc) + PC_EGA_DRAWN_SIZE - 16; }
+static inline bool pcHasEga(const struct Pc* pc) { return pc->m.card == PC_CARD_EGA; }
 static inline uint8_t pcRead8(const struct Pc* pc, uint32_t address) {
 	if (address < PC_LOW_RAM || address >= 1 << 20) {
 		return address < pc->ramSize ? pc->ram[address] : 0xff;
@@ -123,11 +138,22 @@ static inline uint8_t pcRead8(const struct Pc* pc, uint32_t address) {
 	if (address >= PC_ROM) {
 		return pc->rom[address - PC_ROM];
 	}
+	if (pcHasEga(pc)) {
+		return address < PC_CARD_ROM ? pcEgaRead(pc, address) :
+			address < PC_CARD_ROM + PC_CARD_ROM_SIZE ? pc->cardRom[address - PC_CARD_ROM] : 0xff;
+	}
 	return address >= PC_CGA && address < PC_CGA + 2 * PC_CGA_SIZE ? pc->ram[PC_CGA | (address & (PC_CGA_SIZE - 1))] : 0xff;
 }
-static inline bool pcIsCga(uint32_t address) { return address >= PC_CGA && address < PC_CGA + 2 * PC_CGA_SIZE; }
+static inline bool pcIsVideo(uint32_t address) { return address >= PC_LOW_RAM && address < PC_CARD_ROM; }
 static inline void pcWrite8(struct Pc* pc, uint32_t address, uint8_t data) {
-	if (pcIsCga(address)) {
+	if (pcIsVideo(address)) {
+		if (pcHasEga(pc)) {
+			pcEgaWrite(pc, address, data);
+			return;
+		}
+		if (address < PC_CGA) {
+			return;
+		}
 		address = PC_CGA | (address & (PC_CGA_SIZE - 1));
 		pc->ram[address] = data;
 		pcTouch(pc, address);

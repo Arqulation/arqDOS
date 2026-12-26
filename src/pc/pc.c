@@ -7,22 +7,23 @@
 #include <stdlib.h>
 #include <string.h>
 
-// What the states have: the memory and the disk's changes
-static uint32_t stored(const struct Pc* pc) { return pc->ramSize + PC_DISK_SIZE; }
+// What the states have: the memory, the disk's changes and the EGA's picture
+static uint32_t stored(const struct Pc* pc) { return pc->ramSize + PC_DISK_SIZE + PC_EGA_DRAWN_SIZE; }
 
 bool pcCreate(struct Pc* pc, uint32_t ramSize) {
 	memset(pc, 0, sizeof(*pc));
 	if (ramSize < PC_RAM_LEAST || ramSize > PC_RAM_MOST || ramSize & ((1u << PC_PAGE) - 1)) {
 		return false;
 	}
-	pc->ram = calloc(1, ramSize + PC_DISK_SIZE);
-	pc->touched = malloc((ramSize + PC_DISK_SIZE) >> PC_PAGE);
+	pc->ram = calloc(1, ramSize + PC_DISK_SIZE + PC_EGA_DRAWN_SIZE);
+	pc->touched = malloc((ramSize + PC_DISK_SIZE + PC_EGA_DRAWN_SIZE) >> PC_PAGE);
 	if (!pc->ram || !pc->touched) {
 		pcDestroy(pc);
 		return false;
 	}
 	pc->ramSize = ramSize;
 	pcServiceRom(pc->rom);
+	pcCardRom(pc->cardRom);
 	pcDiskLoaded(pc);
 	pcPower(pc);
 	return true;
@@ -39,9 +40,12 @@ void pcDestroy(struct Pc* pc) {
 void pcPower(struct Pc* pc) {
 	memset(&pc->m, 0, sizeof(pc->m));
 	memset(pc->ram, 0, pc->ramSize);
+	memset(pc->ram + pcDrawn(pc), 0, PC_EGA_DRAWN_SIZE);
 	memset(pc->touched, 0xff, stored(pc) >> PC_PAGE);
 	memset(pc->picture, 0, sizeof(pc->picture));
 	pc->soundCount = 0;
+	pc->height = PC_HEIGHT;
+	pc->m.card = pc->card < PC_CARDS ? pc->card : PC_CARD_CGA;
 	pcBoardPower(pc);
 }
 
@@ -49,18 +53,21 @@ void pcRunFrame(struct Pc* pc) {
 	struct PcState* const m = &pc->m;
 	// A frame ends a line after the card's vertical sync, while those come steadily, so that each has a whole picture
 	uint64_t const least = m->frameEnd + PC_FRAME_CLOCKS * 3 / 4, most = m->frameEnd + PC_FRAME_CLOCKS * 5 / 4;
-	uint64_t end = m->cga.synced + 912;
+	bool const ega = pcHasEga(pc), steady = ega ? m->ega.steady : m->cga.steady;
+	uint32_t const period = ega ? m->ega.period : PC_FRAME_CLOCKS;
+	uint64_t end = (ega ? m->ega.synced : m->cga.synced) + 912;
 	if (end < least) {
-		end += (least - end + PC_FRAME_CLOCKS - 1) / PC_FRAME_CLOCKS * PC_FRAME_CLOCKS;
+		end += (least - end + period - 1) / period * period;
 	}
-	m->frameEnd = m->cga.steady && end <= most ? end : m->frameEnd + PC_FRAME_CLOCKS;
+	// (After a change of mode the two may be out of step: longer frames until they aren't)
+	m->frameEnd = !steady ? m->frameEnd + PC_FRAME_CLOCKS : end <= most ? end : most;
 	pc->soundCount = 0;
 	pcBoardRun(pc, m->frameEnd);
 }
 
 // --- Save states: a header, struct PcState and the memory
 
-enum { STATE_MAGIC = 0x534f4441, STATE_VERSION = 5 };   // "ADOS"
+enum { STATE_MAGIC = 0x534f4441, STATE_VERSION = 6 };   // "ADOS"
 
 struct Header {
 	uint32_t magic, version, ramSize;
@@ -126,6 +133,7 @@ static void loaded(struct Pc* pc) {
 	if (m->clock < m->frameEnd || m->clock - m->frameEnd > 1u << 23) {
 		m->clock = m->frameEnd;
 	}
+	m->card = m->card < PC_CARDS ? m->card : PC_CARD_CGA;
 	pcBoardLoaded(pc);
 	pcDosLoaded(pc);
 }

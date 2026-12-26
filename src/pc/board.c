@@ -23,6 +23,14 @@ static uint64_t now, due, busFree;
 
 static void catchUp(void);
 
+static inline void videoRun(struct Pc* pc, uint64_t to) {
+	if (pcHasEga(pc)) {
+		pcEgaRun(pc, to);
+	} else {
+		pcCgaRun(pc, to);
+	}
+}
+
 static inline void tick(void) {
 	now += PC_CPU_CLOCK;
 	if (__builtin_expect(now >= due, 0)) {
@@ -43,8 +51,8 @@ static void out(uint16_t port, uint8_t data);
 static inline uint16_t read16(uint32_t at) { return (uint16_t) (pcRead8(on, at) | pcRead8(on, at + 1) << 8); }
 // (The picture is drawn up to here before its memory changes)
 static inline void write8(uint32_t at, uint8_t data) {
-	if (__builtin_expect(pcIsCga(at), 0)) {
-		pcCgaRun(on, now);
+	if (__builtin_expect(pcIsVideo(at), 0)) {
+		videoRun(on, now);
 	}
 	pcWrite8(on, at, data);
 }
@@ -201,9 +209,18 @@ static void catchUp(void) {
 	}
 	m->timed = timed;
 	keyboardRun(m);
+	bool const syncs = pcHasEga(on) && pcEgaInterrupts(on);
+	if (syncs) {
+		pcEgaRun(on, now);
+	}
+	i8259Line(&m->pic, 2, syncs && pcEgaLine(on));
 	cpu.irq = i8259Output(&m->pic);
 	uint32_t const tick = i8253Next(&m->pit, 0), row = i8253Next(&m->pit, 1);
 	due = (timed + (tick < row ? tick : row)) * PC_TIMER_CLOCK;
+	if (syncs) {
+		uint64_t const sync = pcEgaNext(on);
+		due = sync < due ? sync : due;
+	}
 	struct PcKeyboard const* const k = &m->keyboard;
 	due = k->due && k->due < due ? k->due : due;
 	due = k->repeat && k->repeat < due ? k->repeat : due;
@@ -217,7 +234,8 @@ static uint8_t acknowledge(void) {
 	return vector;
 }
 
-// --- The ports. The board looks at bits 5 to 9 of the address, so each chip is there more than once; the video card is at 3D0h.
+// --- The ports. The board looks at bits 5 to 9 of the address, so each chip is there more than once; the CGA is at 3D0h,
+// the EGA there or at 3B0h and at 3C0h.
 
 // Port C: the switches (no 8087, all four banks of memory, an 80-column colour display, one drive), and the timer's third output
 static uint8_t portC(const struct PcState* m) {
@@ -234,8 +252,11 @@ static uint8_t in(uint16_t port) {
 	case 1: data = i8259Read(&m->pic, port & 1); break;
 	case 2: data = i8253Read(&m->pit, port & 3); break;
 	case 3: data = i8255Read(&m->ppi, port & 3, (port & 3) == 0 ? m->keyboard.latch : (port & 3) == 2 ? portC(m) : 0xff); break;
-	case 30:
-		if (port & 16) {
+	case 29: case 30:
+		if (pcHasEga(on)) {
+			pcEgaRun(on, now);
+			data = pcEgaIn(on, port & 0x3ff);
+		} else if ((port & 0x3f0) == 0x3d0) {
 			pcCgaRun(on, now);
 			data = pcCgaIn(on, port);
 		}
@@ -272,14 +293,17 @@ static void out(uint16_t port, uint8_t data) {
 	case 7:
 		// The ROM's own port: the service whose code this is
 		if (port == PC_SERVICE_PORT && cpu.s[X86_CS] == PC_ROM >> 4 && pcServiceAt(cpu.ip) >= 0) {
-			pcCgaRun(on, now);
+			videoRun(on, now);
 			m->cpu = cpu;
 			pcService(on, pcServiceAt(cpu.ip));
 			cpu = m->cpu;
 		}
 		break;
-	case 30:
-		if (port & 16) {
+	case 29: case 30:
+		if (pcHasEga(on)) {
+			pcEgaRun(on, now);
+			pcEgaOut(on, port & 0x3ff, data);
+		} else if ((port & 0x3f0) == 0x3d0) {
 			pcCgaRun(on, now);
 			pcCgaOut(on, port, data);
 		}
@@ -304,6 +328,7 @@ void pcBoardPower(struct Pc* pc) {
 	i8259Power(&m->pic);
 	i8255Power(&m->ppi);
 	pcCgaPower(pc);
+	pcEgaPower(pc);
 	i8253Gate(&m->pit, 2, true);     // (its lines are inputs, and high)
 }
 
@@ -330,7 +355,7 @@ void pcBoardRun(struct Pc* pc, uint64_t until) {
 		x86Instruction();
 	}
 	catchUp();
-	pcCgaRun(pc, now);
+	videoRun(pc, now);
 	pcSpeakerRun(pc, now);
 	m->cpu = cpu;
 	m->clock = now;
@@ -347,7 +372,12 @@ void pcBoardLoaded(struct Pc* pc) {
 	i8237Loaded(&m->dma);
 	i8259Loaded(&m->pic);
 	i8255Loaded(&m->ppi);
-	pcCgaLoaded(pc);
+	// (The card that isn't there stands still)
+	if (pcHasEga(pc)) {
+		pcEgaLoaded(pc);
+	} else {
+		pcCgaLoaded(pc);
+	}
 	pcSpeakerLoaded(pc);
 	m->timed = m->clock / PC_TIMER_CLOCK;
 	if (m->busFree && (m->busFree <= m->clock || m->busFree - m->clock > 1000)) {

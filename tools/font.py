@@ -127,7 +127,34 @@ for code, u, d, l, r in [(0xb3,1,1,0,0),(0xb4,1,1,1,0),(0xb5,1,1,2,0),(0xb6,2,2,
 font[0xb0], font[0xb1], font[0xb2] = [0x22, 0x88] * 4, [0x55, 0xaa] * 4, [0xdd, 0x77] * 4
 font[0xdb], font[0xdc], font[0xdd], font[0xde], font[0xdf] = [255] * 8, [0] * 4 + [255] * 4, [0xf0] * 8, [15] * 8, [255] * 4 + [0] * 4
 
-if '--show' in sys.argv:
+# The EGA's 14 lines, from the 8: letters stand on the 11th line, and get two rows more by repeating the ones where it changes
+# least, small letters only below their tops, so that they stay as high as each other
+def tall(c):
+	g = font[c]
+	if 0xb3 <= c <= 0xda:
+		return [g[0]] * 6 + [g[2], g[3], g[4]] + [g[7]] * 5
+	if 0xb0 <= c <= 0xb2 or c == 0xdb: return (g * 2)[:14]
+	if 0xdc <= c <= 0xdf: return [g[0]] * 7 + [g[7]] * 7
+	if c < 32 or c == 127: return [0] + [g[y * 8 // 12] for y in range(12)] + [0]
+	cost = lambda y: (bin(g[y] ^ g[y + 1]).count('1') + bin(g[y] ^ g[y - 1]).count('1'), bin(g[y]).count('1'))
+	small = chr(c).islower() or c in (0x91, 0xe0, 0xe3, 0xe5, 0xe6, 0xe7, 0xed, 0xee) or 0x81 <= c <= 0x98 and c not in (0x8e, 0x8f, 0x90, 0x92) or 0xa0 <= c <= 0xa4
+	first = min((3, 4) if small else (1, 2), key=cost)
+	second = min((y for y in ((3, 4, 5) if small else (4, 5)) if y != first), key=cost)
+	rows = [y for y in range(7) for _ in range(1 + (y in (first, second)))]
+	below = g[7]
+	return [0, 0] + [g[y] for y in rows] + ([below, below, 0] if below and g[6] else [below, 0, 0])
+fontTall = [tall(c) for c in range(256)]
+
+if '--tall' in sys.argv:
+	# (Two by three dots each, as the display's are higher than wide)
+	print('P1\n%d %d' % (32 * 9 * 2, 8 * 15 * 3))
+	for y in range(8 * 15 * 3):
+		line_ = []
+		for x in range(32 * 9 * 2):
+			c, row, dot = y // 45 * 32 + x // 18, y // 3 % 15, x // 2 % 9
+			line_.append(str(fontTall[c][row] >> (7 - dot) & 1 if row < 14 and dot < 8 else 0))
+		print(' '.join(line_))
+elif '--show' in sys.argv:
 	for row in range(16):
 		for y in range(8):
 			print(' '.join(''.join('#' if font[row * 16 + c][y] >> (7 - x) & 1 else '.' for x in range(8)) for c in range(16)))
@@ -141,4 +168,8 @@ else:
 	print("// Made by tools/font.py, which has the drawings\n#include \"pc.h\"\n\nuint8_t const pcFont[256][8] = {")
 	for c in range(256):
 		print('\t{ ' + ', '.join('0x%02x' % b for b in font[c]) + ' },' + ('   // ' + chr(c) if 32 < c < 127 and chr(c) != '\\' else ''))
+	print('};')
+	print("\nuint8_t const pcFontTall[256][14] = {")
+	for c in range(256):
+		print('\t{ ' + ', '.join('0x%02x' % b for b in fontTall[c]) + ' },')
 	print('};')

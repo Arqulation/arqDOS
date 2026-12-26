@@ -93,6 +93,7 @@ bool pcKeyWaiting(const struct Pc* pc, uint16_t* key);   // the next one, still 
 void pcKeyTaken(struct Pc* pc);
 // video.c
 void pcVideo(struct Pc* pc);
+void pcCardRom(uint8_t* rom);                        // the EGA's: its fonts, and what programs know the card by
 // dos.c
 void pcDosStart(struct Pc* pc);
 void pcDosLoaded(struct Pc* pc);
