@@ -188,6 +188,7 @@ struct Pc {
 	uint8_t discCount, discNow, cdFiles;   // the one in the drive, from 1, and whose files are in given
 	struct Toc toc;
 	struct PcCdKept cdKept[4];
+	char top[13];                    // the one folder all of the player's files are in, which is drive C; "" none
 	char program[PC_PATH];           // what starts, "" nothing
 	uint8_t* touched;                // for each page a bit for each place: written since that state was made or loaded
 	uint8_t* code;                   // for each page of the RAM whether there is code compiled from it, or NULL

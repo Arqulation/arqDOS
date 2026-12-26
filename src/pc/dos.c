@@ -210,6 +210,17 @@ uint16_t pcWhole(const struct Pc* pc, const char* name, char out[PC_PATH]) {
 		}
 		name += length + (name[length] != 0);
 	}
+	// The folder drive C is of can be in its own root by its name
+	size_t const top = strlen(pc->top);
+	if (top && !strncmp(out, pc->top, top) && (!out[top] || out[top] == '\\')) {
+		char first[PC_PATH] = "";
+		memcpy(first, out, top);
+		if (pcDiskFind(pc, first) < 0) {
+			size_t const skip = top + (out[top] != 0);
+			memmove(out, out + skip, PC_PATH - skip);
+			memset(out + PC_PATH - skip, 0, skip);
+		}
+	}
 	return 0;
 }
 

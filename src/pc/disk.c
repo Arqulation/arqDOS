@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: GPL-2.0-or-later */
 #include "pc.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -164,6 +165,11 @@ static int rank(const struct Pc* pc, const char* path) {
 	static const char* const tools[] = { "SETUP", "INSTALL", "CONFIG", "SETSOUND", "SOUND", "README", "UNINST", "CATALOG", "ORDER",
 		"HELPME", "VIEW", "DOS4GW", "CWSDPMI", "LOADFIX", "UNIVBE", "PKUNZIP", "INST",
 		"BASIC", "GWBASIC", "QBASIC", "MONO", "HERC", "MANUAL" };
+	// (Drive C has its folder's name here)
+	char whole[PC_PATH + 14];
+	snprintf(whole, sizeof(whole), "%s%s%s", pcOnCd(path) ? "" : pc->top, pc->top[0] && !pcOnCd(path) ? "\\" : "", path);
+	const char* const own = path;
+	path = whole;
 	const char* const slash = strrchr(path, '\\');
 	const char* const name = slash ? slash + 1 : path;
 	const char* const dot = strrchr(name, '.');
@@ -187,10 +193,10 @@ static int rank(const struct Pc* pc, const char* path) {
 		unsigned const length = (unsigned) (dot - name);
 		value += length <= (unsigned) (slash - folder) && !strncmp(folder, name, length < 4 ? length : 4) ? 20 : *folder == *name ? 3 : 0;
 	}
-	size_t const stem = (size_t) (dot - path) + 1;
+	size_t const stem = strlen(own) - strlen(dot) + 1;
 	int beside = -1;
 	for (unsigned n = 0; n < pc->givenCount; n++) {
-		beside += !strncmp(pc->given[n].path, path, stem);
+		beside += !strncmp(pc->given[n].path, own, stem);
 	}
 	value += beside > 3 ? 15 : beside * 5;
 	return value;
@@ -225,9 +231,31 @@ static bool isForWindows(struct Pc* pc, const struct PcGiven* g) {
 	return false;
 }
 
+// How much of every name is the same folder's: a game's zip has the game in one, and what it was set up with has mostly that
+// folder's own ones in the root of drive C
+static size_t topOf(const struct PcContent* content) {
+	const char* const first = content->count ? content->name(content->from, 0) : NULL;
+	size_t const length = first ? strcspn(first, "/\\") : 0;
+	if (!length || !first[length] || *first == '.') {
+		return 0;
+	}
+	for (unsigned n = 1; n < content->count; n++) {
+		const char* const name = content->name(content->from, n);
+		if (!name || strncmp(name, first, length) || strcspn(name, "/\\") != length || !name[length]) {
+			return 0;
+		}
+	}
+	return length;
+}
+
 bool pcDiskGive(struct Pc* pc, const struct PcContent* content) {
 	pcDiskForget(pc);
 	pc->content = *content;
+	size_t const top = topOf(content);
+	if (top) {
+		const char* const first = content->name(content->from, 0);
+		shorten(first, (unsigned) top, fits(first, (unsigned) top) ? 0 : 1, pc->top);
+	}
 	for (unsigned n = 0; n < content->count; n++) {
 		const char* const name = content->name(content->from, n);
 		size_t const length = name ? strlen(name) : 0;
@@ -239,7 +267,7 @@ bool pcDiskGive(struct Pc* pc, const struct PcContent* content) {
 		if (size < 0 || size > INT32_MAX) {
 			continue;
 		}
-		if (!give(pc, name, n, (uint32_t) size)) {
+		if (!give(pc, name + top, n, (uint32_t) size)) {
 			pcDiskForget(pc);
 			return false;
 		}
@@ -313,7 +341,7 @@ void pcDiskForget(struct Pc* pc) {
 	free(pc->given);
 	pc->given = NULL;
 	pc->givenCount = pc->givenRoom = pc->givenOwn = 0;
-	pc->program[0] = 0;
+	pc->program[0] = pc->top[0] = 0;
 	memset(&pc->content, 0, sizeof(pc->content));
 }
 
@@ -321,10 +349,10 @@ void pcDiskForget(struct Pc* pc) {
 
 void pcDiskLoaded(struct Pc* pc) {
 	struct Disk* const d = diskOf(pc);
-	if (d->magic != DISK_MAGIC || d->version != 2) {
+	if (d->magic != DISK_MAGIC || d->version != 3) {
 		memset(d, 0, PC_DISK_SIZE);
 		d->magic = DISK_MAGIC;
-		d->version = 2;
+		d->version = 3;
 		touch(pc, d, PC_DISK_SIZE);
 		return;
 	}
