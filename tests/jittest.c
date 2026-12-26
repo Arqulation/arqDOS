@@ -158,7 +158,7 @@ static void instruction(void) {
 		put(0x66, 1);
 	}
 	unsigned const w = any(3) != 0, n = w ? size : 1;
-	switch (any(39)) {
+	switch (any(47)) {
 	case 0 ... 5: put(any(8) << 3 | any(2) << 1 | w, 1); operand(any(8), false); break;
 	case 6: case 7: put(any(8) << 3 | 4 | w, 1); put(number(), n); break;
 	case 8 ... 10: {
@@ -225,6 +225,56 @@ static void instruction(void) {
 			put(0x8e, 1); put(0xc0 | (any(2) ? 3 : 0) << 3, 1);
 		} else {
 			put(0xc4 | any(2), 1); operand(any(8), true);
+		}
+		break;
+	case 39: put(0xf6 | w, 1); operand(4 + any(4), false); break;
+	case 40: put(any(2) ? 0x9f : 0x9c, 1); break;
+	case 41: case 42: {                  // strings, a few times or many
+		static uint8_t const which[] = { 0xa4, 0xaa, 0xac };
+		if (any(2)) {
+			unsigned const times = any(4) ? any(20) : any(700);
+			put(0xb9, 1); put(times, size);
+			if (size == 2 && wide) {
+				put(0xc9b70f, 3);
+			}
+			if (any(4) == 0) {
+				put(0xfd, 1);
+			}
+			put(0xf2 | (any(4) != 0), 1);
+			put(which[any(2)] | (any(3) != 0), 1);
+			put(0xfc, 1);
+		} else {
+			put(which[any(3)] | w, 1);
+		}
+		break;
+	}
+	case 43: {                           // a stack's flags, an interrupt that comes back, a table
+		unsigned const how = any(3);
+		if (how == 0) {
+			put(0x68, 1); put(number() & ~0x100u, size);
+			if (size != (wide ? 4u : 2u)) {
+				put(0x66, 1);
+			}
+			put(0x9d, 1);
+		} else if (how == 1 && !wide) {
+			// (To the IRET after it, by a vector set now)
+			put(0xcd, 1); put(0xe0, 1);
+		} else {
+			put(0xd7, 1);
+		}
+		break;
+	}
+	case 44 ... 46:
+		if (later) {
+			unsigned const op = any(8);
+			if (any(6) == 0) {
+				static uint16_t const some[] = { 0xe0df, 0x9b9b, 0xe8d9, 0xeed9, 0xe3db, 0xe2db, 0xebd9 };
+				put(some[any(7)], 2);
+			} else {
+				put(0xd8 | op, 1); operand(any(8), false);
+			}
+		} else {
+			put(0x9b, 1);
 		}
 		break;
 	case 31: { bool const whole = any(2); put(whole ? 0x69 : 0x6b, 1); operand(any(8), false); put(number(), whole ? size : 1); break; }
@@ -358,6 +408,11 @@ static void program(unsigned which) {
 		memcpy(start + 0x1000 + 8 * v, gate, 8);
 		memcpy(start + 4 * v, &real, 4);
 	}
+	if (!wide) {
+		uint32_t const back = 0x7e00u | (CODE >> 4) << 16;
+		memcpy(start + 4 * 0xe0, &back, 4);
+		start[CODE + 0x7e00] = 0xcf;
+	}
 }
 static void set(unsigned which) {
 	memcpy(memory, start, SIZE);
@@ -445,7 +500,7 @@ int main(int argc, char** argv) {
 					was[i].cpu = cpu;
 					was[i].now = now;
 					was[i].device = device;
-				} else if (memcmp(&was[i].cpu.r, &cpu.r, 32) || was[i].cpu.ip != cpu.ip || was[i].cpu.flags != cpu.flags || memcmp(&was[i].cpu.s, &cpu.s, 12) || memcmp(&was[i].cpu.base, &cpu.base, 24) || memcmp(&was[i].cpu.tlb, &cpu.tlb, sizeof(cpu.tlb)) || was[i].now != now || was[i].device != device) {
+				} else if (memcmp(&was[i].cpu.r, &cpu.r, 32) || was[i].cpu.ip != cpu.ip || was[i].cpu.flags != cpu.flags || memcmp(&was[i].cpu.s, &cpu.s, 12) || memcmp(&was[i].cpu.base, &cpu.base, 24) || memcmp(&was[i].cpu.tlb, &cpu.tlb, sizeof(cpu.tlb)) || memcmp(&was[i].cpu.fpu, &cpu.fpu, sizeof(cpu.fpu)) || was[i].now != now || was[i].device != device) {
 					bad++;
 					printf("seed %u (%u) stop %u, from ip %x: ip %x not %x, flags %x not %x, clock %llu not %llu, device %x not %x\n", s, which, i, i ? was[i - 1].cpu.ip : 0, cpu.ip, was[i].cpu.ip, cpu.flags,
 						was[i].cpu.flags, (unsigned long long) now, (unsigned long long) was[i].now, device, was[i].device);
