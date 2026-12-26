@@ -146,12 +146,21 @@ Still to do: Tandy (`snd/sn76489`) with its graphics and the PCjr's, MPU-401 wit
 
 ## 4. Disks
 
-Hard disk and floppy images (`floppy/`), CD images with audio tracks (`disc/`), swapping (`libretro/disks`),
-written sectors and files kept beside the saves.
+**CDs and floppies since 2026-12-26.** What is written is kept beside the saves and in the save states; nothing of the player's is changed.
+
+- **Drive D:** the discs in a game's zip (.cue, .ccd, .mds, .iso), or one opened by itself, with the files by MSCDEX and the music
+  tracks, compressed ones too.
+- **Drives A and B:** images of sectors from 160 KB to 2.88 MB (`src/pc/floppy.c`). Programs read and write them by the BIOS, and DOS
+  has the files on them (`src/pc/fat.c`, FAT12), both on the same image. A disk can start the PC in DOS's place: by `BOOT`, or when it
+  is all there is. A folder can stand for a disk, by `SUBST` or as the zips' starters mount one.
+- **Swapping** from the frontend's disk menu, for CDs, or for drive A when a game has several floppies.
+- Not there: a copy protection on a disk that an image of sectors can't hold, and programs that drive the floppy controller themselves.
+
+Next: hard disk images, a real DOS started from the player's own, and the floppy controller (`floppy/`'s uPD765).
 
 ## 5. A game just starts
 
-What to run in a zip, the machine and its speed. A drive D and A, which some zips' starters change to. General rules checked over the library, with a table entry
+What to run in a zip, the machine and its speed. General rules checked over the library, with a table entry
 only where a file is known to be wrong. Pads to keys and mouse.
 
 ## 6. Speed

@@ -118,31 +118,74 @@ bool cdsOpen(const char* path) {
 
 // --- Disk control
 
-static void put(void) { pcCdInsert(machine, ejected || chosen >= count ? 0 : chosen + 1); }
+// A game with several floppies and no more than one CD has the disk in drive A changed instead. The machine knows which that is, as
+// BOOT and the prompt change it too
+enum { FLOPPIES = 64 };
+static char images[FLOPPIES][PC_PATH];
+static unsigned imageCount;
+
+static unsigned inA(void) {
+	unsigned n = 0;
+	for (; n < imageCount && strcmp(images[n], machine->m.floppies.disks[0]); n++) {}
+	return n;
+}
+static void put(void) {
+	if (!imageCount) {
+		pcCdInsert(machine, ejected || chosen >= count ? 0 : chosen + 1);
+		return;
+	}
+	const char* const next = ejected || chosen >= imageCount ? NULL : images[chosen];
+	if (next && !strcmp(next, machine->m.floppies.disks[1])) {
+		// (It comes out of B, which gets the other)
+		unsigned const other = inA();
+		pcFloppyInsert(machine, 1, other < imageCount ? images[other] : NULL);
+	}
+	pcFloppyInsert(machine, 0, next);
+}
+static void look(void) {
+	if (imageCount) {
+		unsigned const now = inA();
+		ejected = now == imageCount;
+		chosen = ejected ? chosen : now;
+	}
+}
 static bool RETRO_CALLCONV setEject(bool now) {
+	look();
+	if (ejected == now) {
+		return true;
+	}
 	ejected = now;
 	put();
 	return true;
 }
-static bool RETRO_CALLCONV getEject(void) { return ejected; }
-static unsigned RETRO_CALLCONV getIndex(void) { return chosen; }
+static bool RETRO_CALLCONV getEject(void) { return look(), ejected; }
+static unsigned RETRO_CALLCONV getIndex(void) { return look(), chosen; }
+static unsigned RETRO_CALLCONV getCount(void) { return imageCount ? imageCount : count; }
 static bool RETRO_CALLCONV setIndex(unsigned n) {
-	chosen = n < count ? n : count;
-	put();
+	look();
+	chosen = n < getCount() ? n : getCount();
+	if (!ejected || !imageCount) {
+		put();
+	}
 	return true;
 }
-static unsigned RETRO_CALLCONV getCount(void) { return count; }
 static bool RETRO_CALLCONV replace(unsigned n, const struct retro_game_info* info) { return (void) n, (void) info, false; }
 static bool RETRO_CALLCONV append(void) { return false; }
 static bool RETRO_CALLCONV setInitial(unsigned n, const char* path) { return (void) n, (void) path, false; }
-static bool RETRO_CALLCONV getPath(unsigned n, char* to, size_t size) { return n < count && size && (snprintf(to, size, "%s", labels[n]), true); }
+static bool RETRO_CALLCONV getPath(unsigned n, char* to, size_t size) { return n < getCount() && size && (snprintf(to, size, "%s", imageCount ? images[n] : labels[n]), true); }
 
 bool cdsGive(struct Pc* pc, retro_environment_t environment) {
 	static struct retro_disk_control_ext_callback ext = { setEject, getEject, getIndex, setIndex, getCount, replace, append, setInitial, getPath, getPath };
 	static struct retro_disk_control_callback basic = { setEject, getEject, getIndex, setIndex, getCount, replace, append };
 	unsigned version = 0;
 	machine = pc;
-	if (count < 2) {
+	imageCount = 0;
+	char last[PC_PATH] = "";
+	while (count < 2 && imageCount < FLOPPIES && pcFloppyAfter(pc, last, last)) {
+		memcpy(images[imageCount++], last, PC_PATH);
+	}
+	imageCount = imageCount > 1 ? imageCount : 0;
+	if (count < 2 && !imageCount) {
 		return !count || pcCdGive(pc, discs, count);
 	}
 	if (environment(RETRO_ENVIRONMENT_GET_DISK_CONTROL_INTERFACE_VERSION, &version) && version >= 1) {
@@ -150,11 +193,11 @@ bool cdsGive(struct Pc* pc, retro_environment_t environment) {
 	} else {
 		environment(RETRO_ENVIRONMENT_SET_DISK_CONTROL_INTERFACE, &basic);
 	}
-	return pcCdGive(pc, discs, count);
+	return !count || pcCdGive(pc, discs, count);
 }
 
 void cdsLoaded(void) {
-	if (machine && count) {
+	if (machine && count && !imageCount) {
 		ejected = !machine->m.cd.disc;
 		chosen = ejected ? chosen : machine->m.cd.disc - 1u;
 	}
