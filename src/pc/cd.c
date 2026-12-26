@@ -124,7 +124,7 @@ static bool directory(struct Pc* pc, const char* path, uint32_t sector, uint32_t
 			.size = le32(e + 10) < INT32_MAX ? le32(e + 10) : INT32_MAX, .file = le32(e + 2) + e[1],
 			.date = (uint16_t) ((e[18] > 80 ? e[18] - 80 : 0) << 9 | (e[19] & 15) << 5 | (e[20] & 31)),
 			.time = (uint16_t) ((e[21] & 31) << 11 | (e[22] & 63) << 5 | (e[23] & 63) / 2),
-			.attributes = (uint8_t) (1 | (flags & 1 ? 2 : 0) | (flags & 2 ? PC_DIRECTORY : 0)),
+			.attributes = (uint8_t) ((flags & 1 ? 2 : 0) | (flags & 2 ? PC_DIRECTORY : 1)),
 		})) {
 			return false;
 		}

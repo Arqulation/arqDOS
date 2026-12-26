@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 enum { MOST = 16 };
 static struct Disc* discs[MOST];
@@ -64,6 +65,11 @@ static void addZip(const char* path) {
 				image = !hasKind(other, "cue|ccd|mds") || folder(other) != folder(name) || strncmp(other, name, folder(name));
 			}
 		}
+		// (One disc can have sheets of two kinds)
+		for (int i = 0; i < all && image && hasKind(name, "ccd|mds"); i++) {
+			const char* const other = inPlaceName(zip, i);
+			image = !hasKind(other, "cue") || strlen(other) != strlen(name) || strncasecmp(other, name, strlen(name) - 3);
+		}
 		if (image) {
 			names[found++] = name;
 		}
@@ -88,7 +94,14 @@ static void addZip(const char* path) {
 	}
 }
 
+// Music in compressed files can be in the zip too
+static FILE* openAny(const char* path) {
+	FILE* const file = archiveFopen(path);
+	return file ? file : arqVfsOpen(path);
+}
+
 bool cdsOpen(const char* path) {
+	arqSetFopen(openAny);
 	if (arqHasExtension(path, "zip")) {
 		addZip(path);
 		return true;

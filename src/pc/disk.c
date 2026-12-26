@@ -294,7 +294,8 @@ bool pcDiskGiveCd(struct Pc* pc, const char* directory, const char* name, unsign
 	memset(what.path, 0, sizeof(what.path));
 	memcpy(what.path, directory, above);
 	what.path[above] = '\\';
-	for (unsigned turn = fits(name, length - dot) ? 0 : 1; turn < 1000; turn++) {
+	// (A name that is too long is cut, as programs that ask for it have theirs cut; a second one like it is numbered)
+	for (unsigned turn = 0; turn < 1000; turn++) {
 		shorten(name, length - dot, turn, what.path + above + 1);
 		unsigned n = first;
 		while (n < pc->givenCount && strcmp(pc->given[n].path, what.path)) {
