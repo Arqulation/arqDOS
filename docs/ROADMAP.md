@@ -162,12 +162,20 @@ code generator for each kind of host. A block runs only when nothing can happen 
 runs: so the clocks are the same too. Flags are worked out only when something looks at them. Code that rewrites its own operands
 reads them as it runs. `tests/jittest.c` runs made-up programs through both and compares registers, flags, memory and clocks.
 
-A DX2 at 66 MHz on ARM handhelds' fast cores, in times real speed, interpreted and recompiled. Memory, picture, sound and clock
-were the same in all eight games: 1.2 and 3.8, 1.4 and 3.8, 1.6 and 8.0 (32-bit code, and a loop that waits); 2.4 and 2.9, 1.9 and 2.4,
-1.5 and 2.1 (16-bit or mixed); 1.4 and 1.4, 1.7 and 1.7 (page tables; interrupts turned on and off all the time).
+It has the whole-number instructions that programs use most, page tables, real mode's segment loads and far calls, and CLI and STI. A DX2
+at 66 MHz on ARM handhelds' fast cores, in times real speed, interpreted and recompiled; memory, picture, sound and clock were the
+same in all eight games:
 
-Still to come, in this order: page tables; shifts by CL, strings, segment loads and far calls, CLI and STI, IN; the floating-point
-unit; 32-bit ARM; then a DX4 at 100 MHz. Before it was written, the plan was:
+| Program's code | Interpreted | Recompiled |
+|---|---|---|
+| 32-bit, flat | 1.0, 1.3 | 3.2, 3.9 |
+| 32-bit, page tables | 1.3 | 3.5 |
+| real mode | 2.2, 2.0, 1.4 | 3.9, 3.0, 6.4 |
+| mixed 16 and 32-bit | 1.5 | 3.2 |
+| 16-bit protected, with a loop that asks a port | 1.9 | 2.1 |
+
+Still to come: 32-bit ARM; protected mode's segment loads, IN and OUT, INT, division, strings and rotations without leaving compiled
+code; the floating-point unit; the RG353M's speed; then a DX4 at 100 MHz. Before it was written, the plan was:
 
 Measure the interpreter on the RK3566 first. Then a recompiler laid out like arqGBA's, for AArch64, x86-64 and
 32-bit ARM, checked block by block against the interpreter.
