@@ -26,13 +26,13 @@ static const char* look(void) {
 	return screen;
 }
 
-int main(void) {
+int main(int argc, char** argv) {
 	struct PcContent const content = { .count = 1, .name = name, .size = size, .read = readFile };
 	if (!pcCreate(&pc, 4 << 20) || !pcDiskGive(&pc, &content)) {
 		return 1;
 	}
 	int failures = 0;
-	pc.processor = PC_80286;
+	pc.processor = argc > 1 && !strcmp(argv[1], "386") ? PC_80386 : PC_80286;
 	uint8_t* const state = malloc(pcStateSize(&pc));
 	for (unsigned round = 0; round < 3; round++) {
 		pcPower(&pc);

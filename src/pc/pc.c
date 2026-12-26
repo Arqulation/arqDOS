@@ -68,7 +68,7 @@ void pcRunFrame(struct Pc* pc) {
 
 // --- Save states: a header, struct PcState and the memory
 
-enum { STATE_MAGIC = 0x534f4441, STATE_VERSION = 11 };   // "ADOS"
+enum { STATE_MAGIC = 0x534f4441, STATE_VERSION = 12 };   // "ADOS"
 
 struct Header {
 	uint32_t magic, version, ramSize;
@@ -136,7 +136,9 @@ static void loaded(struct Pc* pc) {
 	}
 	m->card = m->card < PC_CARDS ? m->card : PC_CARD_CGA;
 	m->processor = m->processor < PC_PROCESSORS ? m->processor : PC_8088;
-	m->fraction %= 176;
+	m->fraction %= PC_FRACTIONS;
+	m->reserved = 0;
+	m->reserved2 = 0;
 	pcBoardLoaded(pc);
 	pcDosLoaded(pc);
 	pcXmsLoaded(pc);

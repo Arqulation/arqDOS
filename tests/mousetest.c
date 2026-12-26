@@ -72,7 +72,7 @@ int main(int argc, char** argv) {
 		return 1;
 	}
 	state = malloc(pcStateSize(&pc));
-	pc.processor = argc > 1 ? PC_80286 : PC_8088;
+	pc.processor = argc > 1 ? (!strcmp(argv[1], "386") ? PC_80386 : PC_80286) : PC_8088;
 	for (unsigned card = 0; card < PC_CARDS; card++) {
 		pc.card = (uint8_t) card;
 		run(false);

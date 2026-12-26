@@ -34,6 +34,7 @@ enum {
 	PC_SAMPLES_MOST = 32768,         // more than a frame has with the longest instruction at its end
 	PC_PAGE = 12,                    // what is kept of the memory's changes: pages of 4 KB
 	PC_PLACES = 8,                   // the states kept track of, for running ahead
+	PC_FRACTIONS = 1936,
 	PC_CPU_CLOCK = 3, PC_TIMER_CLOCK = 12,   // the crystal's clocks to one of the 8088's and of the 8253's
 	PC_LOW_RAM = 640 << 10,          // the RAM below the adapters
 	PC_ROM = 0xf0000, PC_ROM_SIZE = 0x10000,
@@ -46,7 +47,7 @@ enum {
 	PC_RAM_LEAST = 1 << 20, PC_RAM_MOST = 64 << 20,
 };
 enum PcCard { PC_CARD_CGA, PC_CARD_EGA, PC_CARDS };
-enum PcProcessor { PC_8088, PC_80286, PC_PROCESSORS };   // at 4.77 MHz, and at 8 with a wait state
+enum PcProcessor { PC_8088, PC_80286, PC_80386, PC_PROCESSORS };   // at 4.77 MHz, at 8 with a wait state, and at 33 with none
 // The crystal is 315/22 MHz exactly
 #define PC_CLOCK_RATE (315000000.0 / 22)
 
@@ -142,7 +143,9 @@ struct PcState {
 	uint8_t nmiOn;
 	uint8_t card;                    // which of the two is there
 	uint8_t processor;               // enum PcProcessor
-	uint8_t fraction;                // the 80286's time past the clock, in 176ths of one
+	uint8_t reserved;
+	uint32_t fraction;               // a faster processor's time past the clock, in PC_FRACTIONS of one
+	uint32_t reserved2;
 	struct PcGate gate;
 	struct PcXms xms;
 	struct PcMouse mouse;

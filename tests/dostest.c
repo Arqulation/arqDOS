@@ -83,7 +83,7 @@ int main(int argc, char** argv) {
 	struct PcContent const content = { .count = sizeof(files) / sizeof(*files), .name = name, .size = size, .read = readFile };
 	CHECK(pcCreate(&pc, 1 << 20) && pcDiskGive(&pc, &content));
 	CHECK(!strcmp(pc.program, "GO.BAT"));
-	pc.processor = argc > 1 ? PC_80286 : PC_8088;
+	pc.processor = argc > 1 ? (!strcmp(argv[1], "386") ? PC_80386 : PC_80286) : PC_8088;
 	pcPower(&pc);
 	frames(220);
 	CHECK(strstr(look(), "Hello you GO.BAT\nchild") && strstr(screen, " key?\n"));

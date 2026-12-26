@@ -87,15 +87,16 @@ static inline void out16(uint16_t port, uint16_t data) {
 // The 80286, on a card in the 8088's place as they were sold for the XT: its 8 MHz are 176 clocks to 315 of the crystal's, its
 // memory has one wait state as the PC AT's, and what is on the 8-bit bus has more. The memory past the first megabyte is
 // on the card, and with it what a PC AT has to reach it: ports 60h and 64h as its keyboard controller's, 70h and 71h, and 92h of the PS/2.
-enum { FAST_CLOCK = 315, FAST_PARTS = 176, MEMORY_WAITS = 1, SLOW_WAITS = 4 };
-static uint32_t fraction;
+// (The 80386's 33 MHz are 242 to 105; with a cache its memory has none, and an access to the bus takes as long as the 80286's.)
+enum { FAST_CLOCK = 3465, QUICK_CLOCK = 840, MEMORY_WAITS = 1, SLOW_WAITS = 4, QUICK_WAITS = 23 };   // clocks in PC_FRACTIONS of the crystal's
+static uint32_t fraction, clocksTo = FAST_CLOCK;
 static uint32_t lines;               // the address lines let through
 static uint64_t ending;              // where the CPU is to stop
 
 static inline void spend(unsigned clocks) {
-	fraction += clocks * FAST_CLOCK;
-	now += fraction / FAST_PARTS;
-	fraction %= FAST_PARTS;
+	fraction += clocks * clocksTo;
+	now += fraction / PC_FRACTIONS;
+	fraction %= PC_FRACTIONS;
 	if (__builtin_expect(now >= due, 0)) {
 		catchUp();
 		now = busFree > now ? busFree : now;   // (the refresh has the bus)
@@ -153,11 +154,85 @@ static void fastDoze(void) {
 #define X86P_MORE (now < ending)
 #define X86P_ACKNOWLEDGE() acknowledge()
 #include "x86p.inc"
+
+// The 80386, in the same place and with the same about it
+static __attribute__((noinline)) uint32_t busRead(uint32_t at, unsigned n) {
+	uint32_t data = 0;
+	for (unsigned i = 0; i < n; i++) {
+		uint32_t const place = (at + i) & lines;
+		if (pcIsVideo(place)) {
+			spend(QUICK_WAITS);
+		}
+		data |= (uint32_t) pcRead8(on, place) << 8 * i;
+	}
+	return data;
+}
+static __attribute__((noinline)) void busWrite(uint32_t at, unsigned n, uint32_t data) {
+	for (unsigned i = 0; i < n; i++) {
+		uint32_t const place = (at + i) & lines;
+		if (pcIsVideo(place)) {
+			spend(QUICK_WAITS);
+		}
+		write8(place, (uint8_t) (data >> 8 * i));
+	}
+}
+// (Most of it is RAM: the four bytes there are all of it or none)
+static inline bool isRam(uint32_t at) { return at < PC_LOW_RAM - 3 || (at >= 1 << 20 && at < on->ramSize - 3); }
+static inline uint32_t quickRead(uint32_t at, unsigned n) {
+	uint32_t const place = at & lines;
+	if (__builtin_expect(!isRam(place), 0)) {
+		return busRead(at, n);
+	}
+	uint8_t const* const p = on->ram + place;
+	return n == 1 ? *p : n == 2 ? (uint32_t) (p[0] | p[1] << 8) : p[0] | (uint32_t) p[1] << 8 | (uint32_t) p[2] << 16 | (uint32_t) p[3] << 24;
+}
+static inline void quickWrite(uint32_t at, unsigned n, uint32_t data) {
+	uint32_t const place = at & lines;
+	if (__builtin_expect(!isRam(place), 0)) {
+		busWrite(at, n, data);
+		return;
+	}
+	uint8_t* const p = on->ram + place;
+	for (unsigned i = 0; i < n; i++) {
+		p[i] = (uint8_t) (data >> 8 * i);
+	}
+	pcTouch(on, place);
+	pcTouch(on, place + n - 1);
+}
+#undef X86P_READ8
+#undef X86P_READ16
+#undef X86P_WRITE8
+#undef X86P_WRITE16
+#undef X86P_IN8
+#undef X86P_IN16
+#undef X86P_OUT8
+#undef X86P_OUT16
+#define X86P_READ8(at) quickRead(at, 1)
+#define X86P_READ16(at) quickRead(at, 2)
+#define X86P_READ32(at) quickRead(at, 4)
+#define X86P_WRITE8(at, data) quickWrite(at, 1, data)
+#define X86P_WRITE16(at, data) quickWrite(at, 2, data)
+#define X86P_WRITE32(at, data) quickWrite(at, 4, data)
+#define X86P_IN8(port) (spend(QUICK_WAITS), in(port))
+#define X86P_IN16(port) (spend(2 * QUICK_WAITS), in16(port))
+#define X86P_IN32(port) in32(port)
+#define X86P_OUT8(port, data) (spend(QUICK_WAITS), out(port, (uint8_t) (data)))
+#define X86P_OUT16(port, data) (spend(2 * QUICK_WAITS), out16(port, (uint16_t) (data)))
+#define X86P_OUT32(port, data) (X86P_OUT16(port, data), X86P_OUT16((uint16_t) ((port) + 2), (data) >> 16))
+static uint32_t in32(uint16_t port) {
+	uint32_t const low = X86P_IN16(port);
+	return low | (uint32_t) X86P_IN16((uint16_t) (port + 2)) << 16;
+}
+#include "x86e.inc"
 #undef x86
 
-static void gateLines(const struct PcState* m) { lines = m->gate.a20 ? 0xffffff : 0xefffff; }
+static void gateLines(const struct PcState* m) { lines = (m->processor == PC_80386 ? 0xffffffff : 0xffffff) & ~(m->gate.a20 ? 0u : 1u << 20); }
 static void fastPower(void) {
-	x86pPower();
+	if (on->m.processor == PC_80386) {
+		x86ePower();
+	} else {
+		x86pPower();
+	}
 	cpu.base[X86_CS] = PC_ROM;       // (the ROM is only at the end of the first megabyte)
 }
 static void fastReset(void) {
@@ -466,13 +541,14 @@ static void out(uint16_t port, uint8_t data) {
 	case 5: m->nmiOn = data >> 7; break;
 	case 7:
 		// The ROM's own port: the service whose code this is
-		if (port == PC_SERVICE_PORT && cpu.s[X86_CS] == PC_ROM >> 4 && !(cpu.cr0 & X86_PE) && pcServiceAt(cpu.ip) >= 0) {
+		if (port == PC_SERVICE_PORT && cpu.s[X86_CS] == PC_ROM >> 4 && (!(cpu.cr0 & X86_PE) || cpu.flags & X86_VM) && pcServiceAt(cpu.ip) >= 0) {
 			videoRun(on, now);
 			m->cpu = cpu;
 			pcService(on, pcServiceAt(cpu.ip));
 			cpu = m->cpu;
 			if (m->processor != PC_8088) {
-				cpu.flags = (cpu.flags & (X86_ARITHMETIC | X86_TF | X86_IF | X86_DF)) | 2;
+				uint32_t const kept = cpu.flags & X86_VM ? X86_VM | X86_IOPL | X86_NT : 0;
+				cpu.flags = (cpu.flags & (X86_ARITHMETIC | X86_TF | X86_IF | X86_DF | kept)) | 2;
 				gateLines(m);
 			}
 		}
@@ -503,6 +579,7 @@ void pcBoardOut(struct Pc* pc, uint16_t port, uint8_t data) { (void) pc, out(por
 
 void pcBoardPower(struct Pc* pc) {
 	struct PcState* const m = &pc->m;
+	on = pc;
 	if (m->processor == PC_8088) {
 		x86Power();
 	} else {
@@ -539,7 +616,10 @@ void pcBoardRun(struct Pc* pc, uint64_t until) {
 	fraction = m->fraction;
 	gateLines(m);
 	ending = until;
-	if (m->processor != PC_8088) {
+	clocksTo = m->processor == PC_80386 ? QUICK_CLOCK : FAST_CLOCK;
+	if (m->processor == PC_80386) {
+		x86eRun();
+	} else if (m->processor != PC_8088) {
 		x86pRun();
 	}
 	while (now < until) {
@@ -553,7 +633,7 @@ void pcBoardRun(struct Pc* pc, uint64_t until) {
 	pcSpeakerRun(pc, now);
 	m->cpu = cpu;
 	m->clock = now;
-	m->fraction = (uint8_t) fraction;
+	m->fraction = fraction;
 	m->busFree = busFree > now ? busFree : 0;
 }
 
@@ -563,6 +643,8 @@ void pcBoardLoaded(struct Pc* pc) {
 	cpu = m->cpu;
 	if (m->processor == PC_8088) {
 		x86Loaded();
+	} else if (m->processor == PC_80386) {
+		x86eLoaded();
 	} else {
 		x86pLoaded();
 	}
