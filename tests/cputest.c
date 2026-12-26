@@ -187,6 +187,10 @@ static void run(const char* path) {
 			memcpy(cpu.queue, queue + 4, cpu.queued <= 6 ? cpu.queued : 6);
 		}
 		cpu.rested = 1;
+		if (cycles && u32(cycles) && cycles[16] == 1 && (cycles[15] & 7) == 4) {   // (it starts in a fetch's T1)
+			cpu.t = 1;
+			cpu.cycle = X86_FETCH;
+		}
 		// (A test of several instructions has them all in its name)
 		x86Instruction();
 		for (uint32_t i = 4; text && i < textSize; i++) {
