@@ -104,7 +104,13 @@ Check: a protected-mode CPU test program, then games that use DOS extenders.
 
 ## 3. Sound and controls
 
-PC speaker, Tandy (`snd/sn76489`), AdLib (`snd/opl`), Sound Blaster to the SB16 with DMA, MPU-401, MT-32
+Done: the PC speaker, and in `src/pc/sound.c` the AdLib and the Sound Blaster 2.0, Pro 2 and 16 at port 220h, IRQ 7 or 5, DMA 1 and 5,
+from Creative's programming guide, with the YMF262 of `snd/opl4`. The 80286 and 80386 have the PC AT's second DMA controller for the
+16-bit channel. A test of our own (`tests/soundtest.c`) checks what is heard by its pitch and loudness; nothing was compared with a
+real card. Not there: the cards' filters and tone controls, recording (it gives silence), MIDI, commands E2h and E3h, the Game
+Blaster's chips, and the second interrupt controller. The ADPCM formats aren't in the guide and no game has shown them right yet.
+
+Still to do: Tandy (`snd/sn76489`), MPU-401, MT-32
 (its ROMs from the system folder), Gravis Ultrasound.
 
 ## 4. Disks
