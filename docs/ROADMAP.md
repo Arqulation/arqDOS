@@ -25,8 +25,13 @@ mouse has a driver of our own (INT 33h), its pointer drawn in every mode the car
 to be found at yet, and its double speed is only kept, not used. Not there
 yet: sectors (INT 13h, 25h).
 
+The VGA is the default. It is the EGA's code with the registers, the 256 colours and the timing IBM's reference gives it, and a 16-line
+font of our own. Colours changed while a picture is drawn count from there on. It sends 70 pictures a second in most modes: frames stay
+at 59.92 a second and have the newest whole one, so one in seven isn't shown. Not there: blinking graphics, the light pen, the skews,
+memory waits, INT 10h function 1Ch, and mode 7.
+
 The EGA (`src/pc/ega.c`) has 256 KB and an Enhanced Color Display, with BIOS services and a 14-line font of our own, made from the
-8-line one. It is the default: of 24 small games from 1981 to 1987, 23 look the same on both cards, and later ones have 16 colours.
+8-line one. Of 24 small games from 1981 to 1987, 23 look the same on both cards, and later ones have 16 colours.
 Its memory has no waits yet, and a monochrome display, blinking graphics and the light pen are missing.
 
 The 80286 (`cpu/x86/x86p.inc` in Arqulators) can be chosen in the 8088's place, as on the cards sold for the XT: 8 MHz with one wait
@@ -85,13 +90,15 @@ differ in flags the manual leaves undefined. Its clocks are the manual's.
 Its protected mode, pages, virtual-8086 mode and debug registers follow the manual's lists of checks, with a test of our own
 (`tests/prottest386.c`), as no measured one covers them. test386.asm, a test ROM for emulators, passes all its stages too; of the 44,926
 results it prints four differ, signed divisions whose quotient is too large, where the recordings show the chip doing as ours does. The 387 and LOADALL aren't there, nor the misaligned operands' extra clocks.
-It can be chosen in the 8088's place like the 80286, at 33 MHz, with 4 MB and no wait states but on the bus. Four games of 1993 to 1995
-with a DOS extender start on it, one with virtual memory, and go on until they want a VGA.
+It can be chosen in the 8088's place like the 80286, at 33 MHz, with 16 MB and no wait states but on the bus. (With 8 MB a game whose extender
+swaps to drive C ran out of memory, as the changes to that have 2 MB.) Four games of 1993 to 1995
+with a DOS extender start on it, one with virtual memory, and go on to their pictures.
 
 1. Protected mode on the 286 and 386: descriptors, privilege, task switches, faults. (Done.)
 2. Paging and virtual 8086 mode (done), the 387 and the 486's FPU with 80-bit results.
 3. XMS, EMS and a DPMI host. (XMS 2.0 is done, but for upper memory blocks.)
-4. VGA, by its registers: unchained modes, split screen, panning, palette changes in the frame.
+4. VGA, by its registers: unchained modes, split screen, panning, palette changes in the frame. (Done; games of 1990 to 1996 reach
+   play on it, others stop for a sound card.)
 
 Check: a protected-mode CPU test program, then games that use DOS extenders.
 

@@ -104,93 +104,125 @@ static inline uint8_t colorOf(const struct PcEga* e, unsigned dot) {
 	return (uint8_t) (!e->vga ? color : (e->attribute[PALETTE] & 0x80 ? (color & 15) | (select & 3) << 4 : color) | (select & 12) << 4);
 }
 
-static void character(struct Pc* pc, struct PcEga* e, unsigned y) {
+// Some characters of a line, all with the registers as they are
+static void characters(struct Pc* pc, struct PcEga* e, unsigned y, unsigned column, unsigned past) {
 	uint8_t const* const memory = pc->ram + PC_EGA;
-	uint8_t const mode = e->crtc[MODE], under = e->vga ? e->crtc[UNDERLINE] : 0, reach = e->sequencer[4] & 2 ? 0xff : 0x3f;
-	unsigned const bytes = e->vga && !isPinned(e) ? e->crtc[PRESET] >> 5 & 3 : 0;
-	unsigned const counted = (e->row + bytes + (e->column >> (under & 0x20 ? 2 : mode >> 3 & 1))) & 0xffff;
-	unsigned at = under & 0x40 ? counted << 2 | counted >> 14 :
-		mode & 0x40 ? counted : counted << 1 | (counted >> (mode & 0x20 ? 15 : 13) & 1);
-	at = mode & 1 ? at : (at & ~0x2000u) | (e->scan & 1u) << 13;
-	at = mode & 2 ? at : (at & ~0x4000u) | (e->scan & 2u) << 13;
-	uint8_t const* const from = memory + (at & (reach << 8 | 0xffu)) * 4;
-	uint64_t dots;
-	unsigned ninth = 0;
-	if (!(e->attribute[PALETTE] & 1)) {
-		uint8_t const attribute = from[1];
-		unsigned const font = reach == 0xff ? fontAt(e, attribute & 8) : 0;
-		uint8_t bits = memory[(font | (unsigned) from[0] << 5 | e->scan) * 4 + 2];
-		bool joined = e->attribute[PALETTE] & 4 && from[0] >= 0xc0 && from[0] < 0xe0;
-		unsigned back = attribute >> 4;
-		if (e->attribute[PALETTE] & 8) {
-			back &= 7;
-			if (attribute & 0x80 && e->frames & 16) {
-				bits = 0;
+	uint8_t const mode = e->crtc[MODE], under = e->vga ? e->crtc[UNDERLINE] : 0, control = e->attribute[PALETTE];
+	unsigned const reach = e->sequencer[4] & 2 ? 0xffff : 0x3fff, slow = under & 0x20 ? 2 : mode >> 3 & 1;
+	unsigned const base = e->row + (e->vga && !isPinned(e) ? e->crtc[PRESET] >> 5 & 3 : 0), cursor = pair(e->crtc, CURSOR);
+	unsigned const across = width(e), each = wide(e), planes = e->attribute[PLANES] & 15;
+	uint64_t const shownPlanes = planes * 0x0101010101010101u;
+	bool const off = !(e->attributeAt & 0x20) || (e->vga && e->sequencer[1] & 0x20);
+	uint8_t const mask = e->vga ? e->dacMask : 0x3f;
+	enum { TEXT, BYTES, PAIRS, BITS } const kind = !(control & 1) ? TEXT : e->vga && e->graphics[5] & 0x40 ? BYTES : e->graphics[5] & 0x20 ? PAIRS : BITS;
+	bool const halves = e->vga && control & 0x40;   // a colour from two of the dots
+	uint8_t colors[16];
+	bool plain = kind == BYTES && halves && planes == 15 && mask == 0xff && !off;
+	for (unsigned n = 0; n < 16; n++) {
+		// (The screen turned off is black, but for the border's colour, which nearly always is that too)
+		colors[n] = off ? e->attribute[OVERSCAN] & mask : halves ? e->attribute[n] & 15 : colorOf(e, n) & mask;
+		plain = plain && colors[n] == n;
+	}
+	// Text's: the fonts, and which line has the cursor's and the underline's dots
+	unsigned const fonts[2] = { (reach == 0xffff ? fontAt(e, false) : 0) | e->scan, (reach == 0xffff ? fontAt(e, true) : 0) | e->scan };
+	unsigned const start = e->crtc[CURSOR_START] & 31, end = e->crtc[CURSOR_END] & 31;
+	// (The EGA's end is the first line without it, and may be in the next row)
+	bool const inside = !(e->frames & 8) && (e->vga ? !(e->crtc[CURSOR_START] & 0x20) && e->scan >= start && e->scan <= end :
+		start == end ? e->scan == start : start < end ? e->scan >= start && e->scan < end : e->scan >= start || e->scan < end);
+	bool const underlined = e->vga && e->scan == (under & 31), blinks = control & 8, dark = e->frames & 16;
+	int const most = (int) screen(e), from0 = (int) left(e) - (int) (panned(e) * each);
+	uint32_t const line = pcDrawn(pc) + y * (unsigned) most;
+	int low = most, high = 0;
+	for (; column < past; column++) {
+		unsigned const counted = (base + (column >> slow)) & 0xffff;
+		unsigned at = under & 0x40 ? counted << 2 | counted >> 14 :
+			mode & 0x40 ? counted : counted << 1 | (counted >> (mode & 0x20 ? 15 : 13) & 1);
+		at = mode & 1 ? at : (at & ~0x2000u) | (e->scan & 1u) << 13;
+		at = mode & 2 ? at : (at & ~0x4000u) | (e->scan & 2u) << 13;
+		uint8_t const* const from = memory + (at & reach) * 4;
+		uint8_t edge[18];
+		int const x = from0 + (int) (column * across);
+		bool const whole = x >= 0 && x + (int) across <= most;
+		uint8_t* const out = whole ? pc->ram + line + x : edge;
+		uint64_t dots;
+		unsigned ninth = 0;
+		switch (kind) {
+		case TEXT: {
+			uint8_t const attribute = from[1];
+			uint8_t bits = memory[(fonts[attribute >> 3 & 1] | (unsigned) from[0] << 5) * 4 + 2];
+			bool joined = control & 4 && from[0] >= 0xc0 && from[0] < 0xe0;
+			unsigned back = attribute >> 4;
+			if (blinks) {
+				back &= 7;
+				bits = attribute & 0x80 && dark ? 0 : bits;
 			}
-		}
-		unsigned const start = e->crtc[CURSOR_START] & 31, end = e->crtc[CURSOR_END] & 31;
-		bool inside;
-		if (e->vga) {
-			inside = !(e->crtc[CURSOR_START] & 0x20) && e->scan >= start && e->scan <= end;
-			if ((attribute & 7) == 1 && e->scan == (under & 31)) {
+			if ((underlined && (attribute & 7) == 1) || (inside && counted == cursor)) {
 				bits = 0xff;
 				joined = true;
 			}
+			uint64_t const front = spread(bits);
+			dots = front * (attribute & 15) | (front ^ 0x0101010101010101u) * back;
+			ninth = joined && bits & 1 ? attribute & 15u : back;
+			break;
+		}
+		case BYTES:
+			// A byte of each plane for two dots, its upper half first
+			if (plain) {
+				for (unsigned n = 0; n < 4; n++) {
+					memset(out + n * 2 * each, from[n], 2 * each);
+				}
+				if (across > 8 * each) {
+					memset(out + 8 * each, 0, each);
+				}
+				goto drawn;
+			}
+			dots = 0;
+			for (unsigned n = 0; n < 4; n++) {
+				dots |= (uint64_t) (from[n] >> 4 | (from[n] & 15) << 8) << 16 * n;
+			}
+			break;
+		case PAIRS:
+			// Two bits a dot: four dots from the even planes, then four from the odd
+			dots = 0;
+			for (unsigned n = 0; n < 8; n++) {
+				unsigned const odd = n >> 2, shift = 6 - 2 * (n & 3);
+				dots |= (uint64_t) ((from[odd] >> shift & 3) | (from[2 + odd] >> shift & 3) << 2) << 8 * n;
+			}
+			break;
+		default: dots = spread(from[0]) | spread(from[1]) << 1 | spread(from[2]) << 2 | spread(from[3]) << 3; break;
+		}
+		dots &= shownPlanes;
+		if (halves && !off) {
+			for (unsigned n = 0; n < 8; n += 2) {
+				unsigned const color = (unsigned) colors[dots >> 8 * n & 15] << 4 | colors[dots >> (8 * n + 8) & 15];
+				memset(out + n * each, (int) (color & mask), 2 * each);
+			}
+		} else if (each == 1) {
+			for (unsigned n = 0; n < 8; n++) {
+				out[n] = colors[dots >> 8 * n & 15];
+			}
 		} else {
-			// (The end is the first line without it, and may be in the next row)
-			inside = start == end ? e->scan == start : start < end ? e->scan >= start && e->scan < end : e->scan >= start || e->scan < end;
+			for (unsigned n = 0; n < 8; n++) {
+				out[n * 2] = out[n * 2 + 1] = colors[dots >> 8 * n & 15];
+			}
 		}
-		if (counted == pair(e->crtc, CURSOR) && inside && !(e->frames & 8)) {
-			bits = 0xff;
-			joined = true;
+		if (across > 8 * each) {
+			memset(out + 8 * each, halves && !off ? 0 : colors[ninth & planes], each);
 		}
-		uint64_t const front = spread(bits);
-		dots = front * (attribute & 15) | (front ^ 0x0101010101010101u) * back;
-		ninth = joined && bits & 1 ? attribute & 15u : back;
-	} else if (e->vga && e->graphics[5] & 0x40) {
-		// A byte of each plane for two dots, its upper half first
-		dots = 0;
-		for (unsigned n = 0; n < 4; n++) {
-			dots |= (uint64_t) (from[n] >> 4 | (from[n] & 15) << 8) << 16 * n;
+	drawn:
+		e->shown = out[0];
+		int const first = x < 0 ? -x : 0, last = x + (int) across > most ? most - x : (int) across;
+		if (first < last) {
+			if (!whole) {
+				memcpy(pc->ram + line + x + first, edge + first, (size_t) (last - first));
+			}
+			low = low < x + first ? low : x + first;
+			high = x + last;
 		}
-	} else if (e->graphics[5] & 0x20) {
-		// Two bits a dot: four dots from the even planes, then four from the odd
-		dots = 0;
-		for (unsigned n = 0; n < 8; n++) {
-			unsigned const odd = n >> 2, shift = 6 - 2 * (n & 3);
-			dots |= (uint64_t) ((from[odd] >> shift & 3) | (from[2 + odd] >> shift & 3) << 2) << 8 * n;
-		}
-	} else {
-		dots = spread(from[0]) | spread(from[1]) << 1 | spread(from[2]) << 2 | spread(from[3]) << 3;
 	}
-	dots &= (e->attribute[PLANES] & 15) * 0x0101010101010101u;
-	uint8_t out[18];
-	unsigned const across = width(e), each = wide(e);
-	if (!(e->attributeAt & 0x20) || (e->vga && e->sequencer[1] & 0x20)) {
-		// (The screen turned off is black, but for the border's colour, which nearly always is that too)
-		memset(out, e->attribute[OVERSCAN] & (e->vga ? e->dacMask : 0x3f), sizeof(out));
-	} else if (e->vga && e->attribute[PALETTE] & 0x40) {
-		// Pairs of them are a colour's two halves
-		for (unsigned n = 0; n < 8; n += 2) {
-			unsigned const color = (e->attribute[dots >> 8 * n & 15] & 15u) << 4 | (e->attribute[dots >> (8 * n + 8) & 15] & 15);
-			memset(out + n * each, (int) (color & e->dacMask), 2 * each);
-		}
-		memset(out + 8 * each, 0, 2);
-	} else {
-		uint8_t const mask = e->vga ? e->dacMask : 0x3f;
-		for (unsigned n = 0; n < 8; n++) {
-			out[n * each] = out[n * each + each - 1] = colorOf(e, dots >> 8 * n & 15) & mask;
-		}
-		out[8 * each] = out[9 * each - 1] = colorOf(e, ninth & e->attribute[PLANES] & 15) & mask;
-	}
-	e->shown = out[0];
-	int const most = (int) screen(e), x = (int) (left(e) + e->column * across) - (int) (panned(e) * each);
-	uint32_t const line = pcDrawn(pc) + y * (unsigned) most;
-	int const first = x < 0 ? -x : 0, end = x + (int) across > most ? most - x : (int) across;
-	if (first < end) {
-		memcpy(pc->ram + line + x + first, out + first, (size_t) (end - first));
-		pcTouch(pc, line + (uint32_t) (x + first));
-		pcTouch(pc, line + (uint32_t) (x + end - 1));
+	if (low < high) {
+		pcTouch(pc, line + (uint32_t) low);
+		pcTouch(pc, line + (uint32_t) high - 1);
 	}
 }
 
@@ -258,9 +290,15 @@ static void show(struct Pc* pc) {
 				change.at = UINT32_MAX;
 			}
 			uint32_t const until = change.at < end ? change.at : end;
+			uint32_t const begins = in ? line * most + x : end, ends = in ? end - x : end;
+			for (; at < until && at < begins; at++) {
+				pc->picture[at] = colors[border];
+			}
+			for (; at < until && at < ends; at++) {
+				pc->picture[at] = colors[from[at]];
+			}
 			for (; at < until; at++) {
-				unsigned const n = at - line * most;
-				pc->picture[at] = colors[in && n >= x && n < most - x ? from[at] : border];
+				pc->picture[at] = colors[border];
 			}
 		}
 	}
@@ -323,21 +361,25 @@ static void nextLine(struct Pc* pc) {
 
 void pcEgaRun(struct Pc* pc, uint64_t to) {
 	struct PcEga* const e = &pc->m.ega;
-	for (;;) {
+	while (e->run <= to) {
+		// As many characters as end by then, but no more than the line has
 		struct Rate const r = rate(e);
-		uint32_t const part = e->part + characterDots(e) * r.clocks;
-		uint64_t const end = e->run + part / r.dots;
-		if (end > to) {
+		uint32_t const each = characterDots(e) * r.clocks;
+		uint64_t const fit = ((to - e->run + 1) * r.dots - 1 - e->part) / each;
+		unsigned const all = across(e), rest = e->column < all ? all - e->column : 1, count = fit < rest ? (unsigned) fit : rest;
+		if (!count) {
 			return;
 		}
-		e->run = end;
-		e->part = part % r.dots;
+		uint64_t const part = e->part + (uint64_t) count * each;
+		e->run += part / r.dots;
+		e->part = (uint32_t) (part % r.dots);
 		// (One character more than is displayed, for what panning brings in)
-		unsigned const y = e->line + top(e);
-		if (e->column <= e->crtc[DISPLAYED] + 1u && e->line < displayed(e) && y < height(e)) {
-			character(pc, e, y);
+		unsigned const y = e->line + top(e), most = e->crtc[DISPLAYED] + 2u, past = e->column + count < most ? e->column + count : most;
+		if (e->column < past && e->line < displayed(e) && y < height(e)) {
+			characters(pc, e, y, e->column, past);
 		}
-		if (++e->column >= across(e)) {
+		e->column = (uint16_t) (e->column + count);
+		if (e->column >= all) {
 			e->column = 0;
 			nextLine(pc);
 		}
@@ -523,7 +565,13 @@ void pcEgaOut(struct Pc* pc, unsigned port, uint8_t data) {
 		}
 		e->attributeData ^= 1;
 		break;
-	case 2: e->misc = data; break;
+	case 2: {
+		// (The part of a clock it is ahead is counted by the dots' own rate)
+		uint32_t const was = rate(e).dots;
+		e->misc = data;
+		e->part = (uint32_t) ((uint64_t) e->part * rate(e).dots / was);
+		break;
+	}
 	case 4: e->sequencerAt = data & 15; break;
 	case 5:
 		if (e->sequencerAt < 5) {

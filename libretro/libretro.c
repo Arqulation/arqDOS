@@ -178,7 +178,7 @@ static struct retro_core_option_v2_category categories[] = {
 	{ NULL, NULL, NULL },
 };
 static struct retro_core_option_v2_definition optionDefinitions[] = {
-	{ "arq_dos_cpu", "Processor", NULL, "The 8088 is the first PC's, and early games are timed for it. The 80286 and 80386 are much faster, for later ones, and some games need the 80386. Applies on Restart. Both also have 4 MB of memory, when chosen before the game is opened.", NULL,
+	{ "arq_dos_cpu", "Processor", NULL, "The 8088 is the first PC's, and early games are timed for it. The 80286 and 80386 are much faster, for later ones, and some games need the 80386. Applies on Restart. They also have 4 MB and 16 MB of memory, when chosen before the game is opened.", NULL,
 		"system", { { "8088", "8088 (4.77 MHz)" }, { "80286", "80286 (8 MHz)" }, { "80386", "80386 (33 MHz)" }, { NULL, NULL } }, "8088" },
 	{ "arq_dos_video", "Graphics Card", NULL, "VGA has 256 colors and up to 640x480, and shows nearly all EGA and CGA games too. EGA has 16 colors and takes less work. CGA has 4 colors, and suits a few early games better. Applies on Restart.", NULL,
 		"system", { { "vga", "VGA" }, { "ega", "EGA" }, { "cga", "CGA" }, { NULL, NULL } }, "vga" },
@@ -453,7 +453,7 @@ bool retro_load_game(const struct retro_game_info* game) {
 	}
 	struct PcContent const content = { .count = memberCount, .name = memberName, .size = memberSize, .read = memberRead };
 	// (The memory is in the save states, whose size may not change while the game is open)
-	if (!pcCreate(&pc, chosenProcessor() == PC_8088 ? 1 << 20 : 4 << 20) || !pcDiskGive(&pc, &content)) {
+	if (!pcCreate(&pc, 1u << (chosenProcessor() == PC_8088 ? 20 : chosenProcessor() == PC_80286 ? 22 : 24)) || !pcDiskGive(&pc, &content)) {
 		pcDestroy(&pc);
 		closeFiles();
 		arqLoadError(environ_cb, logger, "arqDOS", "there isn't enough memory for the PC's");

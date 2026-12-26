@@ -195,6 +195,22 @@ static int rank(const struct Pc* pc, const char* path) {
 	return value;
 }
 
+// A Windows program, whose DOS part only says that it is one
+static bool isForWindows(const struct Pc* pc, const struct PcGiven* g) {
+	uint8_t start[512];
+	const char* const dot = strrchr(g->path, '.');
+	if (!dot || strcmp(dot, ".EXE") || g->size < sizeof(start) || !pc->content.read(pc->content.from, g->file, 0, start, sizeof(start)) ||
+		memcmp(start, "MZ", 2)) {
+		return false;
+	}
+	for (unsigned n = 0; n + 8 < sizeof(start); n++) {
+		if (!memcmp(start + n, "DOS mode", 8) || !memcmp(start + n, "Windows", 7)) {
+			return true;
+		}
+	}
+	return false;
+}
+
 bool pcDiskGive(struct Pc* pc, const struct PcContent* content) {
 	pcDiskForget(pc);
 	pc->content = *content;
@@ -222,13 +238,28 @@ bool pcDiskGive(struct Pc* pc, const struct PcContent* content) {
 			memcpy(pc->program, g->path, sizeof(pc->program));
 		}
 	}
-	for (unsigned n = 0; n < pc->givenCount && !content->program; n++) {
-		struct PcGiven const* const g = &pc->given[n];
-		int const value = g->attributes & PC_DIRECTORY ? 0 : rank(pc, g->path);
-		if (value > chosen) {
-			chosen = value;
-			memcpy(pc->program, g->path, sizeof(pc->program));
+	// The likeliest, or the next that isn't for Windows
+	int most = INT32_MAX;
+	unsigned last = 0;
+	for (unsigned tries = 0; tries < 16 && !content->program; tries++) {
+		struct PcGiven const* best = NULL;
+		chosen = 0;
+		for (unsigned n = 0; n < pc->givenCount; n++) {
+			struct PcGiven const* const g = &pc->given[n];
+			int const value = g->attributes & PC_DIRECTORY ? 0 : rank(pc, g->path);
+			if (value > chosen && (value < most || (value == most && n > last))) {
+				chosen = value;
+				best = g;
+			}
 		}
+		if (best && (!tries || !isForWindows(pc, best))) {
+			memcpy(pc->program, best->path, sizeof(pc->program));
+		}
+		if (!best || !isForWindows(pc, best)) {
+			break;
+		}
+		most = chosen;
+		last = (unsigned) (best - pc->given);
 	}
 	pc->content.program = NULL;      // (it needn't live on)
 	return true;

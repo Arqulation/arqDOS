@@ -262,6 +262,20 @@ static void services(void) {
 	CHECK(pc->m.ega.attribute[1] == 0x1a);
 }
 
+// Another clock for the dots doesn't stop the picture: what part of one it was ahead is still less than one
+static void clocks(void) {
+	video(0x0010, 0, 0, 0);
+	for (unsigned n = 0; n < 50; n++) {
+		pcEgaOut(pc, 0x3c2, 0xa7);
+		pcEgaRun(pc, pc->m.ega.run + 400 + n);
+		pcEgaOut(pc, 0x3c2, 0x23);
+		uint64_t const to = pc->m.ega.run + 100;
+		pcEgaRun(pc, to);
+		CHECK(pc->m.ega.run <= to && to - pc->m.ega.run < 20);
+	}
+	frames(3);                       // (the machine has to catch up)
+}
+
 static void interrupts(void) {
 	video(0x0010, 0, 0, 0);
 	frames(2);
@@ -298,6 +312,7 @@ int main(void) {
 	pictures();
 	services();
 	interrupts();
+	clocks();
 	// The same again after a state, whole or quick, also when the machine had the other card
 	size_t const size = pcStateSize(pc);
 	uint8_t* const state = malloc(size), * const after = malloc(size), * const other = malloc(size);
