@@ -231,6 +231,7 @@ static inline uint32_t quickRead(uint32_t at, unsigned n) {
 	memcpy(&data, p, 4);
 	return data;
 }
+static void codeWritten(uint32_t at, uint32_t n);
 static inline void quickWrite(uint32_t at, unsigned n, uint32_t data) {
 	uint32_t const place = at & lines;
 	if (__builtin_expect(!isRam(place), 0)) {
@@ -245,8 +246,10 @@ static inline void quickWrite(uint32_t at, unsigned n, uint32_t data) {
 	} else {
 		memcpy(p, &data, 4);
 	}
-	pcTouch(on, place);
-	pcTouch(on, place + n - 1);
+	on->touched[place >> PC_PAGE] = on->touched[(place + n - 1) >> PC_PAGE] = 0xff;
+	if (__builtin_expect(on->code && (on->code[place >> PC_PAGE] | on->code[(place + n - 1) >> PC_PAGE]), 0)) {
+		codeWritten(place, n);
+	}
 }
 #undef X86P_READ8
 #undef X86P_READ16
@@ -275,7 +278,57 @@ static uint32_t in32(uint16_t port) {
 	return low | (uint32_t) X86P_IN16((uint16_t) (port + 2)) << 16;
 }
 #include "x86e.inc"
+
+// The clocks to go before anything is due
+static inline int32_t clocksLeft(void) {
+	uint64_t const end = due < ending ? due : ending;
+	return end > now ? (int32_t) (((end - now < 1 << 20 ? end - now : 1 << 20) * PC_FRACTIONS - 1 - fraction) / clocksTo) : 0;
+}
+#define X86J_RAM on->ram
+#define X86J_RAM_SIZE on->ramSize
+#define X86J_IS_RAM(at) isRam(at)
+#define X86J_LINES lines
+#define X86J_LEFT() clocksLeft()
+#define X86J_SLACK (int32_t) (4 * busWaits + LOCAL_READ)
+#define X86J_TOUCHED(page) (on->touched[page] = 0xff)
+#include "x86j.inc"
 #undef x86
+
+static struct Pc* coded;             // whose memory it is compiled from
+static void codeWritten(uint32_t at, uint32_t n) { x86jWritten(at, n); }
+void pcBoardWritten(struct Pc* pc, uint32_t address) { (void) pc; x86jWritten(address, 1); }
+void pcBoardPage(struct Pc* pc, uint32_t page) { (void) pc; x86jWritten(page << PC_PAGE, 1u << PC_PAGE); }
+void pcBoardForget(struct Pc* pc) {
+	if (coded == pc) {
+		x86jForget();
+	}
+}
+void pcBoardMark(struct Pc* pc) {
+	if (coded == pc) {
+		x86jForgetWrites();
+	}
+}
+void pcBoardEnd(struct Pc* pc) {
+	if (coded == pc) {
+		x86jEnd();
+		pc->code = NULL;
+		coded = NULL;
+	}
+}
+static bool compiles(struct Pc* pc) {
+	if (pc->interpreted) {
+		return false;
+	}
+	if (coded != pc) {
+		if (coded) {
+			pcBoardEnd(coded);
+		}
+		coded = pc;
+	}
+	bool const yes = x86jReady();
+	pc->code = x86jPages();
+	return yes;
+}
 
 static void gateLines(const struct PcState* m) { lines = (m->processor >= PC_80386 ? 0xffffffff : 0xffffff) & ~(m->gate.a20 ? 0u : 1u << 20); }
 static void fastPower(void) {
@@ -729,7 +782,11 @@ void pcBoardRun(struct Pc* pc, uint64_t until) {
 	local = m->processor >= PC_80486;
 	busWaits = clocksTo == DOUBLE_CLOCK ? 2 * QUICK_WAITS : QUICK_WAITS;
 	if (m->processor >= PC_80386) {
-		x86eRun();
+		if (compiles(pc)) {
+			x86jRun();
+		} else {
+			x86eRun();
+		}
 	} else if (m->processor != PC_8088) {
 		x86pRun();
 	}

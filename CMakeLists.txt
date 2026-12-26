@@ -31,7 +31,7 @@ add_subdirectory(arqulators)
 
 add_library(arq_dos STATIC src/pc/pc.c src/pc/board.c src/pc/cga.c src/pc/ega.c src/pc/font.c src/pc/speaker.c src/pc/sound.c
 	src/pc/bios.c src/pc/video.c src/pc/vesa.c src/pc/dos.c src/pc/disk.c src/pc/shell.c src/pc/xms.c src/pc/ems.c src/pc/mouse.c)
-target_link_libraries(arq_dos PUBLIC arqulators-x86 arqulators-intelio arqulators-mc6845 arqulators-opl4)
+target_link_libraries(arq_dos PUBLIC arqulators-x86 arqulators-emit arqulators-intelio arqulators-mc6845 arqulators-opl4)
 target_include_directories(arq_dos PUBLIC src)
 target_compile_options(arq_dos PRIVATE -O3 -falign-functions=64)
 include(CheckIPOSupported)
@@ -123,5 +123,9 @@ target_link_libraries(x87test arqulators-x86 m)
 add_test(NAME x87 COMMAND x87test)
 add_executable(cputest286 tests/cputest286.c)
 target_link_libraries(cputest286 arqulators-x86 ZLIB::ZLIB)
+# The recompiler against the interpreter
+add_executable(jittest tests/jittest.c)
+target_link_libraries(jittest arqulators-x86 arqulators-emit)
+add_test(NAME recompiler COMMAND jittest)
 add_executable(cputest386 tests/cputest386.c)
 target_link_libraries(cputest386 arqulators-x86 ZLIB::ZLIB)

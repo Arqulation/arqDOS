@@ -12,6 +12,7 @@ static uint32_t stored(const struct Pc* pc) { return pcVram(pc) + pcVramSize(pc)
 
 bool pcCreate(struct Pc* pc, uint32_t ramSize) {
 	memset(pc, 0, sizeof(*pc));
+	pcBoardEnd(pc);
 	if (ramSize < PC_RAM_LEAST || ramSize > PC_RAM_MOST || ramSize & ((1u << PC_PAGE) - 1)) {
 		return false;
 	}
@@ -31,6 +32,7 @@ bool pcCreate(struct Pc* pc, uint32_t ramSize) {
 
 void pcDestroy(struct Pc* pc) {
 	pcDiskForget(pc);
+	pcBoardEnd(pc);
 	free(pc->ram);
 	free(pc->touched);
 	pc->ram = pc->touched = NULL;
@@ -39,6 +41,7 @@ void pcDestroy(struct Pc* pc) {
 
 void pcPower(struct Pc* pc) {
 	memset(&pc->m, 0, sizeof(pc->m));
+	pcBoardForget(pc);
 	memset(pc->ram, 0, pc->ramSize);
 	memset(pc->ram + pcDrawn(pc), 0, PC_EGA_DRAWN_SIZE + pcVramSize(pc));
 	memset(pc->touched, 0xff, stored(pc) >> PC_PAGE);
@@ -126,6 +129,7 @@ void pcSaveQuick(struct Pc* pc, uint8_t* out) {
 	pc->places[place].at = out;
 	pc->places[place].mark = pc->marks;
 	saveRest(pc, out, pc->marks);
+	pcBoardMark(pc);
 }
 
 // A made-up state's numbers brought into the range the machine gives them; one it saved itself is unchanged
@@ -161,6 +165,7 @@ bool pcLoadState(struct Pc* pc, const uint8_t* in, size_t size) {
 	int const place = placeOf(pc, in);
 	if (place < 0) {
 		memcpy(pc->ram, in + MEMORY_AT, stored(pc));
+		pcBoardForget(pc);
 		memset(pc->touched, 0xff, stored(pc) >> PC_PAGE);
 		pcDiskLoaded(pc);
 		return true;
@@ -168,9 +173,15 @@ bool pcLoadState(struct Pc* pc, const uint8_t* in, size_t size) {
 	uint8_t const bit = (uint8_t) (1u << place);
 	for (uint32_t n = 0; n < stored(pc) >> PC_PAGE; n++) {
 		if (pc->touched[n] & bit) {
-			memcpy(pc->ram + ((size_t) n << PC_PAGE), in + MEMORY_AT + ((size_t) n << PC_PAGE), 1u << PC_PAGE);
+			uint8_t* const to = pc->ram + ((size_t) n << PC_PAGE);
+			uint8_t const* const from = in + MEMORY_AT + ((size_t) n << PC_PAGE);
+			if (n < pc->ramSize >> PC_PAGE && pc->code && pc->code[n] && memcmp(to, from, 1u << PC_PAGE)) {
+				pcBoardPage(pc, n);
+			}
+			memcpy(to, from, 1u << PC_PAGE);
 			pc->touched[n] = (uint8_t) ~bit;   // (changed for every other place)
 		}
 	}
+	pcBoardMark(pc);
 	return true;
 }

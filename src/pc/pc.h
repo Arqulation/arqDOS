@@ -180,6 +180,8 @@ struct Pc {
 	unsigned givenCount, givenRoom;
 	char program[PC_PATH];           // what starts, "" nothing
 	uint8_t* touched;                // for each page a bit for each place: written since that state was made or loaded
+	uint8_t* code;                   // for each page of the RAM whether there is code compiled from it, or NULL
+	bool interpreted;                // the 80386 and 80486 without their recompiler, which does the same faster
 	struct { const void* at; uint32_t mark; } places[PC_PLACES];
 	uint32_t marks;
 	uint8_t card;                    // the one it has from the next power-on
@@ -217,6 +219,12 @@ extern uint32_t const pcColors[16];
 void pcBoardPower(struct Pc* pc);
 void pcBoardRun(struct Pc* pc, uint64_t until);
 void pcBoardLoaded(struct Pc* pc);
+// What it has compiled is of no use, as all of the memory may be other than it was; a page is; the changes to the memory are
+// counted anew; and it is done with this machine
+void pcBoardForget(struct Pc* pc);
+void pcBoardPage(struct Pc* pc, uint32_t page);
+void pcBoardMark(struct Pc* pc);
+void pcBoardEnd(struct Pc* pc);
 
 // What the ROM's services (service.h) use of the board, while the CPU is in one
 void pcBoardOut(struct Pc* pc, uint16_t port, uint8_t data);
@@ -226,7 +234,13 @@ bool pcBoardDma(struct Pc* pc, unsigned channel, bool toMemory, uint16_t* data);
 
 // Memory by its physical address; where there is none reads are ones, as on an empty bus. Every write to the RAM goes
 // through pcTouch, or a state for running ahead would miss it.
-static inline void pcTouch(struct Pc* pc, uint32_t address) { pc->touched[address >> PC_PAGE] = 0xff; }
+void pcBoardWritten(struct Pc* pc, uint32_t address);
+static inline void pcTouch(struct Pc* pc, uint32_t address) {
+	pc->touched[address >> PC_PAGE] = 0xff;
+	if (pc->code && address < pc->ramSize && pc->code[address >> PC_PAGE]) {
+		pcBoardWritten(pc, address);
+	}
+}
 static inline uint32_t pcDrawn(const struct Pc* pc) { return pc->ramSize + PC_DISK_SIZE; }
 static inline uint32_t pcLatch(const struct Pc* pc) { return pcDrawn(pc) + PC_EGA_DRAWN_SIZE - 16; }
 // (The VGA is an EGA too)
