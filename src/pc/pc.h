@@ -14,6 +14,7 @@
 #include "i8253.h"
 #include "i8255.h"
 #include "i8259.h"
+#include "speaker.h"
 #include "x86.h"
 
 #include <stdbool.h>
@@ -29,7 +30,7 @@ enum {
 	PC_FRAME_CLOCKS = 912 * 262,
 	PC_WIDTH = 640, PC_HEIGHT = 200,
 	PC_SOUND_RATE = 48000,
-	PC_SAMPLES_MOST = 1024,          // more than a frame has
+	PC_SAMPLES_MOST = 32768,         // more than a frame has with the longest instruction at its end
 	PC_PAGE = 12,                    // what is kept of the memory's changes: pages of 4 KB
 	PC_PLACES = 8,                   // the states kept track of, for running ahead
 	PC_CPU_CLOCK = 3, PC_TIMER_CLOCK = 12,   // the crystal's clocks to one of the 8088's and of the 8253's
@@ -61,7 +62,6 @@ struct PcState {
 	uint64_t frameEnd;               // the clock the running frame ends at
 	uint64_t timed;                  // how many of its own clocks the timer has been run
 	uint64_t busFree;                // when the DMA controller gives the bus back
-	uint64_t samples;                // sound samples given since power-on
 	struct PcKeyboard keyboard;
 	struct X86 cpu;
 	struct I8253 pit;
@@ -70,6 +70,7 @@ struct PcState {
 	struct I8255 ppi;
 	struct PcCga cga;
 	struct PcDos dos;
+	struct PcSpeaker speaker;
 	uint8_t pages[4];                // the DMA channels' address bits 16-19
 	uint8_t nmiOn;
 	uint8_t reserved[3];

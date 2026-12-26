@@ -184,7 +184,14 @@ static void teletype(struct Pc* pc, uint8_t character, uint8_t color) {
 	unsigned const page = bda8(pc, 0x62);
 	unsigned row = cursorOf(pc, page) >> 8, column = cursorOf(pc, page) & 0xff;
 	switch (character) {
-	case 7: return;                  // (there's no speaker yet)
+	case 7:
+		// A beep of about 900 Hz; the timer's interrupt ends it
+		pcBoardOut(pc, 0x43, 0xb6);
+		pcBoardOut(pc, 0x42, 0x33);
+		pcBoardOut(pc, 0x42, 0x05);
+		pcBoardOut(pc, 0x61, i8255Output(&pc->m.ppi, 1) | 3);
+		pc->m.speaker.beep = 4;
+		return;
 	case 8: column -= column > 0; break;
 	case 10: row++; break;
 	case 13: column = 0; break;

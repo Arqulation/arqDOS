@@ -165,7 +165,17 @@ static void refresh(struct PcState* m) {
 	}
 }
 
+// The speaker follows the third output while port B's bit 1 lets it, from a clock on
+static void speaker(struct PcState* m, uint64_t at) {
+	uint8_t const high = m->pit.counters[2].out && i8255Output(&m->ppi, 1) & 2;
+	if (high != m->speaker.high) {
+		pcSpeakerRun(on, at);
+		m->speaker.high = high;
+	}
+}
+
 static void timerRun(struct PcState* m, unsigned counter, uint32_t clocks) {
+	uint32_t const all = clocks;
 	struct I8253Counter const* const c = &m->pit.counters[counter];
 	while (clocks) {
 		uint32_t const next = i8253Next(&m->pit, counter), some = next < clocks ? next : clocks;
@@ -176,6 +186,8 @@ static void timerRun(struct PcState* m, unsigned counter, uint32_t clocks) {
 			i8259Line(&m->pic, 0, c->out);
 		} else if (c->out && !was && counter == 1) {
 			refresh(m);
+		} else if (c->out != was && counter == 2) {
+			speaker(m, (m->timed + all - clocks) * PC_TIMER_CLOCK);
 		}
 	}
 }
@@ -246,11 +258,13 @@ static void out(uint16_t port, uint8_t data) {
 		if (m->pit.counters[0].out != was) {
 			i8259Line(&m->pic, 0, !was);
 		}
+		speaker(m, now);
 		break;
 	}
 	case 3:
 		i8255Write(&m->ppi, port & 3, data);
 		i8253Gate(&m->pit, 2, i8255Output(&m->ppi, 1) & 1);
+		speaker(m, now);
 		keyboardLines(m);
 		break;
 	case 4: m->pages[port & 3] = data & 15; break;
@@ -317,6 +331,7 @@ void pcBoardRun(struct Pc* pc, uint64_t until) {
 	}
 	catchUp();
 	pcCgaRun(pc, now);
+	pcSpeakerRun(pc, now);
 	m->cpu = cpu;
 	m->clock = now;
 	m->busFree = busFree > now ? busFree : 0;
@@ -333,6 +348,7 @@ void pcBoardLoaded(struct Pc* pc) {
 	i8259Loaded(&m->pic);
 	i8255Loaded(&m->ppi);
 	pcCgaLoaded(pc);
+	pcSpeakerLoaded(pc);
 	m->timed = m->clock / PC_TIMER_CLOCK;
 	if (m->busFree && (m->busFree <= m->clock || m->busFree - m->clock > 1000)) {
 		m->busFree = 0;

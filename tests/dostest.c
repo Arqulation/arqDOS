@@ -17,7 +17,7 @@ static int failures;
 static struct Pc pc;
 static uint8_t data[3000];
 static char const batch[] = "@echo off\r\nset WHO=you\r\necho Hello %WHO% %0\r\nif exist data.bin goto there\r\necho missing\r\n:there\r\n"
-	"test\r\nif errorlevel 4 echo four\r\nif errorlevel 3 echo three\r\ncall \"\"\r\ncd sub\r\n";
+	"test\r\nif errorlevel 4 echo four\r\nif errorlevel 3 echo three\a\r\ncall \"\"\r\ncd sub\r\n";
 static struct { const char* name; const void* bytes; uint32_t size; } const files[] = {
 	{ "Go.bat", batch, sizeof(batch) - 1 }, { "test.com", dosProgram, sizeof(dosProgram) }, { "data.bin", data, sizeof(data) },
 	{ "sub/", NULL, 0 }, { "sub/A long name.text", data, 5 }, { "sub/A long nose.text", data, 6 },
@@ -29,9 +29,15 @@ static bool readFile(void* from, unsigned n, uint32_t at, void* to, uint32_t cou
 	return (void) from, true;
 }
 
+static unsigned beeps;                // the sound's waves so far
 static void frames(unsigned count) {
+	static int was;
 	while (count--) {
 		pcRunFrame(&pc);
+		for (unsigned n = 0; n < pc.soundCount; n++) {
+			beeps += pc.sound[n * 2] > 1000 && was <= 1000;
+			was = pc.sound[n * 2];
+		}
 	}
 }
 static char screen[25 * 81 + 1];
@@ -83,7 +89,9 @@ int main(void) {
 	}
 	uint8_t* const state = malloc(pcStateSize(&pc));
 	pcSaveState(&pc, state);
+	beeps = 0;
 	keys();
+	CHECK(beeps >= 140 && beeps <= 200);   // 896 Hz for three to four of the timer's ticks
 	static char first[sizeof(screen)];
 	strcpy(first, look());
 	CHECK(strstr(first, " done") && strstr(first, "three\n") && !strstr(first, "four") && strstr(first, "C:\\SUB>"));

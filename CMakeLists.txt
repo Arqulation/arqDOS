@@ -29,7 +29,7 @@ if(NOT EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/arqulators/CMakeLists.txt)
 endif()
 add_subdirectory(arqulators)
 
-add_library(arq_dos STATIC src/pc/pc.c src/pc/board.c src/pc/cga.c src/pc/font.c
+add_library(arq_dos STATIC src/pc/pc.c src/pc/board.c src/pc/cga.c src/pc/font.c src/pc/speaker.c
 	src/pc/bios.c src/pc/video.c src/pc/dos.c src/pc/disk.c src/pc/shell.c)
 target_link_libraries(arq_dos PUBLIC arqulators-x86 arqulators-intelio arqulators-mc6845)
 target_include_directories(arq_dos PUBLIC src)

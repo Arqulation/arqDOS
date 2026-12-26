@@ -216,6 +216,56 @@ static void pictures(void) {
 	pcPower(&pc);
 }
 
+static uint64_t samplesBy(uint64_t clock) { return clock / 13125 * 44 + clock % 13125 * 44 / 13125; }
+
+// The speaker fed by hand: square waves come out at their pitch, one above hearing is silent, and narrow pulses are as loud as they are wide
+static void speaker(void) {
+	static struct { unsigned half, high; int least, most; } const waves[] = {
+		{ 7159, 7159, 5600, 6100 },                                          // 1000 Hz
+		{ 239, 239, 0, 120 },                                                // 30 kHz
+		{ 200, 50, -1, -1 },                                                 // pulses of an eighth, then of three
+	};
+	for (unsigned n = 0; n < 3; n++) {
+		pcPower(&pc);
+		struct PcSpeaker* const s = &pc.m.speaker;
+		uint64_t at = 0;
+		int64_t sum = 0;
+		unsigned crossings = 0;
+		int was = 0, before = 0;
+		for (unsigned part = 0; part < 2; part++) {
+			pc.soundCount = 0;
+			for (uint64_t const end = at + 7159090; at < end; ) {
+				unsigned const high = waves[n].high * (n == 2 && part ? 3 : 1);
+				s->high = 1;
+				pcSpeakerRun(&pc, at += high);
+				s->high = 0;
+				pcSpeakerRun(&pc, at += waves[n].half * 2 - high);
+			}
+			CHECK(pc.soundCount >= 23995 && pc.soundCount <= 24050);
+			if (n == 2) {
+				int mean = 0;
+				for (unsigned i = 0; i < 64; i++) {
+					mean += pc.sound[(part ? 68 + i : pc.soundCount - 1 - i) * 2];
+				}
+				CHECK(!part || (mean / 64 - before > 2600 && mean / 64 - before < 2800));   // 3000, less what has settled by then
+				before = mean / 64;
+				continue;
+			}
+			for (unsigned i = 12000; i < pc.soundCount; i++) {
+				int const v = pc.sound[i * 2];
+				sum += v < 0 ? -v : v;
+				crossings += part && v >= 0 && was < 0;
+				was = v;
+			}
+		}
+		if (n < 2) {
+			CHECK(sum / 24000 >= waves[n].least && sum / 24000 <= waves[n].most);
+			CHECK(n || (crossings >= 249 && crossings <= 251));
+		}
+	}
+	pcPower(&pc);
+}
+
 int main(int argc, char** argv) {
 	setvbuf(stdout, NULL, _IOLBF, 0);
 	CHECK(!pcCreate(&pc, 0));
@@ -226,6 +276,7 @@ int main(int argc, char** argv) {
 	}
 	board();
 	pictures();
+	speaker();
 	// pctest <frames>: only so many frames of that program with 80 columns shown, to time
 	if (argc > 1) {
 		memcpy(pc.rom, program, sizeof(program));
@@ -258,17 +309,18 @@ int main(int argc, char** argv) {
 		pc.m.frameEnd += on;
 		pc.m.cga.run += on;
 		pc.m.cga.synced += on;
+		pc.m.speaker.run += on;
 		pcSaveState(&pc, now);
 		CHECK(pcLoadState(&pc, now, size));
-		uint64_t samples = pc.m.samples;
+		uint64_t samples = samplesBy(pc.m.clock);
 		unsigned most = 0;
 		for (int i = 0; i < 1500; i++) {
 			pcRunFrame(&pc);
 			samples += pc.soundCount;
 			most = pc.soundCount > most ? pc.soundCount : most;
 		}
-		CHECK(samples == pc.m.samples && samples == pc.m.frameEnd / 13125 * 44 + pc.m.frameEnd % 13125 * 44 / 13125);
-		CHECK(most <= PC_SAMPLES_MOST);
+		CHECK(samples == samplesBy(pc.m.clock));
+		CHECK(most <= 803);
 	}
 
 	// Quick states in more places than are kept track of, saved and loaded in any order: each gives back what a whole

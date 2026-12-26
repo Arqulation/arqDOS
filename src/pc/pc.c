@@ -45,11 +45,6 @@ void pcPower(struct Pc* pc) {
 	pcBoardPower(pc);
 }
 
-// The samples due by a clock: 48000 to 315000000 / 22, which is 44 to 13125
-static uint64_t samplesBy(uint64_t clock) {
-	return clock / 13125 * 44 + clock % 13125 * 44 / 13125;
-}
-
 void pcRunFrame(struct Pc* pc) {
 	struct PcState* const m = &pc->m;
 	// A frame ends a line after the card's vertical sync, while those come steadily, so that each has a whole picture
@@ -59,16 +54,13 @@ void pcRunFrame(struct Pc* pc) {
 		end += (least - end + PC_FRAME_CLOCKS - 1) / PC_FRAME_CLOCKS * PC_FRAME_CLOCKS;
 	}
 	m->frameEnd = m->cga.steady && end <= most ? end : m->frameEnd + PC_FRAME_CLOCKS;
+	pc->soundCount = 0;
 	pcBoardRun(pc, m->frameEnd);
-	uint64_t const due = samplesBy(m->frameEnd);
-	pc->soundCount = (unsigned) (due - m->samples);
-	memset(pc->sound, 0, pc->soundCount * 2 * sizeof(int16_t));
-	m->samples = due;
 }
 
 // --- Save states: a header, struct PcState and the memory
 
-enum { STATE_MAGIC = 0x534f4441, STATE_VERSION = 4 };   // "ADOS"
+enum { STATE_MAGIC = 0x534f4441, STATE_VERSION = 5 };   // "ADOS"
 
 struct Header {
 	uint32_t magic, version, ramSize;
@@ -134,7 +126,6 @@ static void loaded(struct Pc* pc) {
 	if (m->clock < m->frameEnd || m->clock - m->frameEnd > 1u << 23) {
 		m->clock = m->frameEnd;
 	}
-	m->samples = samplesBy(m->frameEnd);
 	pcBoardLoaded(pc);
 	pcDosLoaded(pc);
 }

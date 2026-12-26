@@ -297,6 +297,9 @@ static void timer(struct Pc* pc) {
 	}
 	setBda16(pc, 0x6c, (uint16_t) ticks);
 	setBda16(pc, 0x6e, (uint16_t) (ticks >> 16));
+	if (pc->m.speaker.beep && !--pc->m.speaker.beep) {
+		pcBoardOut(pc, 0x61, i8255Output(&pc->m.ppi, 1) & ~3);
+	}
 	if (bda8(pc, 0x40)) {
 		setBda8(pc, 0x40, (uint8_t) (bda8(pc, 0x40) - 1));
 	}
