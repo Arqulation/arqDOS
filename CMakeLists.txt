@@ -53,7 +53,7 @@ target_link_options(arq_dos_libretro PRIVATE -Wl,--version-script=${ARQULATORS_L
 option(ARQ_DOS_APP "Build arq_dos, the standalone SDL2 app" OFF)
 if(ARQ_DOS_APP)
 	arqulators_app(arq_dos-app DESCRIPTOR ${CMAKE_CURRENT_SOURCE_DIR}/app.cmake
-		SOURCES libretro/libretro.c app/hooks.c INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/libretro
+		SOURCES libretro/libretro.c libretro/cds.c app/hooks.c INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/libretro
 		LIBS arq_dos arqulators-libretro arqulators-zip)
 endif()
 
