@@ -169,7 +169,7 @@ static int rank(const char* path) {
 	if (!value) {
 		return 0;
 	}
-	value += 1000;
+	value += 1000 + (!strcmp(name, "RUN.BAT") ? 40 : 0);
 	for (const char* p = path; *p; p++) {
 		value -= *p == '\\' ? 100 : 0;
 	}

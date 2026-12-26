@@ -371,6 +371,35 @@ static void copyFile(struct Pc* pc, const char* rest) {
 
 static enum Did command(struct Pc* pc, const char* line, bool called);
 
+// DOS's CHOICE: waits for one of the keys, and its place among them is the error level
+static void choose(struct Pc* pc, const char* rest) {
+	struct PcDos* const d = &pc->m.dos;
+	char one[PC_LINE], text[PC_LINE] = "";
+	bool list = true;
+	snprintf(d->line, sizeof(d->line), "YN");
+	for (rest = skip(rest); *rest; rest = skip(rest)) {
+		if (*rest != '/') {
+			snprintf(text, sizeof(text), "%s", rest);
+			break;
+		}
+		rest = word(rest, one);
+		if (one[1] == 'n' || one[1] == 'N') {
+			list = false;
+		} else if ((one[1] == 'c' || one[1] == 'C') && one[2]) {
+			snprintf(d->line, sizeof(d->line), "%s", one + 2 + (one[2] == ':'));
+		} else if ((one[1] == 't' || one[1] == 'T') && *rest == ',') {
+			rest = word(rest, one);  // (it waits without a limit)
+		}
+	}
+	pcPrint(pc, text);
+	for (unsigned n = 0; list && d->line[n]; n++) {
+		char const shown[] = { n ? ',' : '[', d->line[n], 0 };
+		pcPrint(pc, shown);
+	}
+	pcPrint(pc, list ? "]?" : "");
+	d->pausing = 2;
+}
+
 static enum Did condition(struct Pc* pc, const char* rest) {
 	char one[PC_LINE], path[PC_PATH];
 	bool wanted = true, holds;
@@ -460,7 +489,7 @@ static enum Did command(struct Pc* pc, const char* line, bool called) {
 		rest = text + 2;
 	}
 	if (is(name, "REM") || is(name, "BREAK") || is(name, "VERIFY") || is(name, "PROMPT") || is(name, "DATE") || is(name, "TIME") ||
-			is(name, "C:") || is(name, "CTTY")) {
+			is(name, "C:") || is(name, "CTTY") || is(name, "CONFIG")) {
 		return DONE;
 	}
 	if (is(name, "ECHO")) {
@@ -500,6 +529,8 @@ static enum Did command(struct Pc* pc, const char* line, bool called) {
 	} else if (is(name, "PAUSE")) {
 		pcPrint(pc, "Press any key to continue . . .");
 		d->pausing = 1;
+	} else if (is(name, "CHOICE")) {
+		choose(pc, rest);
 	} else if (is(name, "GOTO")) {
 		jump(pc, rest);
 	} else if (is(name, "IF")) {
@@ -584,6 +615,18 @@ void pcShell(struct Pc* pc) {
 				break;
 			}
 			pcKeyTaken(pc);
+			if (d->pausing == 2) {
+				char const typed[] = { (char) key, 0 };
+				size_t const place = *typed ? strcspn(d->line, typed) : strlen(d->line);
+				char const other[] = { (char) (key ^ 0x20), 0 };
+				size_t const same = ((key | 0x20) & 0xff) >= 'a' && ((key | 0x20) & 0xff) <= 'z' ? strcspn(d->line, other) : strlen(d->line);
+				size_t const which = place < same ? place : same;
+				if (!d->line[which]) {
+					continue;
+				}
+				d->exit = (uint16_t) (which + 1);
+				pcPrint(pc, typed);
+			}
 			d->pausing = 0;
 			pcPrint(pc, "\n");
 		} else if (b) {

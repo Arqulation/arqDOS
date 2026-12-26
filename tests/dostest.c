@@ -17,7 +17,7 @@ static int failures;
 static struct Pc pc;
 static uint8_t data[3000];
 static char const batch[] = "@echo off\r\nset WHO=you\r\necho Hello %WHO% %0\r\nif exist data.bin goto there\r\necho missing\r\n:there\r\n"
-	"test\r\nif errorlevel 4 echo four\r\nif errorlevel 3 echo three\a\r\ncall \"\"\r\ncd sub\r\n";
+	"test\r\nif errorlevel 4 echo four\r\nif errorlevel 3 echo three\a\r\ncall \"\"\r\nchoice /c:xYz Which\r\nif errorlevel = 3 echo no\r\nif not errorlevel 3 if errorlevel 2 echo second\r\ncd sub\r\n";
 static struct { const char* name; const void* bytes; uint32_t size; } const files[] = {
 	{ "Go.bat", batch, sizeof(batch) - 1 }, { "test.com", dosProgram, sizeof(dosProgram) }, { "data.bin", data, sizeof(data) },
 	{ "sub/", NULL, 0 }, { "sub/A long name.text", data, 5 }, { "sub/A long nose.text", data, 6 },
@@ -63,7 +63,7 @@ static void key(uint8_t code) {
 	frames(3);
 }
 static void keys(void) {
-	static uint8_t const typed[] = { 0x1e, 0x48, 0x1e, 0x0e, 0x30, 0x2e, 0x1c };   // a, up, a, backspace, B (with shift), c, return
+	static uint8_t const typed[] = { 0x1e, 0x48, 0x1e, 0x0e, 0x30, 0x2e, 0x1c, 0x1e, 0x15 };   // a, up, a, backspace, B (with shift), c, return; a, y
 	for (unsigned n = 0; n < sizeof(typed); n++) {
 		if (typed[n] == 0x30) {
 			pcKey(&pc, 0x2a, true);
@@ -94,7 +94,7 @@ int main(void) {
 	CHECK(beeps >= 140 && beeps <= 200);   // 896 Hz for three to four of the timer's ticks
 	static char first[sizeof(screen)];
 	strcpy(first, look());
-	CHECK(strstr(first, " done") && strstr(first, "three\n") && !strstr(first, "four") && strstr(first, "C:\\SUB>"));
+	CHECK(strstr(first, " done") && strstr(first, "three\n") && strstr(first, "Which[x,Y,z]?y\nsecond\n") && !strstr(first, "no\n") && !strstr(first, "four") && strstr(first, "C:\\SUB>"));
 	if (failures) {
 		puts(first);
 	}
