@@ -113,7 +113,7 @@ It can be chosen in the 8088's place like the 80286, at 33 MHz, with 16 MB and n
 swaps to drive C ran out of memory, as the changes to that had 2 MB; now 4.) Four games of 1993 to 1995
 with a DOS extender start on it, one with virtual memory, and go on to their pictures.
 
-The 80486 (`x86f.inc`, `x87.inc`) is there as a DX at 33 MHz and a DX2 at 66, with its new instructions, the alignment check, its own clocks as
+The 80486 (`x86f.inc`, `x87.inc`) is there as a DX at 33 MHz, a DX2 at 66 and a DX4 at 100 (with the DX2's clocks for each instruction), with its new instructions, the alignment check, its own clocks as
 if the cache always had it, and a graphics card on a local bus. Its floating-point unit counts in integers, so it gives the same bits on 32-bit ARM,
 64-bit ARM and x86. A million random cases of each of 106 instructions were compared with a present Intel chip's x87: none differs, but the
 transcendental functions by up to one in the last place, as the chips do among themselves. Whole-number instructions don't run on while
@@ -163,22 +163,25 @@ runs: so the clocks are the same too. Flags are worked out only when something l
 reads them as it runs. `tests/jittest.c` runs made-up programs through both and compares registers, flags, memory and clocks.
 
 It has the whole-number instructions that programs use most, page tables, segment loads in real and protected mode, real mode's far
-calls, CLI and STI, IN and OUT. It makes code for x86-64, AArch64 and 32-bit ARM. A DX2 at 66 MHz on ARM handhelds' fast cores, in times
+calls, CLI and STI, IN and OUT, INT and IRET in real mode, division, rotations, strings and the 80486's floating point (by the
+interpreter's own arithmetic, called from the block). It makes code for x86-64, AArch64 and 32-bit ARM. A DX2 at 66 MHz on ARM handhelds' fast cores, in times
 real speed, interpreted and recompiled; memory, picture, sound and clock were the same in all eight games:
 
 | Program's code | Interpreted | Recompiled |
 |---|---|---|
-| 32-bit, flat | 1.3, 1.3 | 4.1, 4.2 |
-| 32-bit, page tables | 1.5 | 4.8 |
-| real mode | 2.3, 2.0, 1.4 | 4.2, 3.0, 8.1 |
-| mixed 16 and 32-bit | 1.7 | 3.9 |
-| 16-bit protected | 2.2 | 2.6 |
+| 32-bit, flat | 1.0, 1.2 | 2.8, 3.0 (3.7, 3.7 on another) |
+| 32-bit, page tables | 1.2 | 4.0 |
+| real mode | 2.7, 2.1, 1.3 | 5.1, 4.2, 8.6 |
+| mixed 16 and 32-bit | 1.7 | 4.5 |
+| 16-bit protected | 2.0 | 2.5 |
+
+A DX4 at 100 MHz: 0.8 to 1.1 interpreted and 2.9 to 3.7 recompiled in four of them. A 3D game that reckons in floating point, under its
+own DPMI host with page tables: 0.4 and 2.1, the same over 2700 frames.
 
 The 32-bit ARM build, on the same kind of core and before the last of those instructions: 0.6 to 1.6 interpreted, 1.7 to 2.4 recompiled.
 Samples of where the time goes had little of it in the compiled code: most was in going in and out of it and in drawing the picture.
 
-Still to come: INT, division, strings and rotations without leaving compiled code; the floating-point unit; the RG353M's speed; then a DX4
-at 100 MHz. Before it was written, the plan was:
+Still to come: the RG353M's speed, and less time lost in going in and out of blocks. Before it was written, the plan was:
 
 Measure the interpreter on the RK3566 first. Then a recompiler laid out like arqGBA's, for AArch64, x86-64 and
 32-bit ARM, checked block by block against the interpreter.

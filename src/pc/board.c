@@ -427,11 +427,12 @@ static bool gateOut(struct PcState* m, uint16_t port, uint8_t data) {
 	return true;
 }
 
-// --- The keyboard: it sends while its clock isn't held and the last code has been cleared
+// --- The keyboard: it sends while its clock isn't held and the last code has been cleared. That is by port B in the PC, and by reading
+// the code in an AT, whose port B has nothing to do with it
 
 static void keyboardSend(struct PcState* m, uint64_t at) {
 	struct PcKeyboard* const k = &m->keyboard;
-	if (!k->due && k->count && !k->full && !k->held && !(i8255Output(&m->ppi, 1) & 0x80)) {
+	if (!k->due && k->count && !k->full && (m->processor != PC_8088 || (!k->held && !(i8255Output(&m->ppi, 1) & 0x80)))) {
 		k->due = at + CODE_TIME;
 	}
 }
@@ -459,6 +460,12 @@ static void keyboardRun(struct PcState* m) {
 	keyboardSend(m, now);
 }
 
+static void keyboardTaken(struct PcState* m) {
+	m->keyboard.full = 0;
+	i8259Line(&m->pic, 1, false);
+	keyboardSend(m, now);
+	catchUp();
+}
 // Port B changed: bit 7 clears what has arrived, bit 6 low holds the clock
 static void keyboardLines(struct PcState* m) {
 	struct PcKeyboard* const k = &m->keyboard;
@@ -653,7 +660,12 @@ static uint8_t in(uint16_t port) {
 	case 0: data = i8237Read(&m->dma, port & 15); break;
 	case 1: data = i8259Read(&m->pic, port & 1); break;
 	case 2: data = i8253Read(&m->pit, port & 3); break;
-	case 3: data = i8255Read(&m->ppi, port & 3, (port & 3) == 0 ? m->keyboard.latch : (port & 3) == 2 ? portC(m) : 0xff); break;
+	case 3:
+		data = i8255Read(&m->ppi, port & 3, (port & 3) == 0 ? m->keyboard.latch : (port & 3) == 2 ? portC(m) : 0xff);
+		if (m->processor != PC_8088 && port == 0x60 && m->keyboard.full) {
+			keyboardTaken(m);
+		}
+		break;
 	case 4: data = m->processor != PC_8088 ? m->pages[port & 15] : 0xff; break;
 	case 6: data = m->processor != PC_8088 ? i8237Read(&m->dma2, port >> 1 & 15) : 0xff; break;
 	case 16: data = (port & 0x3ff) == 0x201 ? joystickIn(&m->joystick) : 0xff; break;
@@ -694,7 +706,9 @@ static void out(uint16_t port, uint8_t data) {
 		i8255Write(&m->ppi, port & 3, data);
 		i8253Gate(&m->pit, 2, i8255Output(&m->ppi, 1) & 1);
 		speaker(m, now);
-		keyboardLines(m);
+		if (m->processor == PC_8088) {
+			keyboardLines(m);
+		}
 		break;
 	case 4:
 		if (m->processor == PC_8088) {
