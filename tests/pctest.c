@@ -147,6 +147,55 @@ static uint32_t expected(unsigned mode, unsigned x, unsigned y, bool blink, bool
 	return mode == 2 ? rgb[four[byte >> (6 - x / 2 % 4 * 2) & 3]] : rgb[byte >> (7 - x % 8) & 1 ? 14 : 0];
 }
 
+// Four dots of the composite output are one wave of the carrier, so a repeated pattern of them is one colour: the known ones
+static void composite(void) {
+	pc.composite = true;
+	for (unsigned gray = 0; gray < 2; gray++) {
+		for (unsigned pattern = 0; pattern < 16; pattern++) {
+			pcPower(&pc);
+			pcRunFrame(&pc);
+			pcRunFrame(&pc);
+			static uint8_t const regs[16] = { 56, 40, 45, 10, 127, 6, 100, 112, 2, 1, 6, 7, 0, 0, 0, 0 };
+			memcpy(pc.m.cga.crtc.regs, regs, 16);
+			pc.m.cga.mode = gray ? 0x1e : 0x1a;
+			pc.m.cga.color = 15;
+			memset(pc.ram + PC_CGA, (int) (pattern * 0x11), PC_CGA_SIZE);
+			for (unsigned n = 0; n < 5; n++) {
+				pcRunFrame(&pc);
+			}
+			uint32_t const* const line = pc.picture + 100 * PC_WIDTH;
+			int const red = line[320] >> 16 & 255, green = line[320] >> 8 & 255, blue = line[320] & 255;
+			unsigned uneven = 0;
+			for (unsigned x = 8; x < PC_WIDTH - 8; x++) {
+				uneven += line[x] != line[320];
+			}
+			bool ok;
+			if (gray) {
+				ok = !(pattern % 15) == !uneven && red == green && green == blue;
+			} else {
+				ok = !uneven;
+				switch (pattern) {
+				case 0: ok = ok && !red && !green && !blue; break;
+				case 15: ok = ok && red > 250 && green > 250 && blue > 250; break;
+				case 5: case 10: ok = ok && red == green && green == blue && red > 110 && red < 140; break;
+				case 1: ok = ok && green > red + 60 && green > blue + 20; break;
+				case 2: ok = ok && blue > green + 60 && blue > red + 60; break;
+				case 4: ok = ok && red > green + 60 && blue > green + 60; break;     // (purple: between red and blue)
+				case 12: ok = ok && red > green + 100 && red > blue + 60; break;
+				case 8: ok = ok && red > blue + 60 && green > blue + 40; break;
+				case 13: ok = ok && red > blue + 50 && green > blue + 50; break;   // yellow, without the blue dot
+				default: break;
+				}
+			}
+			if (!ok) {
+				printf("composite %u gray %u: %d %d %d, %u uneven\n", pattern, gray, red, green, blue, uneven);
+				failures++;
+			}
+		}
+	}
+	pc.composite = false;
+}
+
 // The joystick's times as a program sees them, by the timer: out 201h, then in until its bit falls
 static void joystick(void) {
 	static uint8_t const code[] = {
@@ -309,6 +358,7 @@ int main(int argc, char** argv) {
 	}
 	board();
 	pictures();
+	composite();
 	joystick();
 	speaker();
 	// pctest <frames>: only so many frames of that program with 80 columns shown, to time

@@ -4,7 +4,7 @@
 // The Color/Graphics Monitor Adapter, from IBM's Technical Reference, a 6845 character at a time: 8 dots of the 14.318 MHz clock
 // with 80 columns, 16 with 40 and in the graphics modes.
 //
-// Not here yet: the composite output's colours, the snow and the waits when the processor and the picture want the memory at once,
+// Not here yet: the snow and the waits when the processor and the picture want the memory at once,
 // the light pen, and the border around the picture.
 
 #include "pc.h"
@@ -94,9 +94,67 @@ static void character(const struct Pc* pc, const struct PcCga* c, uint32_t* out)
 	}
 }
 
+// --- The composite output, as a television decodes it. From the card's circuit (sheet 5 of its diagrams): the output adds up a dot's
+// red, green, blue and intensity through 2, 1, 3 and 0.68 kilohms, and through 0.75 one of six square waves of the colour
+// carrier, chosen by the dot's colour. The carrier is four dots long, so patterns of dots make colours too.
+
+enum { LEVELS = 4 };                 // the dots of a carrier's wave
+// The waves, in halves, by the dot's place in the carrier: yellow, which is also the burst, red a dot later and magenta half a
+// dot more; blue, cyan and green are those inverted. (Where the carrier starts isn't in the diagrams' sheet: from the
+// colours that 640-dot patterns are known to give)
+static uint8_t const waves[8][LEVELS] = {
+	{ 0, 0, 0, 0 }, { 0, 2, 2, 0 }, { 1, 0, 1, 2 }, { 0, 0, 2, 2 }, { 2, 2, 0, 0 }, { 1, 2, 1, 0 }, { 2, 0, 0, 2 }, { 2, 2, 2, 2 },
+};
+
+static inline uint32_t level(int32_t value) { return value < 0 ? 0 : value >= 255 << 16 ? 255 : (uint32_t) value >> 16; }
+
+static void showComposite(struct Pc* pc) {
+	struct PcCga const* const c = &pc->m.cga;
+	// The burst starts seven of the slow character's clocks into the sync, which is too short for it with 80 columns
+	unsigned const sync = (c->crtc.regs[3] & 15u) * (c->mode & MODE_80 ? 8 : 16);
+	bool const gray = c->mode & MODE_GRAY, burst = !gray && sync > 7 * 16;
+	int32_t signal[16][LEVELS];      // in units of 1/300 mS
+	for (unsigned color = 0; color < 16; color++) {
+		for (unsigned n = 0; n < LEVELS; n++) {
+			unsigned const wave = gray && color & 7 ? 2 : waves[color & 7][n];
+			signal[color][n] = (int32_t) ((color >> 2 & 1) * 150 + (color >> 1 & 1) * 300 + (color & 1) * 100 + (color >> 3) * 441 + wave * 200);
+		}
+	}
+	uint8_t const border = c->mode & MODE_640 && c->mode & MODE_GRAPHICS ? 0 : c->color & 15;
+	uint8_t const* from = pc->ram + PC_DRAWN;
+	uint32_t* to = pc->picture;
+	for (unsigned y = 0; y < PC_HEIGHT; y++, from += LINE_BYTES, to += PC_WIDTH) {
+		// (Two dots more at each side)
+		int32_t s[PC_WIDTH + 4], u[PC_WIDTH + 4], v[PC_WIDTH + 4];
+		for (unsigned n = 0; n < PC_WIDTH + 4; n++) {
+			unsigned const x = n - 2, place = x & 3;
+			uint8_t const color = x < PC_WIDTH ? from[x >> 1] >> (x & 1) * 4 & 15 : border;
+			s[n] = signal[color][place];
+			u[n] = place == 1 || place == 2 ? s[n] : -s[n];
+			v[n] = place < 2 ? s[n] : -s[n];
+		}
+		for (unsigned x = 0; x < PC_WIDTH; x++) {
+			if (!burst) {
+				// (No colour, and so nothing taken out of the brightness)
+				to[x] = level(s[x + 2] * 8 * 1502) * 0x010101u;
+				continue;
+			}
+			// Weights 1, 2, 2, 2, 1 take the carrier out of the brightness, and the brightness out of the colour
+			#define FILTER(a) (a[x] + 2 * (a[x + 1] + a[x + 2] + a[x + 3]) + a[x + 4])
+			int32_t const bright = FILTER(s) * 1502, first = FILTER(u), second = FILTER(v);
+			// (The burst is 20 IRE and the sync 40, bright white the most there is; then NTSC's matrix, in 65536ths)
+			to[x] = level(bright + 1889 * second) << 16 | level(bright - 654 * first - 963 * second) << 8 | level(bright + 3367 * first);
+		}
+	}
+}
+
 static void show(struct Pc* pc) {
 	uint8_t const* const from = pc->ram + PC_DRAWN;
 	pc->height = PC_HEIGHT;
+	if (pc->composite) {
+		showComposite(pc);
+		return;
+	}
 	for (unsigned n = 0; n < PC_WIDTH * PC_HEIGHT / 2; n++) {
 		pc->picture[2 * n] = pcColors[from[n] & 15];
 		pc->picture[2 * n + 1] = pcColors[from[n] >> 4];

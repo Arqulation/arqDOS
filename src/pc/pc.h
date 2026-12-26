@@ -109,6 +109,7 @@ struct Pc {
 	struct { const void* at; uint32_t mark; } places[PC_PLACES];
 	uint32_t marks;
 	uint8_t card;                    // the one it has from the next power-on
+	bool composite;                  // the CGA's picture is from its composite output
 	unsigned height;                 // the picture's
 	uint32_t picture[PC_WIDTH * PC_HEIGHT_MOST];
 	int16_t sound[PC_SAMPLES_MOST * 2];

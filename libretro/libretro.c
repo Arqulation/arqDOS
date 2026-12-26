@@ -178,6 +178,8 @@ static struct retro_core_option_v2_category categories[] = {
 static struct retro_core_option_v2_definition optionDefinitions[] = {
 	{ "arq_dos_video", "Graphics Card", NULL, "EGA has 16 colors and up to 640x350, and shows nearly all CGA games too. CGA has 4 colors, and suits a few early games better. Applies on Restart.", NULL,
 		"system", { { "ega", "EGA" }, { "cga", "CGA" }, { NULL, NULL } }, "ega" },
+	{ "arq_dos_cga_display", "CGA Display", NULL, "Composite shows the CGA as a television did. Some early games are made for its extra colors. Only for the CGA Graphics Card.", NULL,
+		"system", { { "rgb", "RGB" }, { "composite", "Composite" }, { NULL, NULL } }, "rgb" },
 	{ "arq_dos_osk", "On-Screen Keyboard", NULL, "Select opens a keyboard on the screen. A presses a key, Y holds it down, L and R change the page.", NULL,
 		"input", { { "enabled", "On" }, { "disabled", "Off" }, { NULL, NULL } }, "enabled" },
 	{ "arq_dos_joystick", "Joystick", NULL, "Plugs in a joystick: controller 1's left stick and D-pad move it, and A and B are its buttons instead of keys. Some games ask for it to be centered at their start.", NULL,
@@ -232,6 +234,8 @@ static void readOptions(void) {
 	pc.card = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &video) && video.value && !strcmp(video.value, "cga") ? PC_CARD_CGA : PC_CARD_EGA;
 	struct retro_variable osk = { "arq_dos_osk", NULL };
 	bool const wanted = !environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &osk) || !osk.value || strcmp(osk.value, "disabled");
+	struct retro_variable display = { "arq_dos_cga_display", NULL };
+	pc.composite = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &display) && display.value && !strcmp(display.value, "composite");
 	struct retro_variable stick = { "arq_dos_joystick", NULL };
 	joystick = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &stick) && stick.value && !strcmp(stick.value, "enabled");
 	static const struct OskPage* const pages[] = { &keyboardPage, &numberPage };

@@ -51,8 +51,8 @@ Its memory has no waits yet, and a monochrome display, blinking graphics and the
    published single-instruction tests, flags and undefined opcodes included.
 2. The 8259, 8253, 8237, 8255 and the keyboard, each with a test from its data sheet. (Done, but for the
    DMA channels that cards use.)
-3. MDA and CGA from Arqulators' 6845, then EGA. (The CGA is done, but for its composite output, snow, memory waits
-   and border; the EGA too, but for what is said above; the MDA isn't there.) Text, graphics, and the CGA's composite colours.
+3. MDA and CGA from Arqulators' 6845, then EGA. (The CGA is done, with its composite output, but for snow, memory
+   waits and border; the EGA too, but for what is said above; the MDA isn't there.) Text, graphics, and the CGA's composite colours.
 4. The BIOS and DOS services, a program loader for .COM and .EXE, and files straight from a zip. (Done; 54 small zips of the
    1980s tried: nearly all show their titles, menus or play; the others want an EGA, a floppy image or another program of theirs.)
 5. The keyboard, the on-screen keyboard and pad buttons as keys, from Arqulators' `keys` and `osk`. (Done.)
