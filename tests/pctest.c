@@ -119,7 +119,104 @@ static void board(void) {
 	pcPower(&pc);
 }
 
+// The card's modes as IBM's table sets them: a program writes them to the ports, the memory is filled from here, and the picture
+// must have every dot where the memory says
+static uint8_t const modes[4][18] = {
+	{ 0x38, 0x28, 0x2d, 0x0a, 0x1f, 6, 0x19, 0x1c, 2, 7, 6, 7, 0, 0, 0, 0x29, 0x08, 0x00 },     // 40 by 25; the cursor on the second row
+	{ 0x71, 0x50, 0x5a, 0x0a, 0x1f, 6, 0x19, 0x1c, 2, 7, 6, 7, 0, 0, 0, 0x51, 0x29, 0x00 },     // 80 by 25, blinking
+	{ 0x38, 0x28, 0x2d, 0x0a, 0x7f, 6, 0x64, 0x70, 2, 1, 6, 7, 0, 0, 0, 0, 0x0a, 0x31 },        // 320 by 200, bright cyan, magenta, white on blue
+	{ 0x38, 0x28, 0x2d, 0x0a, 0x7f, 6, 0x64, 0x70, 2, 1, 6, 7, 0, 0, 0, 0, 0x1e, 0x0e },        // 640 by 200, yellow
+};
+static uint32_t const rgb[16] = {
+	0x000000, 0x0000aa, 0x00aa00, 0x00aaaa, 0xaa0000, 0xaa00aa, 0xaa5500, 0xaaaaaa,
+	0x555555, 0x5555ff, 0x55ff55, 0x55ffff, 0xff5555, 0xff55ff, 0xffff55, 0xffffff,
+};
+
+static uint32_t expected(unsigned mode, unsigned x, unsigned y, bool blink, bool cursor) {
+	if (mode < 2) {
+		unsigned const wide = mode ? 8 : 16, columns = mode ? 80 : 40, cell = y / 8 * columns + x / wide;
+		uint8_t const attribute = pcRead8(&pc, 0xb8001 + cell * 2);
+		bool set = pcFont[pcRead8(&pc, 0xb8000 + cell * 2)][y % 8] >> (7 - x % wide * 8 / wide) & 1;
+		set = set && !(mode && attribute & 0x80 && blink);
+		set = set || (cursor && cell == columns + 1 && y % 8 >= 6);
+		return rgb[set ? attribute & 15 : attribute >> 4 & (mode ? 7 : 15)];
+	}
+	uint8_t const byte = pcRead8(&pc, 0xb8000 + y % 2 * 0x2000 + y / 2 * 80 + x / 8);
+	static uint8_t const four[4] = { 1, 11, 13, 15 };
+	return mode == 2 ? rgb[four[byte >> (6 - x / 2 % 4 * 2) & 3]] : rgb[byte >> (7 - x % 8) & 1 ? 14 : 0];
+}
+
+static void pictures(void) {
+	static uint8_t const start[] = { 0xea, 0x00, 0x00, 0x00, 0xf0 };
+	// cli; mov si,300h; mov cx,38; next: cs lodsw; mov dx,ax; cs lodsb; out dx,al; loop next; again: hlt; jmp again
+	static uint8_t const sets[] = {
+		0xfa, 0xbe, 0x00, 0x03, 0xb9, 38, 0, 0x2e, 0xad, 0x89, 0xc2, 0x2e, 0xac, 0xee, 0xe2, 0xf7, 0xf4, 0xeb, 0xfd,
+	};
+	memcpy(pc.rom + 0xfff0, start, sizeof(start));
+	memcpy(pc.rom, sets, sizeof(sets));
+	for (unsigned mode = 0; mode < 4; mode++) {
+		uint8_t* at = pc.rom + 0x300;
+#define OUT(port, data) (*at++ = (uint8_t) (port), *at++ = (uint8_t) ((port) >> 8), *at++ = (uint8_t) (data))
+		OUT(0x3d8, 0);
+		for (unsigned n = 0; n < 16; n++) {
+			OUT(0x3d4, n);
+			OUT(0x3d5, modes[mode][n]);
+		}
+		OUT(0x3d9, modes[mode][17]);
+		for (int n = 0; n < 4; n++) {
+			OUT(0x3d8, modes[mode][16]);
+		}
+		pcPower(&pc);
+		for (unsigned n = 0; n < 0x4000; n++) {
+			// (Half through the card's second place)
+			pcWrite8(&pc, (n & 1 ? 0xbc000 : 0xb8000) + n, (uint8_t) (mode == 1 && n < 512 ? (n & 1 ? 0x1e : n >> 1) : rnd()));
+		}
+		frames(4);
+		uint64_t const synced = pc.m.cga.synced;
+		unsigned seen = 0;
+		for (unsigned f = 0; f < 40; f++) {
+			frames(1);
+			CHECK(pc.m.cga.synced == synced + (f + 1) * (uint64_t) PC_FRAME_CLOCKS);
+			CHECK(pc.m.frameEnd == pc.m.cga.synced + 912);
+			// (The picture just finished was drawn with the count before)
+			unsigned const count = (pc.m.cga.frames - 1u) & 0xff;
+			bool const blink = count & 16, cursor = !(count & 8);
+			seen |= 1u << (blink * 2 + cursor);
+			unsigned wrong = 0;
+			for (unsigned n = 0; n < PC_WIDTH * PC_HEIGHT; n++) {
+				wrong += pc.picture[n] != expected(mode, n % PC_WIDTH, n / PC_WIDTH, blink, cursor);
+			}
+			CHECK(!wrong);
+			if (wrong) {
+				printf("mode %u, frame %u: %u dots wrong\n", mode, f, wrong);
+				break;
+			}
+		}
+		CHECK(seen == 15);
+		// PCTEST_PPM=<name>: the pictures, as <name><mode>.ppm
+		if (getenv("PCTEST_PPM")) {
+			char name[512];
+			snprintf(name, sizeof(name), "%s%u.ppm", getenv("PCTEST_PPM"), mode);
+			FILE* const file = fopen(name, "wb");
+			if (file) {
+				fprintf(file, "P6 %d %d 255\n", PC_WIDTH, PC_HEIGHT);
+				for (unsigned n = 0; n < PC_WIDTH * PC_HEIGHT; n++) {
+					fputc(pc.picture[n] >> 16 & 255, file);
+					fputc(pc.picture[n] >> 8 & 255, file);
+					fputc(pc.picture[n] & 255, file);
+				}
+				fclose(file);
+			}
+		}
+	}
+	memset(pc.rom, 0xff, 0x400);
+	pc.rom[0xfff0] = 0xfa;
+	pc.rom[0xfff1] = 0xf4;
+	pcPower(&pc);
+}
+
 int main(int argc, char** argv) {
+	setvbuf(stdout, NULL, _IOLBF, 0);
 	CHECK(!pcCreate(&pc, 0));
 	CHECK(!pcCreate(&pc, PC_RAM_LEAST + 1));
 	if (!pcCreate(&pc, 1 << 20)) {
@@ -127,12 +224,18 @@ int main(int argc, char** argv) {
 		return 1;
 	}
 	board();
-	// pctest <frames>: only so many frames of that program, to time
+	pictures();
+	// pctest <frames>: only so many frames of that program with 80 columns shown, to time
 	if (argc > 1) {
 		memcpy(pc.rom, program, sizeof(program));
 		static uint8_t const start[] = { 0xea, 0x00, 0x00, 0x00, 0xf0 };
 		memcpy(pc.rom + 0xfff0, start, sizeof(start));
 		pcPower(&pc);
+		memcpy(pc.m.cga.crtc.regs, modes[1], 16);
+		pc.m.cga.mode = modes[1][16];
+		for (unsigned n = 0; n < 0x4000; n++) {
+			pcWrite8(&pc, 0xb8000 + n, (uint8_t) rnd());
+		}
 		frames((unsigned) atoi(argv[1]));
 		return failures != 0;
 	}
@@ -142,24 +245,36 @@ int main(int argc, char** argv) {
 	CHECK(pcRead8(&pc, 0x12345) == 0x5a);
 	CHECK(pcRead8(&pc, pc.ramSize) == 0xff);
 
-	// An hour's sound comes to its clock's worth, and no frame has more than there's room for
-	uint64_t samples = 0;
-	unsigned most = 0;
-	for (int i = 0; i < 60 * 60 * 60; i++) {
-		pcRunFrame(&pc);
-		samples += pc.soundCount;
-		most = pc.soundCount > most ? pc.soundCount : most;
+	// The sound comes to its clock's worth, from power-on, an hour in and a thousand hours in, and no frame has more than there's
+	// room for
+	size_t const size = pcStateSize(&pc);
+	uint8_t* const now = malloc(size);
+	static uint64_t const hours[3] = { 0, 1, 1000 };
+	for (int h = 0; h < 3; h++) {
+		uint64_t const on = hours[h] * 215723 * PC_FRAME_CLOCKS;
+		pcPower(&pc);
+		pc.m.clock += on;
+		pc.m.frameEnd += on;
+		pc.m.cga.run += on;
+		pc.m.cga.synced += on;
+		pcSaveState(&pc, now);
+		CHECK(pcLoadState(&pc, now, size));
+		uint64_t samples = pc.m.samples;
+		unsigned most = 0;
+		for (int i = 0; i < 1500; i++) {
+			pcRunFrame(&pc);
+			samples += pc.soundCount;
+			most = pc.soundCount > most ? pc.soundCount : most;
+		}
+		CHECK(samples == pc.m.samples && samples == pc.m.frameEnd / 13125 * 44 + pc.m.frameEnd % 13125 * 44 / 13125);
+		CHECK(most <= PC_SAMPLES_MOST);
 	}
-	CHECK(samples == pc.m.samples && samples == pc.m.frameEnd * 44 / 13125);
-	CHECK(most <= PC_SAMPLES_MOST);
 
 	// Quick states in more places than are kept track of, saved and loaded in any order: each gives back what a whole
 	// state made at the same time has
 	enum { PLACES = PC_PLACES + 3 };
-	size_t const size = pcStateSize(&pc);
 	uint8_t* quick[PLACES];
 	uint8_t* whole[PLACES];
-	uint8_t* const now = malloc(size);
 	bool made[PLACES] = { false };
 	for (int i = 0; i < PLACES; i++) {
 		quick[i] = calloc(1, size);

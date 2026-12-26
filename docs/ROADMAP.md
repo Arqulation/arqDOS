@@ -13,8 +13,9 @@ interrupt sets, everything matches when INTR, NMI and TF are set before the inst
 `LOCK WAIT`, 3 of 64. The full interrupt sets haven't been run.
 
 The 8088 runs on an XT's system board (`src/pc/board.c`): interrupts, timer, memory refresh through the DMA controller, ports and
-keyboard, with the chips in Arqulators' `io/intel`. A test program of our own runs on it. There is no BIOS, video card, speaker or
-disk yet, so nothing shows or sounds.
+keyboard, with the chips in Arqulators' `io/intel`. A test program of our own runs on it. The CGA (`src/pc/cga.c`)
+draws its text and graphics modes a character at a time, with a font of our own (`tools/font.py`). There is no BIOS, speaker or
+disk yet, so no game runs.
 
 ## The design
 
@@ -40,7 +41,8 @@ disk yet, so nothing shows or sounds.
    published single-instruction tests, flags and undefined opcodes included.
 2. The 8259, 8253, 8237, 8255 and the keyboard, each with a test from its data sheet. (Done, but for the speaker
    and the DMA channels that cards use.)
-3. MDA and CGA from Arqulators' 6845, then EGA. Text, graphics, and the CGA's composite colours.
+3. MDA and CGA from Arqulators' 6845, then EGA. (The CGA is done, but for its composite output, snow, memory waits
+   and border.) Text, graphics, and the CGA's composite colours.
 4. The BIOS and DOS services, a program loader for .COM and .EXE, and files straight from a zip.
 5. The keyboard, the on-screen keyboard and pad buttons as keys, from Arqulators' `keys` and `osk`.
 

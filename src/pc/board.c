@@ -40,9 +40,16 @@ static uint8_t in(uint16_t port);
 static void out(uint16_t port, uint8_t data);
 
 static inline uint16_t read16(uint32_t at) { return (uint16_t) (pcRead8(on, at) | pcRead8(on, at + 1) << 8); }
+// (The picture is drawn up to here before its memory changes)
+static inline void write8(uint32_t at, uint8_t data) {
+	if (__builtin_expect(pcIsCga(at), 0)) {
+		pcCgaRun(on, now);
+	}
+	pcWrite8(on, at, data);
+}
 static inline void write16(uint32_t at, uint16_t data) {
-	pcWrite8(on, at, (uint8_t) data);
-	pcWrite8(on, at + 1, (uint8_t) (data >> 8));
+	write8(at, (uint8_t) data);
+	write8(at + 1, (uint8_t) (data >> 8));
 }
 static inline uint16_t in16(uint16_t port) {
 	uint8_t const low = in(port);
@@ -59,7 +66,7 @@ static inline void out16(uint16_t port, uint16_t data) {
 #define X86_WAITS(cycle) waits(cycle)
 #define X86_READ8(at) pcRead8(on, at)
 #define X86_READ16(at) read16(at)
-#define X86_WRITE8(at, data) pcWrite8(on, at, (uint8_t) (data))
+#define X86_WRITE8(at, data) write8(at, (uint8_t) (data))
 #define X86_WRITE16(at, data) write16(at, (uint16_t) (data))
 #define X86_IN8(port) in(port)
 #define X86_IN16(port) in16(port)
@@ -195,7 +202,7 @@ static uint8_t acknowledge(void) {
 	return vector;
 }
 
-// --- The ports. The board looks at bits 5 to 9 of the address, so each chip is there more than once.
+// --- The ports. The board looks at bits 5 to 9 of the address, so each chip is there more than once; the video card is at 3D0h.
 
 // Port C: the switches (no 8087, all four banks of memory, an 80-column colour display, one drive), and the timer's third output
 static uint8_t portC(const struct PcState* m) {
@@ -212,6 +219,12 @@ static uint8_t in(uint16_t port) {
 	case 1: data = i8259Read(&m->pic, port & 1); break;
 	case 2: data = i8253Read(&m->pit, port & 3); break;
 	case 3: data = i8255Read(&m->ppi, port & 3, (port & 3) == 0 ? m->keyboard.latch : (port & 3) == 2 ? portC(m) : 0xff); break;
+	case 30:
+		if (port & 16) {
+			pcCgaRun(on, now);
+			data = pcCgaIn(on, port);
+		}
+		break;
 	default: break;
 	}
 	cpu.irq = i8259Output(&m->pic);   // (a poll acknowledges)
@@ -239,6 +252,12 @@ static void out(uint16_t port, uint8_t data) {
 		break;
 	case 4: m->pages[port & 3] = data & 15; break;
 	case 5: m->nmiOn = data >> 7; break;
+	case 30:
+		if (port & 16) {
+			pcCgaRun(on, now);
+			pcCgaOut(on, port, data);
+		}
+		break;
 	default: break;
 	}
 	catchUp();
@@ -256,6 +275,7 @@ void pcBoardPower(struct Pc* pc) {
 	i8237Power(&m->dma);
 	i8259Power(&m->pic);
 	i8255Power(&m->ppi);
+	pcCgaPower(pc);
 	i8253Gate(&m->pit, 2, true);     // (its lines are inputs, and high)
 }
 
@@ -282,6 +302,7 @@ void pcBoardRun(struct Pc* pc, uint64_t until) {
 		x86Instruction();
 	}
 	catchUp();
+	pcCgaRun(pc, now);
 	m->cpu = cpu;
 	m->clock = now;
 	m->busFree = busFree > now ? busFree : 0;
@@ -297,6 +318,7 @@ void pcBoardLoaded(struct Pc* pc) {
 	i8237Loaded(&m->dma);
 	i8259Loaded(&m->pic);
 	i8255Loaded(&m->ppi);
+	pcCgaLoaded(pc);
 	m->timed = m->clock / PC_TIMER_CLOCK;
 	if (m->busFree && (m->busFree <= m->clock || m->busFree - m->clock > 1000)) {
 		m->busFree = 0;

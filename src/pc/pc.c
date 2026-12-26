@@ -49,7 +49,13 @@ static uint64_t samplesBy(uint64_t clock) {
 
 void pcRunFrame(struct Pc* pc) {
 	struct PcState* const m = &pc->m;
-	m->frameEnd += PC_FRAME_CLOCKS;
+	// A frame ends a line after the card's vertical sync, while those come steadily, so that each has a whole picture
+	uint64_t const least = m->frameEnd + PC_FRAME_CLOCKS * 3 / 4, most = m->frameEnd + PC_FRAME_CLOCKS * 5 / 4;
+	uint64_t end = m->cga.synced + 912;
+	if (end < least) {
+		end += (least - end + PC_FRAME_CLOCKS - 1) / PC_FRAME_CLOCKS * PC_FRAME_CLOCKS;
+	}
+	m->frameEnd = m->cga.steady && end <= most ? end : m->frameEnd + PC_FRAME_CLOCKS;
 	pcBoardRun(pc, m->frameEnd);
 	uint64_t const due = samplesBy(m->frameEnd);
 	pc->soundCount = (unsigned) (due - m->samples);
@@ -59,7 +65,7 @@ void pcRunFrame(struct Pc* pc) {
 
 // --- Save states: a header, struct PcState and the memory
 
-enum { STATE_MAGIC = 0x534f4441, STATE_VERSION = 2 };   // "ADOS"
+enum { STATE_MAGIC = 0x534f4441, STATE_VERSION = 3 };   // "ADOS"
 
 struct Header {
 	uint32_t magic, version, ramSize;

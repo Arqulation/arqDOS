@@ -7,6 +7,7 @@
 // The PC: its memory, its clock and what is on its buses. Everything runs from one clock, the PC's own
 // 14.318 MHz crystal, and nothing is taken from the host's, so the same inputs always give the same frames.
 
+#include "cga.h"
 #include "i8237.h"
 #include "i8253.h"
 #include "i8255.h"
@@ -22,7 +23,7 @@ extern "C" {
 #endif
 
 enum {
-	// A frame until there is a video card to say: the CGA's 262 lines of 912 clocks, 59.92 a second
+	// The CGA's 262 lines of 912 clocks, 59.92 a second
 	PC_FRAME_CLOCKS = 912 * 262,
 	PC_WIDTH = 640, PC_HEIGHT = 200,
 	PC_SOUND_RATE = 48000,
@@ -32,7 +33,9 @@ enum {
 	PC_CPU_CLOCK = 3, PC_TIMER_CLOCK = 12,   // the crystal's clocks to one of the 8088's and of the 8253's
 	PC_LOW_RAM = 640 << 10,          // the RAM below the adapters
 	PC_ROM = 0xf0000, PC_ROM_SIZE = 0x10000,
-	PC_RAM_LEAST = 64 << 10, PC_RAM_MOST = 64 << 20,
+	// In the memory array's hole between 640 KB and 1 MB: the video card's memory, and the picture it's drawing, two dots a byte
+	PC_CGA = 0xb8000, PC_CGA_SIZE = 0x4000, PC_DRAWN = 0xc0000,
+	PC_RAM_LEAST = 1 << 20, PC_RAM_MOST = 64 << 20,
 };
 // The crystal is 315/22 MHz exactly
 #define PC_CLOCK_RATE (315000000.0 / 22)
@@ -63,6 +66,7 @@ struct PcState {
 	struct I8237 dma;
 	struct I8259 pic;
 	struct I8255 ppi;
+	struct PcCga cga;
 	uint8_t pages[4];                // the DMA channels' address bits 16-19
 	uint8_t nmiOn;
 	uint8_t reserved[3];
@@ -90,6 +94,8 @@ void pcRunFrame(struct Pc* pc);
 // A key goes down or up, between frames, by the code the XT's keyboard gives it (1 to 53h)
 void pcKey(struct Pc* pc, uint8_t code, bool down);
 
+extern uint8_t const pcFont[256][8];
+
 // The board's side (board.c): the CPU run to a clock, power-on, and everything in range after a state is loaded
 void pcBoardPower(struct Pc* pc);
 void pcBoardRun(struct Pc* pc, uint64_t until);
@@ -102,9 +108,19 @@ static inline uint8_t pcRead8(const struct Pc* pc, uint32_t address) {
 	if (address < PC_LOW_RAM || address >= 1 << 20) {
 		return address < pc->ramSize ? pc->ram[address] : 0xff;
 	}
-	return address >= PC_ROM ? pc->rom[address - PC_ROM] : 0xff;
+	if (address >= PC_ROM) {
+		return pc->rom[address - PC_ROM];
+	}
+	return address >= PC_CGA && address < PC_CGA + 2 * PC_CGA_SIZE ? pc->ram[PC_CGA | (address & (PC_CGA_SIZE - 1))] : 0xff;
 }
+static inline bool pcIsCga(uint32_t address) { return address >= PC_CGA && address < PC_CGA + 2 * PC_CGA_SIZE; }
 static inline void pcWrite8(struct Pc* pc, uint32_t address, uint8_t data) {
+	if (pcIsCga(address)) {
+		address = PC_CGA | (address & (PC_CGA_SIZE - 1));
+		pc->ram[address] = data;
+		pcTouch(pc, address);
+		return;
+	}
 	if (address < pc->ramSize && (address < PC_LOW_RAM || address >= 1 << 20)) {
 		pc->ram[address] = data;
 		pcTouch(pc, address);
