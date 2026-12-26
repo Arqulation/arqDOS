@@ -2,31 +2,34 @@
  *
  * SPDX-License-Identifier: GPL-2.0-or-later */
 #include "pc.h"
+#include "service.h"
 
 #include <stdlib.h>
 #include <string.h>
+
+// What the states have: the memory and the disk's changes
+static uint32_t stored(const struct Pc* pc) { return pc->ramSize + PC_DISK_SIZE; }
 
 bool pcCreate(struct Pc* pc, uint32_t ramSize) {
 	memset(pc, 0, sizeof(*pc));
 	if (ramSize < PC_RAM_LEAST || ramSize > PC_RAM_MOST || ramSize & ((1u << PC_PAGE) - 1)) {
 		return false;
 	}
-	pc->ram = calloc(1, ramSize);
-	pc->touched = malloc(ramSize >> PC_PAGE);
+	pc->ram = calloc(1, ramSize + PC_DISK_SIZE);
+	pc->touched = malloc((ramSize + PC_DISK_SIZE) >> PC_PAGE);
 	if (!pc->ram || !pc->touched) {
 		pcDestroy(pc);
 		return false;
 	}
 	pc->ramSize = ramSize;
-	// Until there is a BIOS: CLI, HLT
-	memset(pc->rom, 0xff, sizeof(pc->rom));
-	pc->rom[0xfff0] = 0xfa;
-	pc->rom[0xfff1] = 0xf4;
+	pcServiceRom(pc->rom);
+	pcDiskLoaded(pc);
 	pcPower(pc);
 	return true;
 }
 
 void pcDestroy(struct Pc* pc) {
+	pcDiskForget(pc);
 	free(pc->ram);
 	free(pc->touched);
 	pc->ram = pc->touched = NULL;
@@ -36,7 +39,7 @@ void pcDestroy(struct Pc* pc) {
 void pcPower(struct Pc* pc) {
 	memset(&pc->m, 0, sizeof(pc->m));
 	memset(pc->ram, 0, pc->ramSize);
-	memset(pc->touched, 0xff, pc->ramSize >> PC_PAGE);
+	memset(pc->touched, 0xff, stored(pc) >> PC_PAGE);
 	memset(pc->picture, 0, sizeof(pc->picture));
 	pc->soundCount = 0;
 	pcBoardPower(pc);
@@ -65,7 +68,7 @@ void pcRunFrame(struct Pc* pc) {
 
 // --- Save states: a header, struct PcState and the memory
 
-enum { STATE_MAGIC = 0x534f4441, STATE_VERSION = 3 };   // "ADOS"
+enum { STATE_MAGIC = 0x534f4441, STATE_VERSION = 4 };   // "ADOS"
 
 struct Header {
 	uint32_t magic, version, ramSize;
@@ -73,7 +76,7 @@ struct Header {
 };
 enum { MEMORY_AT = sizeof(struct Header) + sizeof(struct PcState) };
 
-size_t pcStateSize(const struct Pc* pc) { return MEMORY_AT + pc->ramSize; }
+size_t pcStateSize(const struct Pc* pc) { return MEMORY_AT + stored(pc); }
 
 static void saveRest(const struct Pc* pc, uint8_t* out, uint32_t mark) {
 	struct Header const header = { STATE_MAGIC, STATE_VERSION, pc->ramSize, mark };
@@ -83,7 +86,7 @@ static void saveRest(const struct Pc* pc, uint8_t* out, uint32_t mark) {
 
 void pcSaveState(struct Pc* pc, uint8_t* out) {
 	saveRest(pc, out, 0);
-	memcpy(out + MEMORY_AT, pc->ram, pc->ramSize);
+	memcpy(out + MEMORY_AT, pc->ram, stored(pc));
 }
 
 // The place whose quick state is still at this address, or -1
@@ -111,7 +114,7 @@ void pcSaveQuick(struct Pc* pc, uint8_t* out) {
 		}
 	}
 	uint8_t const bit = (uint8_t) (1u << place);
-	for (uint32_t n = 0; n < pc->ramSize >> PC_PAGE; n++) {
+	for (uint32_t n = 0; n < stored(pc) >> PC_PAGE; n++) {
 		if (!known || (pc->touched[n] & bit)) {
 			memcpy(out + MEMORY_AT + ((size_t) n << PC_PAGE), pc->ram + ((size_t) n << PC_PAGE), 1u << PC_PAGE);
 			pc->touched[n] &= (uint8_t) ~bit;
@@ -133,6 +136,7 @@ static void loaded(struct Pc* pc) {
 	}
 	m->samples = samplesBy(m->frameEnd);
 	pcBoardLoaded(pc);
+	pcDosLoaded(pc);
 }
 
 bool pcLoadState(struct Pc* pc, const uint8_t* in, size_t size) {
@@ -148,12 +152,13 @@ bool pcLoadState(struct Pc* pc, const uint8_t* in, size_t size) {
 	loaded(pc);
 	int const place = placeOf(pc, in);
 	if (place < 0) {
-		memcpy(pc->ram, in + MEMORY_AT, pc->ramSize);
-		memset(pc->touched, 0xff, pc->ramSize >> PC_PAGE);
+		memcpy(pc->ram, in + MEMORY_AT, stored(pc));
+		memset(pc->touched, 0xff, stored(pc) >> PC_PAGE);
+		pcDiskLoaded(pc);
 		return true;
 	}
 	uint8_t const bit = (uint8_t) (1u << place);
-	for (uint32_t n = 0; n < pc->ramSize >> PC_PAGE; n++) {
+	for (uint32_t n = 0; n < stored(pc) >> PC_PAGE; n++) {
 		if (pc->touched[n] & bit) {
 			memcpy(pc->ram + ((size_t) n << PC_PAGE), in + MEMORY_AT + ((size_t) n << PC_PAGE), 1u << PC_PAGE);
 			pc->touched[n] = (uint8_t) ~bit;   // (changed for every other place)

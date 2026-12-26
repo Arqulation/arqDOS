@@ -1,0 +1,146 @@
+/* Copyright (c) 2026 Magnominus
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later */
+// Our BIOS and DOS services: a batch file starts a program that tries them (dosprog.S), keys are typed, and the screen has to
+// say that all went well. It is run again from a save state in the middle, and once more with the changes it left on the disk.
+
+#include "pc/pc.h"
+#include "dosprog.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static int failures;
+#define CHECK(what) do { if (!(what)) { printf("%s:%d: %s\n", __FILE__, __LINE__, #what); failures++; } } while (0)
+
+static struct Pc pc;
+static uint8_t data[3000];
+static char const batch[] = "@echo off\r\nset WHO=you\r\necho Hello %WHO% %0\r\nif exist data.bin goto there\r\necho missing\r\n:there\r\n"
+	"test\r\nif errorlevel 4 echo four\r\nif errorlevel 3 echo three\r\ncall \"\"\r\ncd sub\r\n";
+static struct { const char* name; const void* bytes; uint32_t size; } const files[] = {
+	{ "Go.bat", batch, sizeof(batch) - 1 }, { "test.com", dosProgram, sizeof(dosProgram) }, { "data.bin", data, sizeof(data) },
+	{ "sub/", NULL, 0 }, { "sub/A long name.text", data, 5 }, { "sub/A long nose.text", data, 6 },
+};
+static const char* name(void* from, unsigned n) { return (void) from, files[n].name; }
+static int64_t size(void* from, unsigned n) { return (void) from, files[n].size; }
+static bool readFile(void* from, unsigned n, uint32_t at, void* to, uint32_t count) {
+	memcpy(to, (const uint8_t*) files[n].bytes + at, count);
+	return (void) from, true;
+}
+
+static void frames(unsigned count) {
+	while (count--) {
+		pcRunFrame(&pc);
+	}
+}
+static char screen[25 * 81 + 1];
+static const char* look(void) {
+	char* to = screen;
+	for (unsigned row = 0; row < 25; row++) {
+		char* end = to;
+		for (unsigned column = 0; column < 80; column++) {
+			char const c = (char) pcRead8(&pc, PC_CGA + (row * 80 + column) * 2);
+			to[column] = c;
+			end = c != ' ' ? to + column + 1 : end;
+		}
+		to = end;
+		*to++ = '\n';
+	}
+	*to = 0;
+	return screen;
+}
+static void key(uint8_t code) {
+	pcKey(&pc, code, true);
+	frames(3);
+	pcKey(&pc, code, false);
+	frames(3);
+}
+static void keys(void) {
+	static uint8_t const typed[] = { 0x1e, 0x48, 0x1e, 0x0e, 0x30, 0x2e, 0x1c };   // a, up, a, backspace, B (with shift), c, return
+	for (unsigned n = 0; n < sizeof(typed); n++) {
+		if (typed[n] == 0x30) {
+			pcKey(&pc, 0x2a, true);
+		}
+		key(typed[n]);
+		pcKey(&pc, 0x2a, false);
+	}
+	frames(60);
+}
+
+int main(void) {
+	for (unsigned n = 0; n < sizeof(data); n++) {
+		data[n] = (uint8_t) n;
+	}
+	struct PcContent const content = { .count = sizeof(files) / sizeof(*files), .name = name, .size = size, .read = readFile };
+	CHECK(pcCreate(&pc, 1 << 20) && pcDiskGive(&pc, &content));
+	CHECK(!strcmp(pc.program, "GO.BAT"));
+	pcPower(&pc);
+	frames(150);
+	CHECK(strstr(look(), "Hello you GO.BAT\nchild") && strstr(screen, " key?\n"));
+	if (failures) {
+		puts(screen);
+	}
+	uint8_t* const state = malloc(pcStateSize(&pc));
+	pcSaveState(&pc, state);
+	keys();
+	static char first[sizeof(screen)];
+	strcpy(first, look());
+	CHECK(strstr(first, " done") && strstr(first, "three\n") && !strstr(first, "four") && strstr(first, "C:\\SUB>"));
+	if (failures) {
+		puts(first);
+	}
+	CHECK(pcLoadState(&pc, state, pcStateSize(&pc)));
+	keys();
+	CHECK(!strcmp(first, look()));
+
+	// The prompt: a folder with long names, and a program that isn't there
+	static uint8_t const dir[] = { 0x20, 0x17, 0x13, 0x1c, 0x2d, 0x1c };
+	for (unsigned n = 0; n < sizeof(dir); n++) {
+		key(dir[n]);
+	}
+	CHECK(strstr(look(), "ALONGN~1.TEX") && strstr(screen, "ALONGN~2.TEX") && strstr(screen, "2 file(s)") && strstr(screen, "Bad command"));
+
+	// The changes outlive the machine: DATA.BIN as the program left it
+	int const file = pcDiskFind(&pc, "DATA.BIN");
+	uint8_t some[4];
+	CHECK(file >= 0 && file < PC_DISK_FILES && pcDiskRead(&pc, file, 1499, some, 4) == 4 && !memcmp(some, "\xdb" "01\xde", 4));
+	CHECK(pcDiskFind(&pc, "NEW.TXT") < 0 && pcDiskFind(&pc, "SUB\\NEWER.TXT") < 0);
+	pcPower(&pc);
+	frames(150);
+	keys();
+	CHECK(!strcmp(first, look()));
+
+	// One of the player's deleted, made again, cut short and grown
+	int again = pcDiskFind(&pc, "GO.BAT");
+	CHECK(pcDiskRemove(&pc, again) && pcDiskFind(&pc, "GO.BAT") < 0);
+	again = pcDiskMake(&pc, "GO.BAT", 0x20, 0, 0);
+	CHECK(again >= 0 && pcDiskFind(&pc, "GO.BAT") == again && !pcDiskRead(&pc, again, 0, some, 4));
+	CHECK(pcDiskResize(&pc, file, 1501) && pcDiskWrite(&pc, file, 1503, "x", 1) == 1);
+	CHECK(pcDiskRead(&pc, file, 1500, some, 4) == 4 && !memcmp(some, "0\0\0x", 4));
+	uint32_t const left = pcDiskFree(&pc);
+	CHECK(pcDiskWrite(&pc, again, 0, pc.rom, 5000) == 5000 && pcDiskFree(&pc) == left - 5 * PC_DISK_BLOCK);
+	CHECK(pcDiskRemove(&pc, again) && pcDiskFree(&pc) == left && pcDiskFind(&pc, "GO.BAT") < 0);
+
+	// Anything at all in the save file mustn't matter
+	uint32_t seed = 1;
+	for (unsigned round = 0; round < 20; round++) {
+		for (unsigned n = 0; n < 3000; n++) {
+			seed = seed * 1103515245 + 12345;
+			pc.ram[pc.ramSize + 8 + (seed >> 8) % (round & 1 ? 60000 : PC_DISK_SIZE - 8)] = (uint8_t) (seed >> 24);
+		}
+		pcPower(&pc);
+		frames(10);
+		struct PcInfo info;
+		for (int n = 0; n < pcDiskCount(&pc); n++) {
+			if (pcDiskInfo(&pc, n, &info)) {
+				static uint8_t all[4096];
+				pcDiskRead(&pc, n, info.size / 2, all, sizeof(all));
+			}
+		}
+	}
+	free(state);
+	pcDestroy(&pc);
+	puts(failures ? "FAILED" : "OK");
+	return failures != 0;
+}

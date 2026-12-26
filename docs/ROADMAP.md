@@ -14,8 +14,12 @@ interrupt sets, everything matches when INTR, NMI and TF are set before the inst
 
 The 8088 runs on an XT's system board (`src/pc/board.c`): interrupts, timer, memory refresh through the DMA controller, ports and
 keyboard, with the chips in Arqulators' `io/intel`. A test program of our own runs on it. The CGA (`src/pc/cga.c`)
-draws its text and graphics modes a character at a time, with a font of our own (`tools/font.py`). There is no BIOS, speaker or
-disk yet, so no game runs.
+draws its text and graphics modes a character at a time, with a font of our own (`tools/font.py`).
+
+The BIOS and DOS services (`bios.c`, `video.c`, `dos.c`, `shell.c`) are C, called from short routines in our ROM. The player's
+files are drive C (`disk.c`); what a program changes lies over them, behind the PC's memory, so it's in the save states, and is the
+frontend's save file. A batch file, .COM or .EXE starts from a zip, and there's a prompt when it ends. Services take no emulated time
+beyond their routines, so files load at once. Not there yet: the speaker, sectors (INT 13h, 25h), EGA.
 
 ## The design
 
@@ -43,7 +47,8 @@ disk yet, so no game runs.
    and the DMA channels that cards use.)
 3. MDA and CGA from Arqulators' 6845, then EGA. (The CGA is done, but for its composite output, snow, memory waits
    and border.) Text, graphics, and the CGA's composite colours.
-4. The BIOS and DOS services, a program loader for .COM and .EXE, and files straight from a zip.
+4. The BIOS and DOS services, a program loader for .COM and .EXE, and files straight from a zip. (Done; the library's games will
+   show what is missing.)
 5. The keyboard, the on-screen keyboard and pad buttons as keys, from Arqulators' `keys` and `osk`.
 
 Check: small games start from a zip, answer keys, and give the same frames on both architectures.

@@ -5,6 +5,7 @@
 // CPU's clock drives everything: the chips are caught up when something of theirs is due and at each access to a port.
 
 #include "pc.h"
+#include "service.h"
 
 #include <string.h>
 
@@ -135,9 +136,11 @@ static void keyboardLines(struct PcState* m) {
 
 void pcKey(struct Pc* pc, uint8_t code, bool down) {
 	struct PcKeyboard* const k = &pc->m.keyboard;
-	if (!code || code > 0x53 || (down && k->key == code)) {
+	uint8_t const bit = (uint8_t) (1u << (code & 7));
+	if (!code || code > 0x53 || down == !!(k->down[code >> 3] & bit)) {
 		return;
 	}
+	k->down[code >> 3] ^= bit;
 	keyboardQueue(k, down ? code : code | 0x80);
 	if (down) {
 		k->key = code;
@@ -252,6 +255,15 @@ static void out(uint16_t port, uint8_t data) {
 		break;
 	case 4: m->pages[port & 3] = data & 15; break;
 	case 5: m->nmiOn = data >> 7; break;
+	case 7:
+		// The ROM's own port: the service whose code this is
+		if (port == PC_SERVICE_PORT && cpu.s[X86_CS] == PC_ROM >> 4 && pcServiceAt(cpu.ip) >= 0) {
+			pcCgaRun(on, now);
+			m->cpu = cpu;
+			pcService(on, pcServiceAt(cpu.ip));
+			cpu = m->cpu;
+		}
+		break;
 	case 30:
 		if (port & 16) {
 			pcCgaRun(on, now);
@@ -262,6 +274,8 @@ static void out(uint16_t port, uint8_t data) {
 	}
 	catchUp();
 }
+
+void pcBoardOut(struct Pc* pc, uint16_t port, uint8_t data) { (void) pc, out(port, data); }
 
 // --- Running it
 
@@ -335,7 +349,8 @@ void pcBoardLoaded(struct Pc* pc) {
 		k->key = 0;
 		k->repeat = 0;
 	}
-	memset(k->reserved, 0, sizeof(k->reserved));
+	k->down[0] &= 0xfe;
+	k->down[10] &= 0x0f;
 	for (int n = 0; n < 4; n++) {
 		m->pages[n] &= 15;
 	}

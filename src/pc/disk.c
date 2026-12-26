@@ -1,0 +1,539 @@
+/* Copyright (c) 2026 Magnominus
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later */
+#include "pc.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+enum { FREE, HERE, GONE };           // a slot; a file; one of the player's files that was deleted or renamed
+enum { NO_BLOCK = 0xffff, DISK_MAGIC = 0x4b534944 };   // "DISK"
+
+struct Slot {
+	char path[PC_PATH];
+	char from[PC_PATH];              // the player's file it was, for what of it hasn't changed; "" none
+	uint32_t size;
+	uint32_t kept;                   // how much of the player's file is still in it
+	uint16_t date, time;
+	uint16_t first;                  // its changed blocks, by their place in it
+	uint8_t kind, attributes;
+};
+struct Block { uint32_t index; uint16_t next, used; };
+struct Disk {
+	uint32_t magic, version;
+	struct Slot slots[PC_DISK_FILES];
+	struct Block blocks[PC_DISK_BLOCKS];
+	uint8_t data[PC_DISK_BLOCKS][PC_DISK_BLOCK];
+};
+_Static_assert(sizeof(struct Disk) <= PC_DISK_SIZE, "the disk's changes fit behind the memory");
+
+static struct Disk* diskOf(const struct Pc* pc) { return (struct Disk*) (void*) (pc->ram + pc->ramSize); }
+
+static void touch(struct Pc* pc, const void* at, size_t size) {
+	uint32_t const from = (uint32_t) ((const uint8_t*) at - pc->ram);
+	for (uint32_t page = from >> PC_PAGE; page <= (from + size - 1) >> PC_PAGE; page++) {
+		pcTouch(pc, page << PC_PAGE);
+	}
+}
+
+// --- The player's files, under names DOS can have
+
+static char upper(char c) { return c >= 'a' && c <= 'z' ? (char) (c - 32) : c; }
+
+static bool plain(char c) { return (unsigned char) c > ' ' && !strchr("\"*+,./:;<=>?[\\]|", c); }
+
+static int givenFind(const struct Pc* pc, const char* path, unsigned length) {
+	for (unsigned n = 0; n < pc->givenCount; n++) {
+		if (!strncmp(pc->given[n].path, path, length) && !pc->given[n].path[length]) {
+			return (int) n;
+		}
+	}
+	return -1;
+}
+
+// One part of a zip's path as 8.3. A name that doesn't fit is cut, and numbered in its turn
+static void shorten(const char* name, unsigned length, unsigned turn, char out[13]) {
+	unsigned dot = length, n = 0;
+	for (unsigned i = 1; i < length; i++) {
+		dot = name[i] == '.' ? i : dot;
+	}
+	char base[9] = "";
+	for (unsigned i = 0; i < dot && n < 8; i++) {
+		if (name[i] != ' ' && name[i] != '.') {
+			base[n++] = plain(name[i]) ? upper(name[i]) : '_';
+		}
+	}
+	if (turn) {
+		char tail[5] = "~";
+		unsigned digits = 1;
+		if (turn > 99) { tail[digits++] = (char) ('0' + turn / 100 % 10); }
+		if (turn > 9) { tail[digits++] = (char) ('0' + turn / 10 % 10); }
+		tail[digits++] = (char) ('0' + turn % 10);
+		n = n < 8 - digits ? n : 8 - digits;
+		memcpy(base + n, tail, digits);
+		n += digits;
+	}
+	memcpy(out, base, n);
+	if (dot + 1 < length) {
+		out[n++] = '.';
+		for (unsigned i = dot + 1, most = n + 3; i < length && n < most; i++) {
+			out[n++] = plain(name[i]) ? upper(name[i]) : '_';
+		}
+	}
+	out[n] = 0;
+}
+
+static bool fits(const char* name, unsigned length) {
+	unsigned dot = length;
+	for (unsigned i = 0; i < length; i++) {
+		if (name[i] == '.' && dot == length && i) {
+			dot = i;
+		} else if (!plain(name[i])) {
+			return false;
+		}
+	}
+	return dot <= 8 && length - dot <= 4;
+}
+
+static struct PcGiven* givenAdd(struct Pc* pc) {
+	if (pc->givenCount == pc->givenRoom) {
+		unsigned const room = pc->givenRoom ? pc->givenRoom * 2 : 64;
+		struct PcGiven* const more = room > 30000 ? NULL : realloc(pc->given, room * sizeof(*more));
+		if (!more) {
+			return NULL;
+		}
+		pc->given = more;
+		pc->givenRoom = room;
+	}
+	struct PcGiven* const g = &pc->given[pc->givenCount++];
+	memset(g, 0, sizeof(*g));
+	return g;
+}
+
+// A file and the folders above it. (Two long folder names that are cut to the same one become one folder.)
+static bool give(struct Pc* pc, const char* name, uint32_t file, uint32_t size) {
+	char path[PC_PATH] = "";
+	unsigned at = 0;
+	while (*name) {
+		unsigned length = (unsigned) strcspn(name, "/\\");
+		bool const last = !name[length];
+		if (!length || (length == 1 && *name == '.')) {
+			name += length + !last;
+			continue;
+		}
+		if (length == 2 && !memcmp(name, "..", 2)) {
+			return true;             // (left out)
+		}
+		if (at + 14 > PC_PATH - 4) {
+			return true;             // deeper than DOS's paths go
+		}
+		if (at) {
+			path[at++] = '\\';
+		}
+		bool const whole = fits(name, length);
+		for (unsigned turn = whole ? 0 : 1; ; turn++) {
+			shorten(name, length, turn, path + at);
+			int const there = givenFind(pc, path, (unsigned) strlen(path));
+			if (there < 0) {
+				struct PcGiven* const g = givenAdd(pc);
+				if (!g) {
+					return false;
+				}
+				memcpy(g->path, path, sizeof(path));
+				g->attributes = last ? 0x20 : PC_DIRECTORY;
+				g->file = last ? file : 0;
+				g->size = last ? size : 0;
+				break;
+			}
+			if (!last && pc->given[there].attributes & PC_DIRECTORY) {
+				break;
+			}
+			if (turn == 999) {
+				return true;
+			}
+		}
+		at = (unsigned) strlen(path);
+		name += length + !last;
+	}
+	return true;
+}
+
+// What is likely a game's program: near the root, named like its folder or the zip's others, not a tool beside it
+static int rank(const char* path) {
+	static const char* const tools[] = { "SETUP", "INSTALL", "CONFIG", "SETSOUND", "SOUND", "README", "UNINST", "CATALOG", "ORDER",
+		"HELPME", "VIEW", "DOS4GW", "CWSDPMI", "LOADFIX", "UNIVBE", "PKUNZIP", "INST" };
+	const char* const slash = strrchr(path, '\\');
+	const char* const name = slash ? slash + 1 : path;
+	const char* const dot = strrchr(name, '.');
+	int value = !dot ? 0 : !strcmp(dot, ".BAT") ? 3 : !strcmp(dot, ".EXE") || !strcmp(dot, ".COM") ? 2 : 0;
+	if (!value) {
+		return 0;
+	}
+	value += 1000;
+	for (const char* p = path; *p; p++) {
+		value -= *p == '\\' ? 100 : 0;
+	}
+	for (unsigned n = 0; n < sizeof(tools) / sizeof(*tools); n++) {
+		value -= !strncmp(name, tools[n], strlen(tools[n])) ? 50 : 0;
+	}
+	if (slash) {
+		const char* folder = slash;
+		while (folder > path && folder[-1] != '\\') {
+			folder--;
+		}
+		unsigned const length = (unsigned) (dot - name);
+		value += length <= (unsigned) (slash - folder) && !strncmp(folder, name, length < 4 ? length : 4) ? 20 : 0;
+	}
+	return value;
+}
+
+bool pcDiskGive(struct Pc* pc, const struct PcContent* content) {
+	pcDiskForget(pc);
+	pc->content = *content;
+	int chosen = 0;
+	for (unsigned n = 0; n < content->count; n++) {
+		const char* const name = content->name(content->from, n);
+		size_t const length = name ? strlen(name) : 0;
+		if (!length || name[length - 1] == '/' || name[length - 1] == '\\') {
+			continue;
+		}
+		int64_t const size = content->size(content->from, n);
+		unsigned const before = pc->givenCount;
+		if (size < 0 || size > INT32_MAX) {
+			continue;
+		}
+		if (!give(pc, name, n, (uint32_t) size)) {
+			pcDiskForget(pc);
+			return false;
+		}
+		struct PcGiven const* const g = pc->givenCount > before ? &pc->given[pc->givenCount - 1] : NULL;
+		if (!g || g->attributes & PC_DIRECTORY) {
+			continue;
+		}
+		int const value = content->program ? !strcmp(content->program, name) : rank(g->path);
+		if (value > chosen) {
+			chosen = value;
+			memcpy(pc->program, g->path, sizeof(pc->program));
+		}
+	}
+	pc->content.program = NULL;      // (it needn't live on)
+	return true;
+}
+
+void pcDiskForget(struct Pc* pc) {
+	free(pc->given);
+	pc->given = NULL;
+	pc->givenCount = pc->givenRoom = 0;
+	pc->program[0] = 0;
+	memset(&pc->content, 0, sizeof(pc->content));
+}
+
+// --- The changes
+
+void pcDiskLoaded(struct Pc* pc) {
+	struct Disk* const d = diskOf(pc);
+	if (d->magic != DISK_MAGIC || d->version != 1) {
+		memset(d, 0, PC_DISK_SIZE);
+		d->magic = DISK_MAGIC;
+		d->version = 1;
+		touch(pc, d, PC_DISK_SIZE);
+		return;
+	}
+	static uint8_t seen[PC_DISK_BLOCKS];
+	memset(seen, 0, sizeof(seen));
+	for (unsigned n = 0; n < PC_DISK_FILES; n++) {
+		struct Slot* const s = &d->slots[n];
+		if (s->kind > GONE || (s->kind && (!memchr(s->path, 0, PC_PATH) || !memchr(s->from, 0, PC_PATH) || !s->path[0]))) {
+			memset(s, 0, sizeof(*s));
+			touch(pc, s, sizeof(*s));
+		}
+		if (s->kind != HERE) {
+			continue;
+		}
+		if (s->size > INT32_MAX || s->kept > s->size) {
+			s->size = s->size > INT32_MAX ? 0 : s->size;
+			s->kept = s->kept > s->size ? s->size : s->kept;
+			touch(pc, s, sizeof(*s));
+		}
+		uint32_t least = 0;
+		for (uint16_t* at = &s->first; *at != NO_BLOCK; at = &d->blocks[*at].next) {
+			if (*at >= PC_DISK_BLOCKS || seen[*at] || d->blocks[*at].index < least) {
+				*at = NO_BLOCK;
+				touch(pc, at, sizeof(*at));
+				break;
+			}
+			seen[*at] = 1;
+			least = d->blocks[*at].index + 1;
+		}
+	}
+	for (unsigned n = 0; n < PC_DISK_BLOCKS; n++) {
+		if (d->blocks[n].used != seen[n]) {
+			d->blocks[n].used = seen[n];
+			touch(pc, &d->blocks[n], sizeof(struct Block));
+		}
+	}
+}
+
+int pcDiskCount(const struct Pc* pc) { return PC_DISK_FILES + (int) pc->givenCount; }
+
+static bool hidden(const struct Pc* pc, const char* path) {
+	struct Disk const* const d = diskOf(pc);
+	for (unsigned n = 0; n < PC_DISK_FILES; n++) {
+		if (d->slots[n].kind == GONE && !strcmp(d->slots[n].path, path)) {
+			return true;
+		}
+		if (d->slots[n].kind == HERE && !strcmp(d->slots[n].path, path)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+bool pcDiskInfo(const struct Pc* pc, int file, struct PcInfo* info) {
+	if (file < 0 || file >= pcDiskCount(pc)) {
+		return false;
+	}
+	if (file < PC_DISK_FILES) {
+		struct Slot const* const s = &diskOf(pc)->slots[file];
+		*info = (struct PcInfo) { s->path, s->size, s->date, s->time, s->attributes };
+		return s->kind == HERE;
+	}
+	struct PcGiven const* const g = &pc->given[file - PC_DISK_FILES];
+	*info = (struct PcInfo) { g->path, g->size, PC_DISK_DATE, 0, g->attributes };
+	return !hidden(pc, g->path);
+}
+
+int pcDiskFind(const struct Pc* pc, const char* path) {
+	struct Disk const* const d = diskOf(pc);
+	bool gone = false;
+	for (int n = 0; n < PC_DISK_FILES; n++) {
+		if (d->slots[n].kind && !strcmp(d->slots[n].path, path)) {
+			if (d->slots[n].kind == HERE) {
+				return n;
+			}
+			gone = true;
+		}
+	}
+	int const given = gone ? -1 : givenFind(pc, path, (unsigned) strlen(path));
+	return given < 0 ? -1 : given + PC_DISK_FILES;
+}
+
+static uint16_t blockOf(const struct Disk* d, const struct Slot* s, uint32_t index) {
+	for (uint16_t n = s->first; n != NO_BLOCK && d->blocks[n].index <= index; n = d->blocks[n].next) {
+		if (d->blocks[n].index == index) {
+			return n;
+		}
+	}
+	return NO_BLOCK;
+}
+
+static void readGiven(struct Pc* pc, const struct PcGiven* g, uint32_t at, uint8_t* to, uint32_t size) {
+	uint32_t const there = at >= g->size ? 0 : g->size - at < size ? g->size - at : size;
+	memset(to + there, 0, size - there);
+	if (there && !pc->content.read(pc->content.from, g->file, at, to, there)) {
+		memset(to, 0, there);
+	}
+}
+
+// What a slot has of the player's file it was
+static void readKept(struct Pc* pc, const struct Slot* s, uint32_t at, uint8_t* to, uint32_t size) {
+	int const from = s->from[0] && at < s->kept ? givenFind(pc, s->from, (unsigned) strlen(s->from)) : -1;
+	uint32_t const there = from < 0 ? 0 : s->kept - at < size ? s->kept - at : size;
+	memset(to + there, 0, size - there);
+	if (there) {
+		readGiven(pc, &pc->given[from], at, to, there);
+	}
+}
+
+uint32_t pcDiskRead(struct Pc* pc, int file, uint32_t at, void* to, uint32_t size) {
+	struct PcInfo info;
+	if (!pcDiskInfo(pc, file, &info) || at >= info.size) {
+		return 0;
+	}
+	size = info.size - at < size ? info.size - at : size;
+	if (file >= PC_DISK_FILES) {
+		readGiven(pc, &pc->given[file - PC_DISK_FILES], at, to, size);
+		return size;
+	}
+	struct Disk const* const d = diskOf(pc);
+	struct Slot const* const s = &d->slots[file];
+	for (uint32_t done = 0, some; done < size; done += some) {
+		uint32_t const index = (at + done) / PC_DISK_BLOCK, offset = (at + done) % PC_DISK_BLOCK;
+		some = PC_DISK_BLOCK - offset < size - done ? PC_DISK_BLOCK - offset : size - done;
+		uint16_t const block = blockOf(d, s, index);
+		if (block != NO_BLOCK) {
+			memcpy((uint8_t*) to + done, d->data[block] + offset, some);
+		} else {
+			readKept(pc, s, at + done, (uint8_t*) to + done, some);
+		}
+	}
+	return size;
+}
+
+static int slotFree(struct Pc* pc) {
+	struct Disk* const d = diskOf(pc);
+	for (int n = 0; n < PC_DISK_FILES; n++) {
+		if (d->slots[n].kind == FREE) {
+			memset(&d->slots[n], 0, sizeof(d->slots[n]));
+			d->slots[n].first = NO_BLOCK;
+			touch(pc, &d->slots[n], sizeof(d->slots[n]));
+			return n;
+		}
+	}
+	return -1;
+}
+
+int pcDiskMake(struct Pc* pc, const char* path, uint8_t attributes, uint16_t date, uint16_t time) {
+	struct Disk* const d = diskOf(pc);
+	int const n = slotFree(pc);
+	if (n >= 0) {
+		struct Slot* const s = &d->slots[n];
+		// (One of the player's files of this name that was deleted stays hidden: this one is found first)
+		strncpy(s->path, path, PC_PATH - 1);
+		s->kind = HERE;
+		s->attributes = attributes;
+		s->date = date;
+		s->time = time;
+	}
+	return n;
+}
+
+int pcDiskChange(struct Pc* pc, int file) {
+	struct PcInfo info;
+	if (file < PC_DISK_FILES || !pcDiskInfo(pc, file, &info)) {
+		return file;
+	}
+	int const n = pcDiskMake(pc, info.path, info.attributes, info.date, info.time);
+	if (n >= 0) {
+		struct Slot* const s = &diskOf(pc)->slots[n];
+		memcpy(s->from, s->path, PC_PATH);
+		s->size = s->kept = info.size;
+	}
+	return n;
+}
+
+// The name stays taken, for as long as the player's file of that name is there to be hidden
+static bool hide(struct Pc* pc, const char* path) {
+	struct Disk* const d = diskOf(pc);
+	if (givenFind(pc, path, (unsigned) strlen(path)) < 0) {
+		return true;
+	}
+	for (int n = 0; n < PC_DISK_FILES; n++) {
+		if (d->slots[n].kind == GONE && !strcmp(d->slots[n].path, path)) {
+			return true;
+		}
+	}
+	int const n = slotFree(pc);
+	if (n >= 0) {
+		strncpy(d->slots[n].path, path, PC_PATH - 1);
+		d->slots[n].kind = GONE;
+	}
+	return n >= 0;
+}
+
+int pcDiskRename(struct Pc* pc, int file, const char* path) {
+	int const n = pcDiskChange(pc, file);
+	if (n < 0 || !hide(pc, diskOf(pc)->slots[n].path)) {
+		return -1;
+	}
+	struct Slot* const s = &diskOf(pc)->slots[n];
+	memset(s->path, 0, PC_PATH);
+	strncpy(s->path, path, PC_PATH - 1);
+	touch(pc, s, sizeof(*s));
+	return n;
+}
+
+uint32_t pcDiskWrite(struct Pc* pc, int file, uint32_t at, const void* from, uint32_t size) {
+	struct Disk* const d = diskOf(pc);
+	struct Slot* const s = &d->slots[file];
+	uint32_t done = 0;
+	for (uint32_t some; done < size; done += some) {
+		uint32_t const index = (at + done) / PC_DISK_BLOCK, offset = (at + done) % PC_DISK_BLOCK;
+		some = PC_DISK_BLOCK - offset < size - done ? PC_DISK_BLOCK - offset : size - done;
+		uint16_t n = blockOf(d, s, index);
+		if (n == NO_BLOCK) {
+			for (n = 0; n < PC_DISK_BLOCKS && d->blocks[n].used; n++) {}
+			if (n == PC_DISK_BLOCKS) {
+				break;
+			}
+			uint16_t* link = &s->first;
+			while (*link != NO_BLOCK && d->blocks[*link].index < index) {
+				link = &d->blocks[*link].next;
+			}
+			readKept(pc, s, index * PC_DISK_BLOCK, d->data[n], PC_DISK_BLOCK);
+			d->blocks[n] = (struct Block) { index, *link, 1 };
+			*link = n;
+			touch(pc, link, sizeof(*link));
+			touch(pc, &d->blocks[n], sizeof(struct Block));
+		}
+		memcpy(d->data[n] + offset, (const uint8_t*) from + done, some);
+		touch(pc, d->data[n], PC_DISK_BLOCK);
+	}
+	if (done && at + done > s->size) {
+		s->size = at + done;
+	}
+	touch(pc, s, sizeof(*s));
+	return done;
+}
+
+bool pcDiskResize(struct Pc* pc, int file, uint32_t size) {
+	struct Disk* const d = diskOf(pc);
+	struct Slot* const s = &d->slots[file];
+	if (size > INT32_MAX) {
+		return false;
+	}
+	uint16_t* link = &s->first;
+	while (*link != NO_BLOCK) {
+		struct Block* const b = &d->blocks[*link];
+		if (b->index * PC_DISK_BLOCK >= size) {
+			b->used = 0;
+			*link = b->next;
+			touch(pc, link, sizeof(*link));
+			touch(pc, b, sizeof(*b));
+			continue;
+		}
+		if (size - b->index * PC_DISK_BLOCK < PC_DISK_BLOCK) {
+			uint32_t const left = size - b->index * PC_DISK_BLOCK;
+			memset(d->data[*link] + left, 0, PC_DISK_BLOCK - left);
+			touch(pc, d->data[*link], PC_DISK_BLOCK);
+		}
+		link = &b->next;
+	}
+	s->size = size;
+	s->kept = s->kept < size ? s->kept : size;
+	touch(pc, s, sizeof(*s));
+	return true;
+}
+
+void pcDiskStamp(struct Pc* pc, int file, uint16_t date, uint16_t time, uint8_t attributes) {
+	struct Slot* const s = &diskOf(pc)->slots[file];
+	s->date = date;
+	s->time = time;
+	s->attributes = attributes;
+	touch(pc, s, sizeof(*s));
+}
+
+bool pcDiskRemove(struct Pc* pc, int file) {
+	struct PcInfo info;
+	if (!pcDiskInfo(pc, file, &info)) {
+		return false;
+	}
+	if (file >= PC_DISK_FILES) {
+		return hide(pc, info.path);
+	}
+	pcDiskResize(pc, file, 0);
+	struct Slot* const s = &diskOf(pc)->slots[file];
+	char path[PC_PATH];
+	memcpy(path, s->path, sizeof(path));
+	s->kind = FREE;                  // (its slot is there for the hiding, if that needs one)
+	return hide(pc, path);
+}
+
+uint32_t pcDiskFree(const struct Pc* pc) {
+	struct Disk const* const d = diskOf(pc);
+	uint32_t left = 0;
+	for (unsigned n = 0; n < PC_DISK_BLOCKS; n++) {
+		left += !d->blocks[n].used;
+	}
+	return left * PC_DISK_BLOCK;
+}

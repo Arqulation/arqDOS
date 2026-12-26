@@ -8,6 +8,8 @@
 // 14.318 MHz crystal, and nothing is taken from the host's, so the same inputs always give the same frames.
 
 #include "cga.h"
+#include "disk.h"
+#include "dos.h"
 #include "i8237.h"
 #include "i8253.h"
 #include "i8255.h"
@@ -50,7 +52,7 @@ struct PcKeyboard {
 	uint8_t latch, full;             // what has arrived, and whether it's still to be cleared
 	uint8_t held;                    // the clock is pulled low
 	uint8_t key;                     // the one that repeats, 0 none
-	uint8_t reserved[3];
+	uint8_t down[11];                // a bit for each key held
 };
 
 // What a save state has besides the memory: flat, with nothing in it that points outside
@@ -67,6 +69,7 @@ struct PcState {
 	struct I8259 pic;
 	struct I8255 ppi;
 	struct PcCga cga;
+	struct PcDos dos;
 	uint8_t pages[4];                // the DMA channels' address bits 16-19
 	uint8_t nmiOn;
 	uint8_t reserved[3];
@@ -74,10 +77,14 @@ struct PcState {
 
 struct Pc {
 	struct PcState m;
-	uint8_t* ram;
+	uint8_t* ram;                    // and behind it PC_DISK_SIZE bytes of the disk's changes
 	uint32_t ramSize;
 	uint8_t rom[PC_ROM_SIZE];        // in no state
 	// The host's side, in no state
+	struct PcContent content;        // the player's files, and what they're called on drive C
+	struct PcGiven* given;
+	unsigned givenCount, givenRoom;
+	char program[PC_PATH];           // what starts, "" nothing
 	uint8_t* touched;                // for each page a bit for each place: written since that state was made or loaded
 	struct { const void* at; uint32_t mark; } places[PC_PLACES];
 	uint32_t marks;
@@ -89,6 +96,7 @@ struct Pc {
 // The memory allocated, a whole number of pages between the least and the most; false without room for it
 bool pcCreate(struct Pc* pc, uint32_t ramSize);
 void pcDestroy(struct Pc* pc);
+// (The disk's changes stay)
 void pcPower(struct Pc* pc);
 void pcRunFrame(struct Pc* pc);
 // A key goes down or up, between frames, by the code the XT's keyboard gives it (1 to 53h)
@@ -100,6 +108,9 @@ extern uint8_t const pcFont[256][8];
 void pcBoardPower(struct Pc* pc);
 void pcBoardRun(struct Pc* pc, uint64_t until);
 void pcBoardLoaded(struct Pc* pc);
+
+// What the ROM's services (service.h) use of the board, while the CPU is in one
+void pcBoardOut(struct Pc* pc, uint16_t port, uint8_t data);
 
 // Memory by its physical address; where there is none reads are ones, as on an empty bus. Every write to the RAM goes
 // through pcTouch, or a state for running ahead would miss it.

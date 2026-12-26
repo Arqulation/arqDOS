@@ -1,0 +1,349 @@
+/* Copyright (c) 2026 Magnominus
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later */
+// The ROM, the start of the machine and the BIOS services but the video ones, as IBM's Technical Reference describes
+// their interfaces and data.
+
+#include "service.h"
+
+#include <string.h>
+
+// --- The ROM
+
+enum { FONT_AT = 0xfa6e, FONT_HIGH = 0xd000, POWER_AT = 0xfff0 };
+
+static void routine(uint8_t* rom, unsigned n, const uint8_t* code, unsigned size) {
+	uint8_t* const at = rom + PC_SERVICES + n * PC_SERVICE_SIZE;
+	memcpy(at, code, size);
+	static uint8_t const again[] = { 0xf4, 0xe6, PC_SERVICE_PORT, 0xcf };   // hlt; out; iret
+	memcpy(at + PC_SERVICE_WAIT, again, sizeof(again));
+}
+
+void pcServiceRom(uint8_t* rom) {
+	static uint8_t const plain[] = { 0xe6, PC_SERVICE_PORT, 0xcf };         // out; iret
+	static uint8_t const absolute[] = { 0xe6, PC_SERVICE_PORT, 0xcb };      // out; retf (the flags stay on the stack)
+	static uint8_t const timer[] = {
+		0xfb, 0xe6, PC_SERVICE_PORT, 0xcd, 0x1c,                             // sti; out; int 1ch
+		0x50, 0xb0, 0x20, 0xe6, 0x20, 0x58, 0xcf,                            // push ax; mov al,20h; out 20h,al; pop ax; iret
+	};
+	static uint8_t const keyboard[] = {
+		0x50, 0xe4, 0x61, 0x8a, 0xe0, 0xe4, 0x60,                            // push ax; in al,61h; mov ah,al; in al,60h
+		0xe6, PC_SERVICE_PORT, 0x73, 0x02, 0xcd, 0x1b,                       // out; jnc over; int 1bh; over:
+		0xb0, 0x20, 0xe6, 0x20, 0x58, 0xcf,                                  // mov al,20h; out 20h,al; pop ax; iret
+	};
+	static uint8_t const critical[] = { 0xb0, 0x03, 0xcf };                  // mov al,3 (fail); iret
+	static uint8_t const nothing[] = { 0xcf };
+	static uint8_t const noIrq[] = { 0x50, 0xb0, 0x20, 0xe6, 0x20, 0x58, 0xcf };
+	memset(rom, 0xff, PC_ROM_SIZE);
+	for (unsigned n = 0; n < PC_SERVICE_COUNT; n++) {
+		routine(rom, n, plain, sizeof(plain));
+	}
+	routine(rom, PC_ABSOLUTE, absolute, sizeof(absolute));
+	routine(rom, PC_TIMER, timer, sizeof(timer));
+	routine(rom, PC_KEYBOARD, keyboard, sizeof(keyboard));
+	routine(rom, PC_CRITICAL, critical, sizeof(critical));
+	routine(rom, PC_NOTHING, nothing, sizeof(nothing));
+	routine(rom, PC_NO_IRQ, noIrq, sizeof(noIrq));
+	// Programs read the first half of the font where IBM's ROM has it
+	memcpy(rom + FONT_AT, pcFont, 128 * 8);
+	memcpy(rom + FONT_HIGH, pcFont + 128, 128 * 8);
+	static uint8_t const power[] = {
+		0xea, PC_SERVICES & 0xff, PC_SERVICES >> 8, 0x00, 0xf0,              // jmp f000:PC_BOOT's
+		'0', '1', '/', '0', '1', '/', '9', '0', 0xff,
+		0xfe, 0xff,                                                          // the model: a PC XT
+	};
+	memcpy(rom + POWER_AT, power, sizeof(power));
+}
+
+void pcServiceAgain(struct Pc* pc, int service) {
+	push16(pc, get16(pc, SEG(X86_SS), SP + 4u) | X86_IF);
+	push16(pc, PC_ROM >> 4);
+	push16(pc, (uint16_t) (PC_SERVICES + service * PC_SERVICE_SIZE + PC_SERVICE_WAIT));
+}
+
+// --- The start
+
+static void vector(struct Pc* pc, unsigned n, int routine) {
+	put16(pc, 0, n * 4, (uint16_t) (PC_SERVICES + routine * PC_SERVICE_SIZE));
+	put16(pc, 0, n * 4 + 2, PC_ROM >> 4);
+}
+
+static void boot(struct Pc* pc) {
+	static uint8_t const chips[][2] = {
+		{ 0xa0, 0x00 }, { 0x63, 0x99 }, { 0x61, 0xc8 }, { 0x61, 0x48 },      // no NMI; the 8255, and the keyboard cleared
+		{ 0x43, 0x36 }, { 0x40, 0x00 }, { 0x40, 0x00 },                      // 18.2 ticks a second
+		{ 0x43, 0x54 }, { 0x41, 0x12 }, { 0x43, 0xb6 }, { 0x42, 0x33 }, { 0x42, 0x05 },
+		{ 0x0d, 0x00 }, { 0x01, 0xff }, { 0x01, 0xff }, { 0x0b, 0x58 }, { 0x0b, 0x41 }, { 0x0b, 0x42 }, { 0x0b, 0x43 },
+		{ 0x08, 0x00 }, { 0x0a, 0x00 },                                      // the memory's refresh
+		{ 0x20, 0x13 }, { 0x21, 0x08 }, { 0x21, 0x09 }, { 0x21, 0xbc },
+	};
+	static uint8_t const vectors[][2] = {
+		{ 0x00, PC_DIVIDE }, { 0x08, PC_TIMER }, { 0x09, PC_KEYBOARD }, { 0x10, PC_VIDEO }, { 0x11, PC_EQUIPMENT }, { 0x12, PC_MEMORY },
+		{ 0x13, PC_DISKS }, { 0x14, PC_SERIAL }, { 0x15, PC_CASSETTE }, { 0x16, PC_KEYS }, { 0x17, PC_PRINTER }, { 0x18, PC_BOOT },
+		{ 0x19, PC_BOOT }, { 0x1a, PC_TIME }, { 0x20, PC_DOS_END }, { 0x21, PC_DOS }, { 0x22, PC_SHELL }, { 0x23, PC_DOS_BREAK },
+		{ 0x24, PC_CRITICAL }, { 0x25, PC_ABSOLUTE }, { 0x26, PC_ABSOLUTE }, { 0x27, PC_DOS_STAY }, { 0x29, PC_FAST_OUT },
+	};
+	for (unsigned n = 0; n < 0x700; n++) {
+		pcWrite8(pc, n, 0);
+	}
+	for (unsigned n = 0; n < sizeof(chips) / sizeof(*chips); n++) {
+		pcBoardOut(pc, chips[n][0], chips[n][1]);
+	}
+	for (unsigned n = 0; n < 0x78; n++) {
+		if (n < 0x60 || n >= 0x68) {
+			vector(pc, n, n >= 0x0a && n < 0x10 ? PC_NO_IRQ : PC_NOTHING);
+		}
+	}
+	for (unsigned n = 0; n < sizeof(vectors) / sizeof(*vectors); n++) {
+		vector(pc, vectors[n][0], vectors[n][1]);
+	}
+	put16(pc, 0, 0x1f * 4, FONT_HIGH);
+	put16(pc, 0, 0x1f * 4 + 2, PC_ROM >> 4);
+	setBda16(pc, 0x10, 0x002d);      // a disk drive, all of the board's memory, an 80-column colour display
+	setBda16(pc, 0x13, PC_LOW_RAM >> 10);
+	setBda16(pc, 0x1a, 0x1e);
+	setBda16(pc, 0x1c, 0x1e);
+	setBda16(pc, 0x80, 0x1e);
+	setBda16(pc, 0x82, 0x3e);
+	pcSetMode(pc, 3);
+	pcDiskLoaded(pc);                // (the frontend may have put the player's changes there)
+	pcDosStart(pc);
+}
+
+// --- The keyboard: codes to characters
+
+enum { SHIFT_RIGHT = 1, SHIFT_LEFT = 2, CONTROL = 4, ALT = 8, SCROLL_LOCK = 16, NUM_LOCK = 32, CAPS_LOCK = 64, INSERT = 128 };
+
+static uint8_t const plainKeys[0x3a] = {
+	0, 27, '1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '-', '=', 8, 9,
+	'q', 'w', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p', '[', ']', 13, 0, 'a', 's',
+	'd', 'f', 'g', 'h', 'j', 'k', 'l', ';', '\'', '`', 0, '\\', 'z', 'x', 'c', 'v',
+	'b', 'n', 'm', ',', '.', '/', 0, '*', 0, ' ',
+};
+static uint8_t const shiftedKeys[0x3a] = {
+	0, 27, '!', '@', '#', '$', '%', '^', '&', '*', '(', ')', '_', '+', 8, 0,
+	'Q', 'W', 'E', 'R', 'T', 'Y', 'U', 'I', 'O', 'P', '{', '}', 13, 0, 'A', 'S',
+	'D', 'F', 'G', 'H', 'J', 'K', 'L', ':', '"', '~', 0, '|', 'Z', 'X', 'C', 'V',
+	'B', 'N', 'M', '<', '>', '?', 0, 0, 0, ' ',
+};
+
+// The buffer's word for a key, its code above its character; 0 none
+static uint16_t keyWord(uint8_t code, uint8_t flags) {
+	bool const shift = flags & (SHIFT_RIGHT | SHIFT_LEFT);
+	if (code < 0x3a) {
+		uint8_t const plain = plainKeys[code];
+		bool const letter = plain >= 'a' && plain <= 'z';
+		if (flags & ALT) {
+			if (code >= 2 && code <= 13) {
+				return (uint16_t) ((code + 0x76) << 8);
+			}
+			return letter ? (uint16_t) (code << 8) : plain == ' ' ? 0x3920 : 0;
+		}
+		if (flags & CONTROL) {
+			switch (code) {
+			case 0x03: return 0x0300;        // ^@
+			case 0x07: return 0x071e;
+			case 0x0c: return 0x0c1f;
+			case 0x0e: return 0x0e7f;
+			case 0x1a: return 0x1a1b;
+			case 0x1b: return 0x1b1d;
+			case 0x1c: return 0x1c0a;
+			case 0x2b: return 0x2b1c;
+			case 0x37: return 0x7200;
+			case 0x01: case 0x39: return (uint16_t) (code << 8 | plain);
+			default: return letter ? (uint16_t) (code << 8 | (plain - 'a' + 1)) : 0;
+			}
+		}
+		if (code == 0x0f && shift) {
+			return 0x0f00;
+		}
+		uint8_t const character = (letter ? shift != !!(flags & CAPS_LOCK) : shift) ? shiftedKeys[code] : plain;
+		return character ? (uint16_t) (code << 8 | character) : 0;
+	}
+	if (code >= 0x3b && code <= 0x44) {
+		return (uint16_t) ((code + (flags & ALT ? 0x2d : flags & CONTROL ? 0x23 : shift ? 0x19 : 0)) << 8);
+	}
+	if (code >= 0x47 && code <= 0x53) {
+		static uint8_t const digits[] = "789-456+1230.", controls[13] = { 0x77, 0, 0x84, 0, 0x73, 0, 0x74, 0, 0x75, 0, 0x76, 0, 0 };
+		uint8_t const digit = digits[code - 0x47];
+		if (flags & ALT) {
+			return 0;
+		}
+		if (flags & CONTROL) {
+			return (uint16_t) (controls[code - 0x47] << 8);
+		}
+		if (digit == '-' || digit == '+' || shift != !!(flags & NUM_LOCK)) {
+			return (uint16_t) (code << 8 | digit);
+		}
+		return code == 0x4c ? 0 : (uint16_t) (code << 8);
+	}
+	return 0;
+}
+
+static void keyStore(struct Pc* pc, uint16_t key) {
+	uint16_t const tail = bda16(pc, 0x1c);
+	uint16_t next = (uint16_t) (tail + 2);
+	next = next == bda16(pc, 0x82) ? bda16(pc, 0x80) : next;
+	if (next != bda16(pc, 0x1a)) {   // (full, it's lost)
+		put16(pc, 0x40, tail, key);
+		setBda16(pc, 0x1c, next);
+	}
+}
+
+bool pcKeyWaiting(const struct Pc* pc, uint16_t* key) {
+	uint16_t const head = bda16(pc, 0x1a);
+	*key = get16(pc, 0x40, head);
+	return head != bda16(pc, 0x1c);
+}
+
+void pcKeyTaken(struct Pc* pc) {
+	uint16_t const next = (uint16_t) (bda16(pc, 0x1a) + 2);
+	setBda16(pc, 0x1a, next == bda16(pc, 0x82) ? bda16(pc, 0x80) : next);
+}
+
+// The routine has read the code; it's cleared here, and carry asks for INT 1Bh
+static void keyboard(struct Pc* pc) {
+	uint8_t const code = AL, key = code & 0x7f, lines = AH;
+	bool const down = !(code & 0x80);
+	pcBoardOut(pc, 0x61, lines | 0x80);
+	pcBoardOut(pc, 0x61, lines & 0x7f);
+	pc->m.cpu.flags &= ~(uint32_t) X86_CF;
+	uint8_t flags = bda8(pc, 0x17), held = bda8(pc, 0x18);
+	static uint8_t const holds[][2] = { { 0x36, SHIFT_RIGHT }, { 0x2a, SHIFT_LEFT }, { 0x1d, CONTROL }, { 0x38, ALT } };
+	static uint8_t const locks[][2] = { { 0x46, SCROLL_LOCK }, { 0x45, NUM_LOCK }, { 0x3a, CAPS_LOCK }, { 0x52, INSERT } };
+	for (unsigned n = 0; n < 4; n++) {
+		if (key == holds[n][0]) {
+			flags = (uint8_t) (down ? flags | holds[n][1] : flags & ~holds[n][1]);
+			setBda8(pc, 0x17, flags);
+			// A character typed by its number with Alt held
+			if (key == 0x38 && !down && bda8(pc, 0x19)) {
+				keyStore(pc, bda8(pc, 0x19));
+				setBda8(pc, 0x19, 0);
+			}
+			return;
+		}
+	}
+	if (key == 0x46 && down && flags & CONTROL) {
+		setBda8(pc, 0x71, 0x80);
+		setBda16(pc, 0x1a, bda16(pc, 0x80));
+		setBda16(pc, 0x1c, bda16(pc, 0x80));
+		keyStore(pc, 0);
+		pc->m.cpu.flags |= X86_CF;
+		return;
+	}
+	for (unsigned n = 0; n < 4; n++) {
+		if (key == locks[n][0] && !(flags & (CONTROL | ALT)) &&
+				!(key == 0x52 && !(flags & (SHIFT_LEFT | SHIFT_RIGHT)) != !(flags & NUM_LOCK))) {
+			if (down && !(held & locks[n][1])) {
+				setBda8(pc, 0x17, flags ^ locks[n][1]);
+			}
+			setBda8(pc, 0x18, (uint8_t) (down ? held | locks[n][1] : held & ~locks[n][1]));
+			if (key != 0x52) {
+				return;
+			}
+		}
+	}
+	if (!down) {
+		return;
+	}
+	if (flags & ALT && !(flags & CONTROL) && key >= 0x47 && key <= 0x52 && key != 0x4a && key != 0x4e) {
+		static uint8_t const digits[12] = { 7, 8, 9, 0, 4, 5, 6, 0, 1, 2, 3, 0 };
+		setBda8(pc, 0x19, (uint8_t) (bda8(pc, 0x19) * 10 + digits[key - 0x47]));
+		return;
+	}
+	if (key == 0x53 && (flags & (CONTROL | ALT)) == (CONTROL | ALT)) {
+		pcBoardOut(pc, 0x20, 0x20);
+		boot(pc);
+		push16(pc, 0);               // (the routine still pops AX)
+		return;
+	}
+	uint16_t const word = keyWord(key, flags);
+	if (word || (key == 3 && flags & CONTROL)) {
+		keyStore(pc, word);
+	}
+}
+
+static void keys(struct Pc* pc) {
+	uint16_t key;
+	bool const waiting = pcKeyWaiting(pc, &key);
+	switch (AH) {
+	case 0x00: case 0x10:
+		if (!waiting) {
+			pcServiceAgain(pc, PC_KEYS);
+			return;
+		}
+		pcKeyTaken(pc);
+		AX = key;
+		break;
+	case 0x01: case 0x11:
+		setFlag(pc, X86_ZF, !waiting);
+		AX = waiting ? key : AX;
+		break;
+	case 0x02: AL = bda8(pc, 0x17); break;
+	case 0x05: keyStore(pc, CX); AL = 0; break;
+	default: break;
+	}
+}
+
+// --- The time
+
+enum { DAY = 0x1800b0 };             // a day's ticks
+
+static void timer(struct Pc* pc) {
+	uint32_t ticks = (bda16(pc, 0x6c) | (uint32_t) bda16(pc, 0x6e) << 16) + 1;
+	if (ticks >= DAY) {
+		ticks = 0;
+		setBda8(pc, 0x70, 1);
+	}
+	setBda16(pc, 0x6c, (uint16_t) ticks);
+	setBda16(pc, 0x6e, (uint16_t) (ticks >> 16));
+	if (bda8(pc, 0x40)) {
+		setBda8(pc, 0x40, (uint8_t) (bda8(pc, 0x40) - 1));
+	}
+}
+
+static void timeOfDay(struct Pc* pc) {
+	switch (AH) {
+	case 0:
+		AL = bda8(pc, 0x70);
+		CX = bda16(pc, 0x6e);
+		DX = bda16(pc, 0x6c);
+		setBda8(pc, 0x70, 0);
+		break;
+	case 1:
+		setBda16(pc, 0x6e, CX);
+		setBda16(pc, 0x6c, DX);
+		setBda8(pc, 0x70, 0);
+		break;
+	default: setFlag(pc, X86_CF, true); break;   // (an XT has no clock that runs while it's off)
+	}
+}
+
+// --- All of them
+
+void pcService(struct Pc* pc, int service) {
+	switch (service) {
+	case PC_BOOT: boot(pc); break;
+	case PC_SHELL: pcShell(pc); break;
+	case PC_TIMER: timer(pc); break;
+	case PC_KEYBOARD: keyboard(pc); break;
+	case PC_VIDEO: pcVideo(pc); break;
+	case PC_EQUIPMENT: AX = bda16(pc, 0x10); break;
+	case PC_MEMORY: AX = bda16(pc, 0x13); break;
+	case PC_DISKS:
+		// No drive answers yet; the DOS services don't need one
+		AH = AH == 1 ? bda8(pc, 0x41) : AH == 0 ? 0 : 0x80;
+		setBda8(pc, 0x41, AH);
+		setFlag(pc, X86_CF, AH != 0);
+		break;
+	case PC_SERIAL: AX = 0x8000; break;          // timed out
+	case PC_PRINTER: AH = 0x01; break;
+	case PC_CASSETTE:
+		AH = 0x86;
+		setFlag(pc, X86_CF, true);
+		break;
+	case PC_KEYS: keys(pc); break;
+	case PC_TIME: timeOfDay(pc); break;
+	default: pcDosService(pc, service); break;
+	}
+}

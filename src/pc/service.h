@@ -1,0 +1,117 @@
+/* Copyright (c) 2026 Magnominus
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later */
+#ifndef ARQ_DOS_SERVICE_H
+#define ARQ_DOS_SERVICE_H
+
+// The BIOS and DOS services: our own, from public documentation. Interrupts lead to short routines in our ROM, each of
+// which writes to a port of its own; the board then calls the service here, and the routine's IRET goes back to
+// the program. Services work on the CPU's registers in PcState and on the frame the interrupt left on the stack, so a
+// program can hook, chain and call them as it can the real ones. They take no time but the routines'.
+
+#include "pc.h"
+
+enum { PC_SERVICE_PORT = 0xe6, PC_SERVICES = 0xe000, PC_SERVICE_SIZE = 32, PC_SERVICE_WAIT = 24 };
+enum PcServices {
+	PC_BOOT, PC_SHELL, PC_DIVIDE, PC_TIMER, PC_KEYBOARD, PC_VIDEO, PC_EQUIPMENT, PC_MEMORY, PC_DISKS, PC_SERIAL, PC_CASSETTE,
+	PC_KEYS, PC_PRINTER, PC_TIME, PC_DOS_END, PC_DOS, PC_ABSOLUTE, PC_DOS_STAY, PC_FAST_OUT, PC_DOS_BREAK,
+	PC_SERVICE_COUNT,
+	PC_CRITICAL = PC_SERVICE_COUNT, PC_NOTHING, PC_NO_IRQ, PC_ROUTINES,   // (these need nothing of ours)
+};
+
+void pcServiceRom(uint8_t* rom);
+// The service whose routine has an instruction ending here, or -1
+static inline int pcServiceAt(uint32_t ip) {
+	uint32_t const n = (ip - PC_SERVICES) / PC_SERVICE_SIZE;
+	return ip >= PC_SERVICES && n < PC_SERVICE_COUNT ? (int) n : -1;
+}
+void pcService(struct Pc* pc, int service);
+
+// The CPU's registers
+typedef uint16_t __attribute__((may_alias)) PcHalf;
+#define R16(n) (*(PcHalf*) &pc->m.cpu.r[n])
+#define AX R16(X86_AX)
+#define BX R16(X86_BX)
+#define CX R16(X86_CX)
+#define DX R16(X86_DX)
+#define SI R16(X86_SI)
+#define DI R16(X86_DI)
+#define BP R16(X86_BP)
+#define SP R16(X86_SP)
+#define R8(n, high) (((uint8_t*) &pc->m.cpu.r[n])[high])
+#define AL R8(X86_AX, 0)
+#define AH R8(X86_AX, 1)
+#define BL R8(X86_BX, 0)
+#define BH R8(X86_BX, 1)
+#define CL R8(X86_CX, 0)
+#define CH R8(X86_CX, 1)
+#define DL R8(X86_DX, 0)
+#define DH R8(X86_DX, 1)
+#define SEG(n) (pc->m.cpu.s[n])
+
+static inline uint32_t pcAt(uint16_t segment, uint32_t offset) { return (((uint32_t) segment << 4) + (offset & 0xffff)) & 0xfffff; }
+static inline uint8_t get8(const struct Pc* pc, uint16_t segment, uint32_t offset) { return pcRead8(pc, pcAt(segment, offset)); }
+static inline uint16_t get16(const struct Pc* pc, uint16_t segment, uint32_t offset) {
+	return (uint16_t) (get8(pc, segment, offset) | get8(pc, segment, offset + 1) << 8);
+}
+static inline void put8(struct Pc* pc, uint16_t segment, uint32_t offset, uint8_t data) { pcWrite8(pc, pcAt(segment, offset), data); }
+static inline void put16(struct Pc* pc, uint16_t segment, uint32_t offset, uint16_t data) {
+	put8(pc, segment, offset, (uint8_t) data);
+	put8(pc, segment, offset + 1, (uint8_t) (data >> 8));
+}
+static inline void setSegment(struct Pc* pc, unsigned n, uint16_t selector) {
+	pc->m.cpu.s[n] = selector;
+	pc->m.cpu.base[n] = (uint32_t) selector << 4;
+}
+static inline void push16(struct Pc* pc, uint16_t data) {
+	SP = (uint16_t) (SP - 2);
+	put16(pc, SEG(X86_SS), SP, data);
+}
+static inline uint16_t pop16(struct Pc* pc) {
+	uint16_t const data = get16(pc, SEG(X86_SS), SP);
+	SP = (uint16_t) (SP + 2);
+	return data;
+}
+// The flags the program gets back
+static inline void setFlag(struct Pc* pc, uint16_t flag, bool on) {
+	uint16_t const flags = get16(pc, SEG(X86_SS), SP + 4u);
+	put16(pc, SEG(X86_SS), SP + 4u, (uint16_t) (on ? flags | flag : flags & ~flag));
+}
+// Halts with interrupts on, and calls the service again after one: for a service that found nothing to give yet
+void pcServiceAgain(struct Pc* pc, int service);
+
+// The BIOS's data in segment 40h
+static inline uint8_t bda8(const struct Pc* pc, unsigned at) { return get8(pc, 0x40, at); }
+static inline uint16_t bda16(const struct Pc* pc, unsigned at) { return get16(pc, 0x40, at); }
+static inline void setBda8(struct Pc* pc, unsigned at, uint8_t data) { put8(pc, 0x40, at, data); }
+static inline void setBda16(struct Pc* pc, unsigned at, uint16_t data) { put16(pc, 0x40, at, data); }
+
+// bios.c
+void pcType(struct Pc* pc, uint8_t character);       // as a teletype, on the page shown
+void pcSetMode(struct Pc* pc, uint8_t mode);
+bool pcKeyWaiting(const struct Pc* pc, uint16_t* key);   // the next one, still in the buffer
+void pcKeyTaken(struct Pc* pc);
+// video.c
+void pcVideo(struct Pc* pc);
+// dos.c
+void pcDosStart(struct Pc* pc);
+void pcDosLoaded(struct Pc* pc);
+void pcDosService(struct Pc* pc, int service);
+void pcPrint(struct Pc* pc, const char* text);
+// For the command line: 0, or DOS's error. The path is a whole one; the program's registers are set and the CPU's IRET starts it
+uint16_t pcExecute(struct Pc* pc, const char* path, const char* tail);
+// A name as a program gives it, made whole: 0, or DOS's error
+uint16_t pcWhole(const struct Pc* pc, const char* name, char out[PC_PATH]);
+// A line typed into PcDos.line: 1 it's all there, 0 not yet, -1 the program was stopped
+int pcReadLine(struct Pc* pc, unsigned most);
+// The command line's own stack, with a return to it
+void pcShellFrame(struct Pc* pc);
+enum { PC_MASTER_ENV = 0x90, PC_MASTER_ENV_SIZE = 0x200 };   // the variables' segment and room
+bool pcMatches(const char* name, const char* pattern);
+// shell.c
+void pcShellStart(struct Pc* pc);
+void pcShell(struct Pc* pc);
+// A program asked COMMAND.COM for it: 0 with the program started, 1 done already, or 2 no such program
+int pcShellCommand(struct Pc* pc, const char* line);
+
+#endif

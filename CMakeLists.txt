@@ -29,7 +29,8 @@ if(NOT EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/arqulators/CMakeLists.txt)
 endif()
 add_subdirectory(arqulators)
 
-add_library(arq_dos STATIC src/pc/pc.c src/pc/board.c src/pc/cga.c src/pc/font.c)
+add_library(arq_dos STATIC src/pc/pc.c src/pc/board.c src/pc/cga.c src/pc/font.c
+	src/pc/bios.c src/pc/video.c src/pc/dos.c src/pc/disk.c src/pc/shell.c)
 target_link_libraries(arq_dos PUBLIC arqulators-x86 arqulators-intelio arqulators-mc6845)
 target_include_directories(arq_dos PUBLIC src)
 target_compile_options(arq_dos PRIVATE -O3 -falign-functions=64)
@@ -44,7 +45,7 @@ add_library(arq_dos_libretro SHARED libretro/libretro.c)
 if(ANDROID)
 	set_target_properties(arq_dos_libretro PROPERTIES OUTPUT_NAME arq_dos_libretro_android)
 endif()
-target_link_libraries(arq_dos_libretro arq_dos arqulators-libretro ZLIB::ZLIB m)
+target_link_libraries(arq_dos_libretro arq_dos arqulators-libretro arqulators-zip ZLIB::ZLIB m)
 set_target_properties(arq_dos_libretro PROPERTIES PREFIX "")
 target_link_options(arq_dos_libretro PRIVATE -Wl,--version-script=${ARQULATORS_LINK_SCRIPT} -Wl,--no-undefined)
 
@@ -53,7 +54,7 @@ option(ARQ_DOS_APP "Build arq_dos, the standalone SDL2 app" OFF)
 if(ARQ_DOS_APP)
 	arqulators_app(arq_dos-app DESCRIPTOR ${CMAKE_CURRENT_SOURCE_DIR}/app.cmake
 		SOURCES libretro/libretro.c app/hooks.c INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/libretro
-		LIBS arq_dos arqulators-libretro)
+		LIBS arq_dos arqulators-libretro arqulators-zip)
 endif()
 
 # Drives the libretro core like a frontend and checks save states replay exactly
@@ -66,6 +67,9 @@ enable_testing()
 add_executable(pctest tests/pctest.c)
 target_link_libraries(pctest arq_dos)
 add_test(NAME pc COMMAND pctest)
+add_executable(dostest tests/dostest.c)
+target_link_libraries(dostest arq_dos)
+add_test(NAME dos COMMAND dostest)
 # The CPU against measured chips (SingleStepTests' files, given by hand)
 add_executable(cputest tests/cputest.c)
 target_link_libraries(cputest arqulators-x86 ZLIB::ZLIB)

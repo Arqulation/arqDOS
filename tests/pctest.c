@@ -56,7 +56,8 @@ static void frames(unsigned count) {
 
 static void board(void) {
 	static uint8_t const start[] = { 0xea, 0x00, 0x00, 0x00, 0xf0 };
-	uint8_t kept[2] = { pc.rom[0xfff0], pc.rom[0xfff1] };
+	uint8_t kept[sizeof(start)];
+	memcpy(kept, pc.rom + 0xfff0, sizeof(kept));
 	memcpy(pc.rom + 0xfff0, start, sizeof(start));
 	memcpy(pc.rom, program, sizeof(program));
 	memcpy(pc.rom + 0x100, onTick, sizeof(onTick));
@@ -115,7 +116,7 @@ static void board(void) {
 	free(a);
 	free(b);
 	free(c);
-	memcpy(pc.rom + 0xfff0, kept, 2);
+	memcpy(pc.rom + 0xfff0, kept, sizeof(kept));
 	pcPower(&pc);
 }
 

@@ -1,0 +1,635 @@
+/* Copyright (c) 2026 Magnominus
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later */
+// The command line: starts the player's program, runs batch files, and has a prompt when nothing is left to run. It is
+// the parent of the programs it starts, and is called again when one ends.
+
+#include "service.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+
+enum Did { STARTED, DONE, UNKNOWN };
+
+static bool is(const char* word, const char* name) { return !strcasecmp(word, name); }
+static const char* skip(const char* at) {
+	while (*at == ' ' || *at == '\t' || *at == ',' || *at == ';' || *at == '=') {
+		at++;
+	}
+	return at;
+}
+// The next word, and what is behind it
+static const char* word(const char* at, char out[PC_LINE]) {
+	unsigned n = 0;
+	for (at = skip(at); *at && !strchr(" \t,;=", *at) && n < PC_LINE - 1; at++) {
+		out[n++] = *at;
+	}
+	out[n] = 0;
+	return at;
+}
+
+// --- Variables, in the environment that programs get a copy of
+
+static bool variable(const struct Pc* pc, const char* name, unsigned length, char out[PC_LINE]) {
+	for (unsigned at = 0; at < PC_MASTER_ENV_SIZE && get8(pc, PC_MASTER_ENV, at); at++) {
+		char line[PC_LINE * 2];
+		unsigned n = 0;
+		while (n < sizeof(line) - 1 && (line[n] = (char) get8(pc, PC_MASTER_ENV, at + n))) {
+			n++;
+		}
+		line[n] = 0;
+		at += n;
+		if (n > length && line[length] == '=' && !strncasecmp(line, name, length)) {
+			snprintf(out, PC_LINE, "%.*s", PC_LINE - 1, line + length + 1);
+			return true;
+		}
+	}
+	out[0] = 0;
+	return false;
+}
+
+static void setVariable(struct Pc* pc, const char* text) {
+	char old[PC_MASTER_ENV_SIZE], fresh[PC_MASTER_ENV_SIZE] = "";
+	unsigned at = 0, to = 0;
+	for (unsigned n = 0; n < sizeof(old); n++) {
+		old[n] = (char) get8(pc, PC_MASTER_ENV, n);
+	}
+	old[sizeof(old) - 1] = old[sizeof(old) - 2] = 0;
+	const char* const equals = strchr(text, '=');
+	if (!equals) {
+		for (; at < sizeof(old) && old[at]; at += (unsigned) strlen(old + at) + 1) {
+			pcPrint(pc, old + at);
+			pcPrint(pc, "\n");
+		}
+		return;
+	}
+	unsigned const length = (unsigned) (equals - text);
+	for (; at < sizeof(old) && old[at]; at += (unsigned) strlen(old + at) + 1) {
+		if (strncasecmp(old + at, text, length + 1)) {
+			memcpy(fresh + to, old + at, strlen(old + at) + 1);
+			to += (unsigned) strlen(old + at) + 1;
+		}
+	}
+	if (equals[1]) {
+		if (to + strlen(text) + 2 > sizeof(fresh)) {
+			pcPrint(pc, "Out of environment space\n");
+			return;
+		}
+		memcpy(fresh + to, text, strlen(text) + 1);
+		for (unsigned n = 0; n < length; n++) {
+			fresh[to + n] = (char) (text[n] >= 'a' && text[n] <= 'z' ? text[n] - 32 : text[n]);
+		}
+	}
+	for (unsigned n = 0; n < sizeof(fresh); n++) {
+		put8(pc, PC_MASTER_ENV, n, (uint8_t) fresh[n]);
+	}
+}
+
+// --- Batch files
+
+static struct PcBatch* running(struct Pc* pc) { return pc->m.dos.batch ? &pc->m.dos.batches[pc->m.dos.batch - 1] : NULL; }
+
+static bool batchLine(struct Pc* pc, struct PcBatch* b, char out[PC_LINE]) {
+	char some[PC_LINE + 1];
+	unsigned n = 0;
+	bool any = false;
+	for (;;) {
+		uint32_t const count = pcDiskRead(pc, b->file, b->at, some, PC_LINE);
+		if (!count) {
+			break;
+		}
+		for (uint32_t i = 0; i < count; i++) {
+			if (some[i] == 0x1a) {
+				out[n] = 0;
+				return any;
+			}
+			any = true;
+			b->at++;
+			if (some[i] == '\n') {
+				out[n] = 0;
+				return true;
+			}
+			if (some[i] != '\r' && n < PC_LINE - 1) {
+				out[n++] = some[i];
+			}
+		}
+	}
+	out[n] = 0;
+	return any;
+}
+
+static const char* argument(const struct PcBatch* b, unsigned number) {
+	const char* at = b->arguments;
+	while (number-- && *at) {
+		at += strlen(at) + 1;
+	}
+	return at;
+}
+
+static void batchStart(struct Pc* pc, int file, const char* name, const char* tail, bool called) {
+	struct PcDos* const d = &pc->m.dos;
+	if (!d->batch || (called && d->batch < PC_BATCHES)) {
+		d->batch++;
+	}
+	struct PcBatch* const b = running(pc);
+	*b = (struct PcBatch) { .file = file };
+	unsigned at = (unsigned) snprintf(b->arguments, PC_LINE - 1, "%s", name) + 1;
+	char one[PC_LINE];
+	while (*(tail = word(tail, one)) || *one) {
+		if (at + strlen(one) + 2 > PC_LINE) {
+			break;
+		}
+		memcpy(b->arguments + at, one, strlen(one) + 1);
+		at += (unsigned) strlen(one) + 1;
+	}
+}
+
+// %1, %NAME% and %% in a batch file's line
+static void expand(struct Pc* pc, const char* line, char out[PC_LINE]) {
+	unsigned n = 0;
+	while (*line && n < PC_LINE - 1) {
+		char value[PC_LINE] = "";
+		if (*line != '%') {
+			out[n++] = *line++;
+			continue;
+		}
+		line++;
+		if (*line == '%') {
+			out[n++] = *line++;
+			continue;
+		}
+		if (*line >= '0' && *line <= '9') {
+			snprintf(value, sizeof(value), "%s", argument(running(pc), (unsigned) (*line++ - '0')));
+		} else {
+			unsigned const length = (unsigned) strcspn(line, "%");
+			if (!line[length]) {
+				continue;
+			}
+			variable(pc, line, length, value);
+			line += length + 1;
+		}
+		for (const char* v = value; *v && n < PC_LINE - 1; v++) {
+			out[n++] = *v;
+		}
+	}
+	out[n] = 0;
+}
+
+// --- Starting programs
+
+static enum Did tryPath(struct Pc* pc, const char* name, const char* tail, bool called) {
+	static const char* const kinds[] = { "", ".COM", ".EXE", ".BAT" };
+	char path[PC_PATH], full[PC_LINE + 8];
+	const char* const slash = strrchr(name, '\\');
+	bool const has = strchr(slash ? slash : name, '.') != NULL;
+	for (unsigned n = has ? 0 : 1; n < (has ? 1 : 4); n++) {
+		struct PcInfo info;
+		snprintf(full, sizeof(full), "%s%s", name, kinds[n]);
+		if (pcWhole(pc, full, path)) {
+			continue;
+		}
+		int const file = pcDiskFind(pc, path);
+		const char* const dot = strrchr(path, '.');
+		if (!dot || !pcDiskInfo(pc, file, &info) || info.attributes & PC_DIRECTORY) {
+			continue;
+		}
+		if (!strcmp(dot, ".BAT")) {
+			batchStart(pc, file, name, tail, called);
+			return DONE;
+		}
+		if (strcmp(dot, ".COM") && strcmp(dot, ".EXE")) {
+			continue;
+		}
+		uint16_t const error = pcExecute(pc, path, tail);
+		if (error) {
+			pcPrint(pc, error == 8 ? "Program too big to fit in memory\n" : "Error in program file\n");
+			return DONE;
+		}
+		return STARTED;
+	}
+	return UNKNOWN;
+}
+
+static enum Did start(struct Pc* pc, const char* name, const char* tail, bool called) {
+	enum Did did = tryPath(pc, name, tail, called);
+	char paths[PC_LINE], full[PC_LINE * 2];
+	if (did != UNKNOWN || strpbrk(name, "\\/:")) {
+		return did;
+	}
+	variable(pc, "PATH", 4, paths);
+	for (const char* at = paths; *at && did == UNKNOWN; ) {
+		unsigned const length = (unsigned) strcspn(at, ";");
+		if (length + strlen(name) + 2 < PC_LINE) {
+			snprintf(full, sizeof(full), "%.*s%s%s", (int) length, at, length && at[length - 1] != '\\' ? "\\" : "", name);
+			did = tryPath(pc, full, tail, called);
+		}
+		at += length + (at[length] != 0);
+	}
+	return did;
+}
+
+// --- The commands
+
+static void where(struct Pc* pc) {
+	pcPrint(pc, "C:\\");
+	pcPrint(pc, pc->m.dos.directory);
+}
+
+static void listing(struct Pc* pc, const char* rest) {
+	char name[PC_LINE], path[PC_PATH], line[64];
+	struct PcInfo info;
+	word(rest, name);
+	if (pcWhole(pc, *name && *name != '/' ? name : ".", path)) {
+		pcPrint(pc, "Invalid directory\n");
+		return;
+	}
+	const char* pattern = "*.*";
+	char* const slash = strrchr(path, '\\');
+	if (*path && !(pcDiskInfo(pc, pcDiskFind(pc, path), &info) && info.attributes & PC_DIRECTORY)) {
+		static char kept[PC_PATH];
+		snprintf(kept, sizeof(kept), "%s", slash ? slash + 1 : path);
+		*(slash ? slash : path) = 0;
+		pattern = kept;
+	}
+	size_t const length = strlen(path);
+	unsigned files = 0, column = 0;
+	bool const wide = strstr(rest, "/w") || strstr(rest, "/W");
+	for (int n = 0; n < pcDiskCount(pc); n++) {
+		if (!pcDiskInfo(pc, n, &info) || strncmp(info.path, path, length) || (length && info.path[length] != '\\')) {
+			continue;
+		}
+		const char* const last = info.path + length + (length != 0);
+		if (strchr(last, '\\') || !pcMatches(last, pattern)) {
+			continue;
+		}
+		files++;
+		bool const folder = info.attributes & PC_DIRECTORY;
+		if (wide) {
+			snprintf(line, sizeof(line), folder ? "[%s]" : "%s", last);
+			pcPrint(pc, line);
+			for (size_t i = strlen(line); i < 16; i++) {
+				pcType(pc, ' ');
+			}
+			column = (column + 1) % 4;
+			pcPrint(pc, column ? "" : "\n");
+		} else if (folder) {
+			snprintf(line, sizeof(line), "%-14s<DIR>\n", last);
+			pcPrint(pc, line);
+		} else {
+			snprintf(line, sizeof(line), "%-14s%10u\n", last, (unsigned) info.size);
+			pcPrint(pc, line);
+		}
+	}
+	snprintf(line, sizeof(line), "%s%u file(s)\n", column ? "\n" : "", files);
+	pcPrint(pc, files ? line : "File not found\n");
+}
+
+static void show(struct Pc* pc, const char* rest) {
+	char name[PC_LINE], path[PC_PATH], some[256];
+	word(rest, name);
+	int const file = pcWhole(pc, name, path) ? -1 : pcDiskFind(pc, path);
+	if (file < 0) {
+		pcPrint(pc, "File not found\n");
+		return;
+	}
+	uint32_t at = 0;
+	for (uint32_t count; at < 1 << 18 && (count = pcDiskRead(pc, file, at, some, sizeof(some))); at += count) {
+		for (uint32_t n = 0; n < count && some[n] != 0x1a; n++) {
+			if (some[n] == '\t') {
+				pcPrint(pc, "    ");
+			} else {
+				pcType(pc, (uint8_t) some[n]);
+			}
+		}
+	}
+	pcPrint(pc, "\n");
+}
+
+static void erase(struct Pc* pc, const char* rest) {
+	char name[PC_LINE], path[PC_PATH];
+	struct PcInfo info;
+	word(rest, name);
+	if (!*name || pcWhole(pc, name, path)) {
+		return;
+	}
+	char* const slash = strrchr(path, '\\');
+	char const* const pattern = slash ? slash + 1 : path;
+	size_t const length = slash ? (size_t) (slash - path) : 0;
+	unsigned count = 0;
+	for (int n = pcDiskCount(pc) - 1; n >= 0; n--) {
+		if (!pcDiskInfo(pc, n, &info) || info.attributes & (PC_DIRECTORY | 1) || strncmp(info.path, path, length) ||
+				(slash && info.path[length] != '\\')) {
+			continue;
+		}
+		const char* const last = info.path + length + (slash != NULL);
+		if (!strchr(last, '\\') && pcMatches(last, pattern)) {
+			count += pcDiskRemove(pc, n);
+		}
+	}
+	pcPrint(pc, count ? "" : "File not found\n");
+}
+
+static void copyFile(struct Pc* pc, const char* rest) {
+	char from[PC_LINE], to[PC_LINE], a[PC_PATH], b[PC_PATH], some[1024];
+	struct PcInfo info, there;
+	rest = word(rest, from);
+	word(rest, to);
+	if (!*from || pcWhole(pc, from, a) || pcWhole(pc, *to ? to : ".", b) || !pcDiskInfo(pc, pcDiskFind(pc, a), &info)) {
+		pcPrint(pc, "File not found\n");
+		return;
+	}
+	if (!*b || (pcDiskInfo(pc, pcDiskFind(pc, b), &there) && there.attributes & PC_DIRECTORY)) {
+		const char* const last = strrchr(a, '\\') ? strrchr(a, '\\') + 1 : a;
+		size_t const length = strlen(b);
+		if (length + strlen(last) + 2 > PC_PATH) {
+			return;
+		}
+		snprintf(b + length, PC_PATH - length, "%s%s", length ? "\\" : "", last);
+	}
+	if (!strcmp(a, b)) {
+		pcPrint(pc, "File cannot be copied onto itself\n");
+		return;
+	}
+	int const old = pcDiskFind(pc, b), source = pcDiskFind(pc, a);
+	if (old >= 0) {
+		pcDiskRemove(pc, old);
+	}
+	int const made = pcDiskMake(pc, b, 0x20, info.date, info.time);
+	uint32_t const size = info.size;
+	uint32_t at = 0;
+	while (made >= 0 && at < size) {
+		uint32_t const count = pcDiskRead(pc, source, at, some, sizeof(some));
+		if (!count || pcDiskWrite(pc, made, at, some, count) < count) {
+			break;
+		}
+		at += count;
+	}
+	pcPrint(pc, made >= 0 && at == size ? "        1 file(s) copied\n" : "Insufficient disk space\n");
+}
+
+static enum Did command(struct Pc* pc, const char* line, bool called);
+
+static enum Did condition(struct Pc* pc, const char* rest) {
+	char one[PC_LINE], path[PC_PATH];
+	bool wanted = true, holds;
+	const char* after = word(rest, one);
+	if (is(one, "NOT")) {
+		wanted = false;
+		rest = after;
+		after = word(rest, one);
+	}
+	if (is(one, "ERRORLEVEL")) {
+		after = word(after, one);
+		holds = (pc->m.dos.exit & 0xff) >= atoi(one);
+	} else if (is(one, "EXIST")) {
+		after = word(after, one);
+		holds = false;
+		if (!pcWhole(pc, one, path)) {
+			char* const slash = strrchr(path, '\\');
+			size_t const length = slash ? (size_t) (slash - path) + 1 : 0;
+			struct PcInfo info;
+			for (int n = 0; n < pcDiskCount(pc) && !holds; n++) {
+				holds = pcDiskInfo(pc, n, &info) && !(info.attributes & PC_DIRECTORY) && !strncmp(info.path, path, length) &&
+					!strchr(info.path + length, '\\') && pcMatches(info.path + length, path + length);
+			}
+		}
+	} else {
+		const char* const equals = strstr(rest, "==");
+		if (!equals) {
+			pcPrint(pc, "Syntax error\n");
+			return DONE;
+		}
+		char left[PC_LINE], right[PC_LINE];
+		rest = skip(rest);
+		snprintf(left, sizeof(left), "%.*s", (int) (equals > rest ? equals - rest : 0), rest);
+		left[strcspn(left, " \t")] = 0;
+		after = word(equals + 2, right);
+		holds = !strcmp(left, right);
+	}
+	return holds == wanted ? command(pc, after, false) : DONE;
+}
+
+static void jump(struct Pc* pc, const char* rest) {
+	struct PcBatch* const b = running(pc);
+	char label[PC_LINE], line[PC_LINE], one[PC_LINE];
+	word(*skip(rest) == ':' ? skip(rest) + 1 : rest, label);
+	if (!b) {
+		return;
+	}
+	b->at = 0;
+	while (batchLine(pc, b, line)) {
+		const char* const at = skip(line);
+		if (*at == ':') {
+			word(at + 1, one);
+			if (!strncasecmp(one, label, 8)) {
+				return;
+			}
+		}
+	}
+	pcPrint(pc, "Label not found\n");
+	pc->m.dos.batch--;
+}
+
+static enum Did command(struct Pc* pc, const char* line, bool called) {
+	struct PcDos* const d = &pc->m.dos;
+	char text[PC_LINE], name[PC_LINE], path[PC_PATH];
+	line = skip(line);
+	snprintf(text, sizeof(text), "%s", line);
+	// What would go elsewhere goes nowhere
+	bool const away = strpbrk(text, ">|") != NULL;
+	text[strcspn(text, "<>|")] = 0;
+	if (!*text || *text == ':') {
+		return DONE;
+	}
+	// A command's name ends where its arguments may start without a space: "CD\\GAMES", "ECHO."
+	unsigned length = 0;
+	while (text[length] && !strchr(" \t,;=/", text[length])) {
+		length++;
+	}
+	snprintf(name, sizeof(name), "%.*s", (int) length, text);
+	const char* rest = text + length;
+	if (!strncasecmp(name, "ECHO", 4) && strchr(".:", name[4]) && name[4]) {
+		pcPrint(pc, away ? "" : text + 5);
+		pcPrint(pc, away ? "" : "\n");
+		return DONE;
+	}
+	if (!strncasecmp(name, "CD", 2) && (name[2] == '\\' || name[2] == '.')) {
+		name[2] = 0;
+		rest = text + 2;
+	}
+	if (is(name, "REM") || is(name, "BREAK") || is(name, "VERIFY") || is(name, "PROMPT") || is(name, "DATE") || is(name, "TIME") ||
+			is(name, "C:") || is(name, "CTTY")) {
+		return DONE;
+	}
+	if (is(name, "ECHO")) {
+		char one[PC_LINE];
+		const char* const after = word(rest, one);
+		if (is(one, "ON") || is(one, "OFF")) {
+			d->echo = is(one, "ON");
+		} else if (!*one) {
+			pcPrint(pc, d->echo ? "ECHO is on\n" : "ECHO is off\n");
+		} else if (!away) {
+			(void) after;
+			pcPrint(pc, rest + 1);
+			pcPrint(pc, "\n");
+		}
+	} else if (is(name, "CLS")) {
+		pcSetMode(pc, bda8(pc, 0x49));
+	} else if (is(name, "VER")) {
+		pcPrint(pc, "arqDOS, with the services of DOS 5.0\n");
+	} else if (is(name, "CD") || is(name, "CHDIR")) {
+		struct PcInfo info;
+		char one[PC_LINE];
+		word(rest, one);
+		if (!*one) {
+			where(pc);
+			pcPrint(pc, "\n");
+		} else if (!pcWhole(pc, one, path) && (!*path || (pcDiskInfo(pc, pcDiskFind(pc, path), &info) && info.attributes & PC_DIRECTORY))) {
+			memcpy(d->directory, path, PC_PATH);
+		} else {
+			pcPrint(pc, "Invalid directory\n");
+		}
+	} else if (is(name, "SET")) {
+		setVariable(pc, *rest ? skip(rest) : "");
+	} else if (is(name, "PATH")) {
+		char full[PC_LINE + 5];
+		snprintf(full, sizeof(full), "PATH=%s", skip(rest));
+		setVariable(pc, full[5] ? full : "PATH=C:\\");
+	} else if (is(name, "PAUSE")) {
+		pcPrint(pc, "Press any key to continue . . .");
+		d->pausing = 1;
+	} else if (is(name, "GOTO")) {
+		jump(pc, rest);
+	} else if (is(name, "IF")) {
+		return condition(pc, rest);
+	} else if (is(name, "CALL")) {
+		return command(pc, rest, true);
+	} else if (is(name, "LH") || is(name, "LOADHIGH")) {
+		return command(pc, rest, called);
+	} else if (is(name, "SHIFT")) {
+		struct PcBatch* const b = running(pc);
+		if (b && *b->arguments) {
+			unsigned const first = (unsigned) strlen(b->arguments) + 1;
+			memmove(b->arguments, b->arguments + first, PC_LINE - first);
+			memset(b->arguments + PC_LINE - first, 0, first);
+		}
+	} else if (is(name, "EXIT")) {
+		d->batch = 0;
+	} else if (is(name, "DIR")) {
+		listing(pc, rest);
+	} else if (is(name, "TYPE")) {
+		show(pc, rest);
+	} else if (is(name, "DEL") || is(name, "ERASE")) {
+		erase(pc, rest);
+	} else if (is(name, "COPY")) {
+		copyFile(pc, rest);
+	} else if (is(name, "MODE")) {
+		char one[PC_LINE];
+		word(rest, one);
+		static const char* const names[] = { "BW40", "CO40", "BW80", "CO80" };
+		for (uint8_t n = 0; n < 4; n++) {
+			if (is(one, names[n])) {
+				pcSetMode(pc, n);
+			}
+		}
+	} else {
+		enum Did const did = start(pc, name, rest, called);
+		if (did == UNKNOWN) {
+			pcPrint(pc, "Bad command or file name\n");
+		}
+		return did;
+	}
+	return DONE;
+}
+
+int pcShellCommand(struct Pc* pc, const char* line) {
+	// (A batch file started from a program would need a command line of its own)
+	uint8_t const batch = pc->m.dos.batch;
+	enum Did const did = command(pc, line, false);
+	pc->m.dos.batch = batch;
+	pc->m.dos.pausing = 0;
+	return did == STARTED ? 0 : did == DONE ? 1 : 2;
+}
+
+// --- Its turn
+
+void pcShellStart(struct Pc* pc) {
+	pc->m.dos.echo = 1;
+	pc->m.dos.started = 0;
+	pcShell(pc);
+}
+
+void pcShell(struct Pc* pc) {
+	struct PcDos* const d = &pc->m.dos;
+	pcShellFrame(pc);
+	for (unsigned n = 0; n < 1000; n++) {
+		char line[PC_LINE], full[PC_LINE];
+		struct PcBatch* const b = running(pc);
+		uint16_t key;
+		if (!d->started) {
+			d->started = 1;
+			if (pc->program[0]) {
+				const char* const slash = strrchr(pc->program, '\\');
+				if (slash) {
+					memcpy(d->directory, pc->program, (size_t) (slash - pc->program));
+				}
+				if (start(pc, slash ? slash + 1 : pc->program, "", false) == STARTED) {
+					return;
+				}
+			}
+		} else if (d->pausing) {
+			if (!pcKeyWaiting(pc, &key)) {
+				break;
+			}
+			pcKeyTaken(pc);
+			d->pausing = 0;
+			pcPrint(pc, "\n");
+		} else if (b) {
+			if (!batchLine(pc, b, line)) {
+				d->batch--;
+				continue;
+			}
+			expand(pc, line, full);
+			const char* at = skip(full);
+			bool const quiet = *at == '@';
+			at += quiet;
+			if (d->echo && !quiet && *at && *at != ':') {
+				where(pc);
+				pcPrint(pc, ">");
+				pcPrint(pc, at);
+				pcPrint(pc, "\n");
+			}
+			if (command(pc, at, false) == STARTED) {
+				return;
+			}
+		} else {
+			if (!d->prompted) {
+				d->prompted = d->echo = 1;
+				uint8_t const mode = bda8(pc, 0x49);
+				if (mode != 2 && mode != 3) {
+					pcSetMode(pc, 3);    // (a program left its own)
+				}
+				pcPrint(pc, bda16(pc, 0x50) & 0xff ? "\n" : "");
+				where(pc);
+				pcPrint(pc, ">");
+			}
+			int const all = pcReadLine(pc, PC_LINE - 2);
+			if (all < 0) {
+				d->prompted = 0;
+				return;
+			}
+			if (!all) {
+				break;
+			}
+			d->prompted = 0;
+			pcPrint(pc, "\n");
+			memcpy(line, d->line, PC_LINE);
+			if (command(pc, line, false) == STARTED) {
+				return;
+			}
+		}
+	}
+	pcServiceAgain(pc, PC_SHELL);
+}

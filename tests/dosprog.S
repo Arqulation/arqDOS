@@ -1,0 +1,231 @@
+/* Copyright (c) 2026 Magnominus
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later */
+// The program dostest runs on our DOS services: each check that fails prints its letter, and the end prints "done".
+// tools/dosprog.sh makes tests/dosprog.h of it, so that a build needs no assembler for the 8086.
+	.code16
+	.arch i8086
+	.intel_syntax noprefix
+	.globl _start
+	.macro check letter, condition
+	mov dl, \letter
+	j\condition 9f
+	call bad
+9:
+	.endm
+	.macro dos function
+	mov ah, \function
+	int 0x21
+	.endm
+_start:
+	cmp byte ptr [0x80], 0
+	je parent
+	// The child: says what it was given, and ends with a code
+	mov dx, offset hello
+	dos 9
+	mov si, 0x81
+	lodsb
+	lodsb
+	sub al, '0'
+	dos 0x4c
+parent:
+	mov sp, offset stack
+	mov bx, offset stack + 15
+	mov cl, 4
+	shr bx, cl
+	dos 0x4a
+	check 'a', nc
+	// Memory: a block, freed, and more than there is
+	mov bx, 0x100
+	dos 0x48
+	check 'b', nc
+	mov es, ax
+	dos 0x49
+	check 'c', nc
+	mov bx, 0xffff
+	dos 0x48
+	check 'd', c
+	cmp ax, 8
+	check 'e', e
+	// A new file: written, sought in, read back
+	mov dx, offset fresh
+	xor cx, cx
+	dos 0x3c
+	check 'f', nc
+	mov bx, ax
+	mov dx, offset text
+	mov cx, 10
+	dos 0x40
+	check 'g', nc
+	mov ax, 0x4200
+	xor cx, cx
+	mov dx, 4
+	int 0x21
+	mov dx, offset buffer
+	mov cx, 100
+	dos 0x3f
+	cmp ax, 6
+	check 'h', e
+	cmp word ptr buffer, 0x3534
+	check 'i', e
+	dos 0x3e
+	check 'j', nc
+	dos 0x3e
+	check 'k', c
+	// One of the player's: its middle changed, and the rest as it was
+	mov dx, offset given
+	mov ax, 0x3d02
+	int 0x21
+	check 'l', nc
+	mov bx, ax
+	mov ax, 0x4200
+	xor cx, cx
+	mov dx, 1500
+	int 0x21
+	mov dx, offset text
+	mov cx, 2
+	dos 0x40
+	mov ax, 0x4200
+	xor cx, cx
+	mov dx, 1499
+	int 0x21
+	mov dx, offset buffer
+	mov cx, 4
+	dos 0x3f
+	cmp word ptr buffer, 0x30db
+	check 'm', e
+	cmp word ptr buffer + 2, 0xde31
+	check 'n', e
+	mov ax, 0x4202
+	xor cx, cx
+	xor dx, dx
+	int 0x21
+	cmp ax, 3000
+	check 'o', e
+	dos 0x3e
+	// Renamed, found under the new name only, and deleted
+	mov dx, offset fresh
+	mov di, offset renamed
+	push ds
+	pop es
+	dos 0x56
+	check 'p', nc
+	mov dx, offset fresh
+	mov ax, 0x3d00
+	int 0x21
+	check 'q', c
+	cmp ax, 2
+	check 'r', e
+	mov dx, offset pattern
+	xor cx, cx
+	dos 0x4e
+	check 's', nc
+	cmp word ptr [0x80 + 0x1e], 0x454e
+	check 't', e
+	cmp word ptr [0x80 + 0x1a], 10
+	check 'u', e
+	dos 0x4f
+	check 'v', c
+	mov dx, offset renamed
+	dos 0x41
+	check 'w', nc
+	// The older way: a record of the player's file by its control block
+	mov si, offset block_name
+	mov di, 0x5c
+	mov ax, 0x2901
+	int 0x21
+	mov dx, 0x5c
+	dos 0x0f
+	or al, al
+	check 'x', e
+	mov dx, offset buffer
+	dos 0x1a
+	mov dx, 0x5c
+	dos 0x14
+	or al, al
+	check 'y', e
+	cmp word ptr buffer + 2, 0x0302
+	check 'z', e
+	// Itself as a child, and its code
+	mov word ptr [parameters + 4], cs
+	mov word ptr [parameters + 8], cs
+	mov word ptr [parameters + 12], cs
+	mov dx, offset itself
+	mov bx, offset parameters
+	mov ax, 0x4b00
+	int 0x21
+	check 'A', nc
+	dos 0x4d
+	cmp ax, 7
+	check 'B', e
+	// The date, and a second by the timer
+	dos 0x2a
+	cmp cx, 1990
+	check 'C', e
+	cmp al, 1
+	check 'D', e
+	dos 0x2c
+	mov bl, dh
+1:	dos 0x2c
+	cmp bl, dh
+	je 1b
+	// The BIOS's picture: a character put and read
+	mov ax, 0x0941
+	mov bx, 0x1e
+	mov cx, 1
+	int 0x10
+	mov ah, 8
+	mov bh, 0
+	int 0x10
+	cmp ax, 0x1e41
+	check 'E', e
+	// A key: none yet, then waited for
+	mov ah, 1
+	int 0x16
+	check 'F', z
+	mov dx, offset prompt
+	dos 9
+	mov ah, 0
+	int 0x16
+	cmp ax, 0x1e61
+	check 'G', e
+	dos 8
+	cmp al, 0
+	check 'H', e
+	dos 8
+	cmp al, 0x48
+	check 'I', e
+	// A line, with a letter taken back
+	mov dx, offset line
+	dos 0x0a
+	cmp word ptr line + 1, 0x4202
+	check 'J', e
+	cmp word ptr line + 3, 0x0d63
+	check 'K', e
+	mov dx, offset end
+	dos 9
+	mov ax, 0x4c03
+	int 0x21
+bad:
+	dos 2
+	ret
+
+hello:	.ascii "child$"
+prompt:	.ascii " key?$"
+end:	.ascii "\r\n done\r\n$"
+fresh:	.asciz "new.txt"
+renamed: .asciz "C:\\SUB\\..\\sub\\newer.txt"
+pattern: .asciz "sub\\*.TXT"
+given:	.asciz "DATA.BIN"
+itself:	.asciz "\\TEST.COM"
+block_name: .asciz " data.bin "
+text:	.ascii "0123456789"
+tail:	.byte 2
+	.ascii " 7\r"
+parameters: .word 0, tail, 0, 0x5c, 0, 0x6c, 0
+line:	.byte 10, 0
+	.space 12
+	.balign 2
+buffer:	.space 256
+	.space 512
+stack:
