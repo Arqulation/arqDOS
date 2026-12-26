@@ -277,10 +277,10 @@ void pcDiskForget(struct Pc* pc) {
 
 void pcDiskLoaded(struct Pc* pc) {
 	struct Disk* const d = diskOf(pc);
-	if (d->magic != DISK_MAGIC || d->version != 1) {
+	if (d->magic != DISK_MAGIC || d->version != 2) {
 		memset(d, 0, PC_DISK_SIZE);
 		d->magic = DISK_MAGIC;
-		d->version = 1;
+		d->version = 2;
 		touch(pc, d, PC_DISK_SIZE);
 		return;
 	}

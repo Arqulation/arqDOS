@@ -12,8 +12,9 @@
 enum {
 	ROOT_PSP = 0x60, DOS_DATA = 0x70, FIRST_BLOCK = 0xb0,
 	LIST = 0x26, CRITICAL_FLAG = 3, IN_DOS = 4, MEDIA = 6, STACK = 0x200,
-	// The first program's image goes at 1000h or above: packed programs of the time fail below 64 KB
-	FIRST_FREE = 0xfee, MEMORY_END = PC_LOW_RAM >> 4,
+	// The 8088's DOS takes about the room a real one did, and the first program's image goes at 1000h; with memory to go high into it is
+	// smaller, and programs packed by EXEPACK, which fail in the first 64 KB, are loaded past them
+	FIRST_FREE = 0xfee, FIRST_HIGH_FREE = 0x500, PACKED_FROM = 0xff0, MEMORY_END = PC_LOW_RAM >> 4,
 	SYSTEM = 8,                      // the owner of DOS's own block
 	C = 2,                           // the drive, from 0
 };
@@ -570,6 +571,29 @@ static uint32_t imageSize(const struct Header* h) {
 	return all > before ? all - before : 0;
 }
 
+// Packed by EXEPACK, whose mark is before its first instruction
+static bool isPacked(struct Pc* pc, int file, const struct Header* h) {
+	uint8_t two[2];
+	uint32_t const at = h->paragraphs * 16u + ((((uint32_t) h->cs << 4) + h->ip - 2) & 0xfffff);
+	return pcDiskRead(pc, file, at, two, 2) == 2 && two[0] == 'R' && two[1] == 'B';
+}
+// Takes what is free below a segment, but for the last of it, so that the next block is past it; how many it took
+static unsigned fillBelow(struct Pc* pc, uint16_t segment, uint16_t* taken, unsigned most) {
+	unsigned count = 0;
+	for (uint16_t at = FIRST_BLOCK; isBlock(pc, at) && at + 1 < segment && count < most; at = (uint16_t) (at + 1 + size(pc, at))) {
+		if (!owner(pc, at)) {
+			join(pc, at);
+			cut(pc, at, (uint16_t) (size(pc, at) < segment - at - 2 ? size(pc, at) : segment - at - 2));
+			put16(pc, at, 1, SYSTEM);
+			taken[count++] = (uint16_t) (at + 1);
+		}
+		if (mark(pc, at) == 'Z') {
+			break;
+		}
+	}
+	return count;
+}
+
 static uint16_t load(struct Pc* pc, int file, const char* path, uint16_t environment, struct Program* p) {
 	struct PcDos* const d = &pc->m.dos;
 	struct PcInfo info;
@@ -617,9 +641,14 @@ static uint16_t load(struct Pc* pc, int file, const char* path, uint16_t environ
 	uint32_t const fixed = 0x10 + (bytes + 15) / 16;
 	uint32_t const least = fixed + (exe ? h.least : 0x10), most = exe && (h.least || h.most) ? fixed + h.most : 0xffff;
 	uint16_t psp;
+	uint16_t taken[16];
+	unsigned const filled = exe && isPacked(pc, file, &h) ? fillBelow(pc, PACKED_FROM, taken, 16) : 0;
 	allocate(pc, 0xffff, SYSTEM, &psp, &largest);
 	uint16_t const paragraphs = most < largest ? (uint16_t) most : largest;
 	error = largest < least ? E_MEMORY : allocate(pc, paragraphs, SYSTEM, &psp, &largest);
+	for (unsigned n = 0; n < filled; n++) {
+		release(pc, taken[n]);
+	}
 	if (error) {
 		release(pc, copy);
 		return error;
@@ -1914,8 +1943,9 @@ void pcDosStart(struct Pc* pc) {
 	}
 	put16(pc, DOS_DATA, LIST + 0x10, 512);
 	put16(pc, DOS_DATA, LIST + 0x20, 0x0503);
-	block(pc, FIRST_BLOCK, 'M', SYSTEM, FIRST_FREE - FIRST_BLOCK - 1);
-	block(pc, FIRST_FREE, 'Z', 0, MEMORY_END - FIRST_FREE - 1);
+	uint16_t const first = pcHasDrivers(pc) ? FIRST_HIGH_FREE : FIRST_FREE;
+	block(pc, FIRST_BLOCK, 'M', SYSTEM, (uint16_t) (first - FIRST_BLOCK - 1));
+	block(pc, first, 'Z', 0, (uint16_t) (MEMORY_END - first - 1));
 	prefix(pc, ROOT_PSP, MEMORY_END, ROOT_PSP, PC_MASTER_ENV);
 	for (unsigned n = 0; n < 5; n++) {
 		put8(pc, ROOT_PSP, 0x18 + n, n < 3 ? 0 : (uint8_t) (n - 2));

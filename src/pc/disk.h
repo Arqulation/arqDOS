@@ -16,8 +16,8 @@ struct Pc;
 
 enum {
 	PC_PATH = 68,                    // a path from the root, "GAME\DATA.BIN": DOS allows 63, and the 0
-	PC_DISK_FILES = 256, PC_DISK_BLOCKS = 1980, PC_DISK_BLOCK = 1024,
-	PC_DISK_SIZE = 2 << 20,
+	PC_DISK_FILES = 256, PC_DISK_BLOCKS = 4000, PC_DISK_BLOCK = 1024,
+	PC_DISK_SIZE = 4 << 20,
 	PC_DIRECTORY = 0x10,             // the attribute
 	PC_DISK_DATE = 10 << 9 | 1 << 5 | 1,   // the player's files': 1 January 1990
 };
