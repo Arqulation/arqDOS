@@ -62,6 +62,15 @@ struct PcKeyboard {
 	uint8_t down[11];                // a bit for each key held
 };
 
+// The Game Control Adapter with one joystick, or neither
+struct PcJoystick {
+	uint64_t fired;                  // when a program last asked for the positions
+	uint8_t there, asked;
+	uint8_t x, y;                    // 0 to 255, left and up first
+	uint8_t buttons;                 // a bit for each of the two, held
+	uint8_t reserved[3];
+};
+
 // What a save state has besides the memory: flat, with nothing in it that points outside
 struct PcState {
 	uint64_t clock;                  // since power-on; between frames up to an instruction past the last one's end
@@ -78,6 +87,7 @@ struct PcState {
 	struct PcEga ega;
 	struct PcDos dos;
 	struct PcSpeaker speaker;
+	struct PcJoystick joystick;
 	uint8_t pages[4];                // the DMA channels' address bits 16-19
 	uint8_t nmiOn;
 	uint8_t card;                    // which of the two is there
@@ -113,6 +123,9 @@ void pcPower(struct Pc* pc);
 void pcRunFrame(struct Pc* pc);
 // A key goes down or up, between frames, by the code the XT's keyboard gives it (1 to 53h)
 void pcKey(struct Pc* pc, uint8_t code, bool down);
+
+// The joystick, between frames; without one there's no adapter either
+void pcJoystick(struct Pc* pc, bool there, uint8_t x, uint8_t y, uint8_t buttons);
 
 extern uint8_t const pcFont[256][8], pcFontTall[256][14];
 extern uint32_t const pcColors[16];

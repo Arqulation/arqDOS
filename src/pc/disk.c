@@ -162,7 +162,7 @@ static bool give(struct Pc* pc, const char* name, uint32_t file, uint32_t size) 
 static int rank(const struct Pc* pc, const char* path) {
 	static const char* const tools[] = { "SETUP", "INSTALL", "CONFIG", "SETSOUND", "SOUND", "README", "UNINST", "CATALOG", "ORDER",
 		"HELPME", "VIEW", "DOS4GW", "CWSDPMI", "LOADFIX", "UNIVBE", "PKUNZIP", "INST",
-		"BASIC", "GWBASIC", "QBASIC" };
+		"BASIC", "GWBASIC", "QBASIC", "MONO", "HERC", "MANUAL" };
 	const char* const slash = strrchr(path, '\\');
 	const char* const name = slash ? slash + 1 : path;
 	const char* const dot = strrchr(name, '.');
@@ -183,7 +183,7 @@ static int rank(const struct Pc* pc, const char* path) {
 			folder--;
 		}
 		unsigned const length = (unsigned) (dot - name);
-		value += length <= (unsigned) (slash - folder) && !strncmp(folder, name, length < 4 ? length : 4) ? 20 : 0;
+		value += length <= (unsigned) (slash - folder) && !strncmp(folder, name, length < 4 ? length : 4) ? 20 : *folder == *name ? 3 : 0;
 	}
 	size_t const stem = (size_t) (dot - path) + 1;
 	int beside = -1;

@@ -160,6 +160,26 @@ void pcKey(struct Pc* pc, uint8_t code, bool down) {
 	keyboardSend(&pc->m, pc->m.clock);
 }
 
+// --- The joystick. Each position is a resistance of 0 to 100 kilohms, and its bit is up for 24.2 us and 0.011 us an ohm after a
+// write to the port. The second joystick's never comes down again, with nothing there to charge it.
+
+void pcJoystick(struct Pc* pc, bool there, uint8_t x, uint8_t y, uint8_t buttons) {
+	struct PcJoystick* const j = &pc->m.joystick;
+	j->there = there;
+	j->x = x;
+	j->y = y;
+	j->buttons = buttons & 3;
+}
+
+static uint8_t joystickIn(const struct PcJoystick* j) {
+	if (!j->there) {
+		return 0xff;
+	}
+	uint64_t const since = now - j->fired;
+	bool const x = j->asked && since < 346 + j->x * 15750u / 255, y = j->asked && since < 346 + j->y * 15750u / 255;
+	return (uint8_t) (0xc0 | (~j->buttons & 3) << 4 | (j->asked ? 0x0c : 0) | y << 1 | x);
+}
+
 // --- What is due
 
 // The DMA controller takes the bus after the cycle that's on it. (The refresh is the only one there is yet.)
@@ -252,6 +272,7 @@ static uint8_t in(uint16_t port) {
 	case 1: data = i8259Read(&m->pic, port & 1); break;
 	case 2: data = i8253Read(&m->pit, port & 3); break;
 	case 3: data = i8255Read(&m->ppi, port & 3, (port & 3) == 0 ? m->keyboard.latch : (port & 3) == 2 ? portC(m) : 0xff); break;
+	case 16: data = (port & 0x3ff) == 0x201 ? joystickIn(&m->joystick) : 0xff; break;
 	case 29: case 30:
 		if (pcHasEga(on)) {
 			pcEgaRun(on, now);
@@ -297,6 +318,12 @@ static void out(uint16_t port, uint8_t data) {
 			m->cpu = cpu;
 			pcService(on, pcServiceAt(cpu.ip));
 			cpu = m->cpu;
+		}
+		break;
+	case 16:
+		if ((port & 0x3ff) == 0x201) {
+			m->joystick.fired = now;
+			m->joystick.asked = 1;
 		}
 		break;
 	case 29: case 30:
@@ -379,6 +406,12 @@ void pcBoardLoaded(struct Pc* pc) {
 		pcCgaLoaded(pc);
 	}
 	pcSpeakerLoaded(pc);
+	struct PcJoystick* const j = &m->joystick;
+	j->there = j->there != 0;
+	j->asked = j->asked != 0;
+	j->buttons &= 3;
+	j->fired = j->fired <= m->clock ? j->fired : m->clock;
+	memset(j->reserved, 0, sizeof(j->reserved));
 	m->timed = m->clock / PC_TIMER_CLOCK;
 	if (m->busFree && (m->busFree <= m->clock || m->busFree - m->clock > 1000)) {
 		m->busFree = 0;

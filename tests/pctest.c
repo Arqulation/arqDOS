@@ -147,6 +147,39 @@ static uint32_t expected(unsigned mode, unsigned x, unsigned y, bool blink, bool
 	return mode == 2 ? rgb[four[byte >> (6 - x / 2 % 4 * 2) & 3]] : rgb[byte >> (7 - x % 8) & 1 ? 14 : 0];
 }
 
+// The joystick's times as a program sees them, by the timer: out 201h, then in until its bit falls
+static void joystick(void) {
+	static uint8_t const code[] = {
+		0xfa, 0xba, 0x01, 0x02,                                      // cli; mov dx,201h
+		0x31, 0xc9, 0xee,                                            // again: xor cx,cx; out dx,al
+		0x41, 0xec, 0x84, 0xc4, 0x75, 0xfa,                          // wait: inc cx; in al,dx; test ah,al; jnz wait
+		0x2e, 0x89, 0x0e, 0x40, 0x00, 0xeb, 0xef,                    // mov cs:[40h],cx; jmp again
+	};
+	unsigned counts[3][2];
+	for (unsigned n = 0; n < 6; n++) {
+		static uint8_t const at[3] = { 0, 128, 255 };
+		pcPower(&pc);
+		for (unsigned b = 0; b < sizeof(code); b++) {
+			pcWrite8(&pc, 0x20000 + b, code[b]);
+		}
+		pc.m.cpu.s[X86_CS] = 0x2000;
+		pc.m.cpu.base[X86_CS] = 0x20000;
+		pc.m.cpu.ip = 0;
+		pc.m.cpu.r[X86_AX] = (n & 1 ? 2 : 1) << 8;
+		pcJoystick(&pc, true, n & 1 ? 7 : at[n >> 1], n & 1 ? at[n >> 1] : 7, 0);
+		pcRunFrame(&pc);
+		pcRunFrame(&pc);
+		counts[n >> 1][n & 1] = pcRead8(&pc, 0x20040) | (unsigned) pcRead8(&pc, 0x20041) << 8;
+	}
+	printf("the joystick's counts: %u, %u, %u\n", counts[0][0], counts[1][0], counts[2][0]);
+	for (unsigned n = 0; n < 3; n++) {
+		CHECK(counts[n][0] >= 1 && counts[n][0] - counts[n][1] + 1 < 3);
+	}
+	// 24.2 us, 576 and 1124 are as 1 to 24 to 46, with a loop of about 10 us
+	CHECK(counts[1][0] > 45 && counts[1][0] < 75 && counts[2][0] > 2 * counts[1][0] - 8 && counts[2][0] < 2 * counts[1][0] + 4);
+	pcJoystick(&pc, false, 0, 0, 0);
+}
+
 static void pictures(void) {
 	static uint8_t const start[] = { 0xea, 0x00, 0x00, 0x00, 0xf0 };
 	// cli; mov si,300h; mov cx,38; next: cs lodsw; mov dx,ax; cs lodsb; out dx,al; loop next; again: hlt; jmp again
@@ -276,6 +309,7 @@ int main(int argc, char** argv) {
 	}
 	board();
 	pictures();
+	joystick();
 	speaker();
 	// pctest <frames>: only so many frames of that program with 80 columns shown, to time
 	if (argc > 1) {

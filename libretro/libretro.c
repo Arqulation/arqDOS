@@ -180,6 +180,8 @@ static struct retro_core_option_v2_definition optionDefinitions[] = {
 		"system", { { "ega", "EGA" }, { "cga", "CGA" }, { NULL, NULL } }, "ega" },
 	{ "arq_dos_osk", "On-Screen Keyboard", NULL, "Select opens a keyboard on the screen. A presses a key, Y holds it down, L and R change the page.", NULL,
 		"input", { { "enabled", "On" }, { "disabled", "Off" }, { NULL, NULL } }, "enabled" },
+	{ "arq_dos_joystick", "Joystick", NULL, "Plugs in a joystick: controller 1's left stick and D-pad move it, and A and B are its buttons instead of keys. Some games ask for it to be centered at their start.", NULL,
+		"input", { { "disabled", "Off" }, { "enabled", "On" }, { NULL, NULL } }, "disabled" },
 	{ "arq_dos_key_up", "Key for D-Pad Up", "D-Pad Up", "The key controller 1's D-pad's up presses.", NULL, "input_keys", { { NULL, NULL } }, "Up" },
 	{ "arq_dos_key_down", "Key for D-Pad Down", "D-Pad Down", "The key controller 1's D-pad's down presses.", NULL, "input_keys", { { NULL, NULL } }, "Down" },
 	{ "arq_dos_key_left", "Key for D-Pad Left", "D-Pad Left", "The key controller 1's D-pad's left presses.", NULL, "input_keys", { { NULL, NULL } }, "Left" },
@@ -217,6 +219,8 @@ static const struct { unsigned id; const char* option; int key; } buttons[] = {
 };
 enum { BUTTONS = sizeof(buttons) / sizeof(*buttons) };
 static int buttonKeys[BUTTONS];
+static bool joystick;
+enum { JOYSTICK_BUTTONS = 6 };        // (the first of the buttons are the joystick's when it's there)
 
 static void giveOptions(void) {
 	keysOptions(optionDefinitions, "arq_dos_key_", keyNames);
@@ -228,12 +232,20 @@ static void readOptions(void) {
 	pc.card = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &video) && video.value && !strcmp(video.value, "cga") ? PC_CARD_CGA : PC_CARD_EGA;
 	struct retro_variable osk = { "arq_dos_osk", NULL };
 	bool const wanted = !environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &osk) || !osk.value || strcmp(osk.value, "disabled");
+	struct retro_variable stick = { "arq_dos_joystick", NULL };
+	joystick = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &stick) && stick.value && !strcmp(stick.value, "enabled");
 	static const struct OskPage* const pages[] = { &keyboardPage, &numberPage };
 	oskUse(pages, wanted ? 2 : 0);
-	static struct retro_input_descriptor d[BUTTONS + 2];
+	static struct retro_input_descriptor d[BUTTONS + 4];
 	static char texts[BUTTONS][24];
 	unsigned count = 0;
+	static char const* const stickTexts[JOYSTICK_BUTTONS] = { "Joystick Up", "Joystick Down", "Joystick Left", "Joystick Right", "Joystick Button 1", "Joystick Button 2" };
 	for (unsigned n = 0; n < BUTTONS; n++) {
+		if (joystick && n < JOYSTICK_BUTTONS) {
+			buttonKeys[n] = 0;
+			d[count++] = (struct retro_input_descriptor) { 0, RETRO_DEVICE_JOYPAD, 0, buttons[n].id, stickTexts[n] };
+			continue;
+		}
 		buttonKeys[n] = keysOption(environ_cb, buttons[n].option, keyNames, buttons[n].key);
 		for (const struct KeysName* k = keyNames; k->name; k++) {
 			if (k->key == buttonKeys[n]) {
@@ -275,6 +287,22 @@ static void readPad(void) {
 }
 
 static unsigned height = PC_HEIGHT;   // what the frontend knows of
+
+// The D-pad moves the joystick all the way
+static uint8_t axis(unsigned id, unsigned less, unsigned more) {
+	int at = input_state_cb(0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT, id);
+	at = button(less) ? -32768 : button(more) ? 32767 : at;
+	return (uint8_t) ((at + 32768) >> 8);
+}
+static void readJoystick(void) {
+	if (!joystick || oskTakesPad()) {
+		pcJoystick(&pc, joystick, 128, 128, 0);
+		return;
+	}
+	pcJoystick(&pc, true, axis(RETRO_DEVICE_ID_ANALOG_X, RETRO_DEVICE_ID_JOYPAD_LEFT, RETRO_DEVICE_ID_JOYPAD_RIGHT),
+		axis(RETRO_DEVICE_ID_ANALOG_Y, RETRO_DEVICE_ID_JOYPAD_UP, RETRO_DEVICE_ID_JOYPAD_DOWN),
+		(uint8_t) (button(RETRO_DEVICE_ID_JOYPAD_A) | button(RETRO_DEVICE_ID_JOYPAD_B) << 1));
+}
 
 // The keyboard is drawn in 16 bits a dot, so the picture goes there and back while it's open
 static void drawOsk(void) {
@@ -366,6 +394,7 @@ void retro_run(void) {
 	}
 	input_poll_cb();
 	readKeys();
+	readJoystick();
 	pcRunFrame(&pc);
 	audio_batch_cb(pc.sound, pc.soundCount);
 	drawOsk();

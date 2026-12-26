@@ -333,7 +333,7 @@ void pcService(struct Pc* pc, int service) {
 	case PC_TIMER: timer(pc); break;
 	case PC_KEYBOARD: keyboard(pc); break;
 	case PC_VIDEO: pcVideo(pc); break;
-	case PC_EQUIPMENT: AX = bda16(pc, 0x10); break;
+	case PC_EQUIPMENT: AX = (uint16_t) (bda16(pc, 0x10) | pc->m.joystick.there << 12); break;
 	case PC_MEMORY: AX = bda16(pc, 0x13); break;
 	case PC_DISKS:
 		// No drive answers yet; the DOS services don't need one
@@ -344,6 +344,19 @@ void pcService(struct Pc* pc, int service) {
 	case PC_SERIAL: AX = 0x8000; break;          // timed out
 	case PC_PRINTER: AH = 0x01; break;
 	case PC_CASSETTE:
+		if (AH == 0x84 && DX < 2) {
+			// (IBM's range for a joystick of 250 kilohms is 0 to 416, so these are 0 to 166)
+			struct PcJoystick const* const j = &pc->m.joystick;
+			if (DX == 0) {
+				AL = j->there ? (uint8_t) (0xc0 | (~j->buttons & 3) << 4) : 0;
+			} else {
+				AX = j->there ? (uint16_t) (j->x * 166 / 255) : 0;
+				BX = j->there ? (uint16_t) (j->y * 166 / 255) : 0;
+				CX = DX = 0;
+			}
+			setFlag(pc, X86_CF, false);
+			break;
+		}
 		AH = 0x86;
 		setFlag(pc, X86_CF, true);
 		break;

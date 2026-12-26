@@ -20,7 +20,8 @@ The BIOS and DOS services (`bios.c`, `video.c`, `dos.c`, `shell.c`) are C, calle
 files are drive C (`disk.c`); what a program changes lies over them, behind the PC's memory, so it's in the save states, and is the
 frontend's save file. A batch file, .COM or .EXE starts from a zip, and there's a prompt when it ends. Services take no emulated time
 beyond their routines, so files load at once. The speaker's sound is
-added up exactly from the timer's output. Not there yet: sectors (INT 13h, 25h), a joystick.
+added up exactly from the timer's output. A joystick can be plugged in, by IBM's timings. Not there
+yet: sectors (INT 13h, 25h).
 
 The EGA (`src/pc/ega.c`) has 256 KB and an Enhanced Color Display, with BIOS services and a 14-line font of our own, made from the
 8-line one. It is the default: of 24 small games from 1981 to 1987, 23 look the same on both cards, and later ones have 16 colours.
