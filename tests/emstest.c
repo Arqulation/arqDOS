@@ -81,13 +81,14 @@ static bool readFile(void* from, unsigned n, uint32_t at, void* to, uint32_t cou
 	return true;
 }
 
-static bool says(uint8_t processor, const char* what) {
+static bool says(uint8_t processor, const char* what, bool noEms) {
 	static struct Pc pc;
 	struct PcContent const content = { .count = 1, .name = name, .size = size, .read = readFile };
 	if (!pcCreate(&pc, 4 << 20) || !pcDiskGive(&pc, &content)) {
 		return false;
 	}
 	pc.processor = processor;
+	pc.noEms = noEms;
 	pc.card = processor == PC_80386 ? PC_CARD_CGA : PC_CARD_VGA;
 	pcPower(&pc);
 	uint8_t* const state = malloc(pcStateSize(&pc));
@@ -119,9 +120,10 @@ static bool says(uint8_t processor, const char* what) {
 int main(void) {
 	bool good = true;
 	for (uint8_t n = PC_80286; n <= PC_80486; n++) {
-		good = says(n, "ems works") && good;
+		good = says(n, "ems works", false) && good;
 	}
-	good = says(PC_8088, "ems bad 00") && good;
+	good = says(PC_80386, "ems bad 00", true) && good;   // (left out, as some programs want it)
+	good = says(PC_8088, "ems bad 00", false) && good;
 	puts(good ? "OK" : "FAILED");
 	return !good;
 }

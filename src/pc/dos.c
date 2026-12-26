@@ -17,6 +17,7 @@ enum {
 	SYSTEM = 8,                      // the owner of DOS's own block
 	C = 2,                           // the drive, from 0
 };
+enum { DISK_CLUSTERS = 32000 };
 enum { FILE_, CON, NUL, AUX, PRN, EMM };  // PcOpen.device
 enum {
 	E_FUNCTION = 1, E_FILE, E_PATH, E_HANDLES, E_ACCESS, E_HANDLE, E_BLOCKS, E_MEMORY, E_BLOCK, E_ENVIRONMENT, E_FORMAT, E_MODE,
@@ -210,7 +211,7 @@ static uint8_t deviceOf(const struct Pc* pc, const char* path) {
 	size_t const length = strcspn(name, ".");
 	for (unsigned n = 0; n < sizeof(devices) / sizeof(*devices); n++) {
 		if (length == strlen(devices[n].name) && !memcmp(name, devices[n].name, length)) {
-			return devices[n].device != EMM || pcHasDrivers(pc) ? devices[n].device : FILE_;
+			return devices[n].device != EMM || pcHasEms(pc) ? devices[n].device : FILE_;
 		}
 	}
 	return FILE_;
@@ -1541,7 +1542,7 @@ static void dos(struct Pc* pc) {
 	case 0x1b: case 0x1c:
 		AL = 2;
 		CX = 512;
-		DX = 32000;
+		DX = DISK_CLUSTERS;
 		setSegment(pc, X86_DS, DOS_DATA);
 		BX = MEDIA;
 		break;
@@ -1648,7 +1649,7 @@ static void dos(struct Pc* pc) {
 		AX = PC_DISK_BLOCK / 512;
 		BX = (uint16_t) (pcDiskFree(pc) / PC_DISK_BLOCK);
 		CX = 512;
-		DX = 32000;
+		DX = DISK_CLUSTERS;
 		break;
 	case 0x37:
 		if (AL == 0) {
@@ -1837,6 +1838,25 @@ static void dos(struct Pc* pc) {
 	}
 }
 
+// There are no sectors under these files but the first, which says how large the disk is: programs tell one PC from another by it
+static void readSector(struct Pc* pc) {
+	bool const large = CX == 0xffff;
+	uint32_t const sector = large ? get16(pc, SEG(X86_DS), BX) | (uint32_t) get16(pc, SEG(X86_DS), BX + 2u) << 16 : DX;
+	unsigned const count = large ? get16(pc, SEG(X86_DS), BX + 4u) : CX;
+	uint16_t const segment = large ? get16(pc, SEG(X86_DS), BX + 8u) : SEG(X86_DS), at = large ? get16(pc, SEG(X86_DS), BX + 6u) : BX;
+	static uint8_t const first[] = {
+		0xeb, 0x3c, 0x90, 'A', 'R', 'Q', 'D', 'O', 'S', ' ', ' ', 0x00, 0x02, PC_DISK_BLOCK / 512, 0x01, 0x00, 0x02, 0x00, 0x02,
+		DISK_CLUSTERS * (PC_DISK_BLOCK / 512) & 0xff, DISK_CLUSTERS * (PC_DISK_BLOCK / 512) >> 8, 0xf8, 0x7d, 0x00, 0x3f, 0x00, 0x10, 0x00,
+		0, 0, 0, 0, 0, 0, 0, 0, 0x80, 0, 0x29, 0, 0, 0, 0, 'N', 'O', ' ', 'N', 'A', 'M', 'E', ' ', ' ', ' ', ' ', 'F', 'A', 'T', '1', '6', ' ', ' ', ' ',
+	};
+	bool const good = AL == C && !sector && count == 1;
+	for (unsigned n = 0; n < 512 && good; n++) {
+		put8(pc, segment, at + n, n < sizeof(first) ? first[n] : n == 510 ? 0x55 : n == 511 ? 0xaa : 0);
+	}
+	AX = good ? 0 : AL != C ? 0x0201 : 0x0408;
+	setFlag(pc, X86_CF, !good);
+}
+
 void pcDosService(struct Pc* pc, int service) {
 	switch (service) {
 	case PC_DOS: dos(pc); break;
@@ -1848,8 +1868,9 @@ void pcDosService(struct Pc* pc, int service) {
 		terminate(pc, 0, 1, 0);
 		break;
 	case PC_FAST_OUT: typeOut(pc, AL); break;
-	case PC_ABSOLUTE:
-		AX = 0x0207;                 // (there are no sectors under these files)
+	case PC_ABSOLUTE: readSector(pc); break;
+	case PC_ABSOLUTE_WRITE:
+		AX = 0x0300;                 // write-protected
 		pc->m.cpu.flags |= X86_CF;
 		break;
 	default: break;

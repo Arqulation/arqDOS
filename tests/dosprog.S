@@ -234,6 +234,32 @@ parent:
 	check 'J', e
 	cmp word ptr line + 3, 0x0d63
 	check 'K', e
+	// The disk's first sector, both ways, and one there isn't
+	mov al, 2
+	mov bx, offset buffer
+	mov cx, 1
+	xor dx, dx
+	int 0x25
+	pop dx
+	check 'N', nc
+	cmp word ptr buffer + 510, 0xaa55
+	check 'O', e
+	mov word ptr buffer + 510, 0
+	mov word ptr packet + 8, ds
+	mov al, 2
+	mov bx, offset packet
+	mov cx, 0xffff
+	int 0x25
+	pop dx
+	check 'P', nc
+	cmp word ptr buffer + 510, 0xaa55
+	check 'Q', e
+	mov al, 2
+	mov cx, 1
+	mov dx, 1
+	int 0x25
+	pop dx
+	check 'R', c
 	mov dx, offset end
 	dos 9
 	mov ax, 0x4c03
@@ -260,12 +286,13 @@ block_name: .asciz " data.bin "
 text:	.ascii "0123456789"
 tail:	.byte 2
 	.ascii " 7\r"
+packet:	.word 0, 0, 1, buffer, 0
 parameters: .word 0, tail, 0, 0x5c, 0, 0x6c, 0
 hooked:	.byte 0
 ticks:	.word 0, 0
 line:	.byte 10, 0
 	.space 12
 	.balign 2
-buffer:	.space 256
+buffer:	.space 512
 	.space 512
 stack:

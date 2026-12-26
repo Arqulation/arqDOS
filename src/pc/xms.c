@@ -19,6 +19,7 @@ static uint32_t extended(const struct Pc* pc) { return pc->m.processor == PC_808
 
 void pcXmsStart(struct Pc* pc) {
 	memset(&pc->m.xms, 0, sizeof(pc->m.xms));
+	pc->m.xms.noEms = pc->noEms;
 	pc->m.gate.a20 = 0;
 }
 

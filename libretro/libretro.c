@@ -180,6 +180,8 @@ static struct retro_core_option_v2_category categories[] = {
 static struct retro_core_option_v2_definition optionDefinitions[] = {
 	{ "arq_dos_cpu", "Processor", NULL, "The 8088 is the first PC's, and early games are timed for it. The others are much faster, for later ones, and some games need the 80386 or 80486. The 66 MHz one takes a fast device. Applies on Restart. The 80286 also has 4 MB of memory, and the 80386 and 80486 16 MB, when chosen before the game is opened.", NULL,
 		"system", { { "8088", "8088 (4.77 MHz)" }, { "80286", "80286 (8 MHz)" }, { "80386", "80386 (33 MHz)" }, { "80486", "80486 DX (33 MHz)" }, { "80486dx2", "80486 DX2 (66 MHz)" }, { NULL, NULL } }, "8088" },
+	{ "arq_dos_ems", "Expanded Memory", NULL, "Many games from about 1988 to 1994 use it, but a few refuse to start while it is there. Turn it off for those. Not for the 8088. Applies on Restart.", NULL,
+		"system", { { "enabled", "On" }, { "disabled", "Off" }, { NULL, NULL } }, "enabled" },
 	{ "arq_dos_video", "Graphics Card", NULL, "VGA has 256 colors and up to 640x480, and shows nearly all EGA and CGA games too. EGA has 16 colors and takes less work. CGA has 4 colors, and suits a few early games better. Applies on Restart.", NULL,
 		"system", { { "vga", "VGA" }, { "ega", "EGA" }, { "cga", "CGA" }, { NULL, NULL } }, "vga" },
 	{ "arq_dos_cga_display", "CGA Display", NULL, "Composite shows the CGA as a television did. Some early games are made for its extra colors. Only for the CGA Graphics Card.", NULL,
@@ -246,6 +248,8 @@ static uint8_t chosenProcessor(void) {
 }
 static void readOptions(void) {
 	pc.processor = chosenProcessor();
+	struct retro_variable ems = { "arq_dos_ems", NULL };
+	pc.noEms = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &ems) && ems.value && !strcmp(ems.value, "disabled");
 	struct retro_variable video = { "arq_dos_video", NULL };
 	bool const given = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &video) && video.value;
 	pc.card = given && !strcmp(video.value, "cga") ? PC_CARD_CGA : given && !strcmp(video.value, "ega") ? PC_CARD_EGA : PC_CARD_VGA;

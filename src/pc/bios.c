@@ -43,6 +43,7 @@ void pcServiceRom(uint8_t* rom) {
 		routine(rom, n, plain, sizeof(plain));
 	}
 	routine(rom, PC_ABSOLUTE, absolute, sizeof(absolute));
+	routine(rom, PC_ABSOLUTE_WRITE, absolute, sizeof(absolute));
 	static uint8_t const mouse[] = {
 		// (The service leaves an address on the stack: the program's routine, which returns to the next one, or that itself)
 		0x50, 0x53, 0x51, 0x52, 0x56, 0x57, 0x55, 0x1e, 0x06, 0xfc,          // push ax, bx, cx, dx, si, di, bp, ds, es; cld
@@ -121,7 +122,7 @@ static void boot(struct Pc* pc) {
 		{ 0x00, PC_DIVIDE }, { 0x08, PC_TIMER }, { 0x09, PC_KEYBOARD }, { 0x10, PC_VIDEO }, { 0x11, PC_EQUIPMENT }, { 0x12, PC_MEMORY },
 		{ 0x13, PC_DISKS }, { 0x14, PC_SERIAL }, { 0x15, PC_CASSETTE }, { 0x16, PC_KEYS }, { 0x17, PC_PRINTER }, { 0x18, PC_BOOT },
 		{ 0x19, PC_BOOT }, { 0x1a, PC_TIME }, { 0x20, PC_DOS_END }, { 0x21, PC_DOS }, { 0x22, PC_SHELL }, { 0x23, PC_DOS_BREAK },
-		{ 0x24, PC_CRITICAL }, { 0x25, PC_ABSOLUTE }, { 0x26, PC_ABSOLUTE }, { 0x27, PC_DOS_STAY }, { 0x29, PC_FAST_OUT }, { 0x2f, PC_MULTIPLEX },
+		{ 0x24, PC_CRITICAL }, { 0x25, PC_ABSOLUTE }, { 0x26, PC_ABSOLUTE_WRITE }, { 0x27, PC_DOS_STAY }, { 0x29, PC_FAST_OUT }, { 0x2f, PC_MULTIPLEX },
 		{ 0x0c, PC_MOUSE_IRQ }, { 0x33, PC_MOUSE }, { 0x75, PC_MATHS },
 	};
 	if (resume(pc)) {
@@ -142,7 +143,7 @@ static void boot(struct Pc* pc) {
 	for (unsigned n = 0; n < sizeof(vectors) / sizeof(*vectors); n++) {
 		vector(pc, vectors[n][0], vectors[n][1]);
 	}
-	if (pcHasDrivers(pc)) {
+	if (pcHasEms(pc)) {
 		put16(pc, 0, 0x67 * 4, 0);
 		put16(pc, 0, 0x67 * 4 + 2, (PC_ROM + EMS_AT) >> 4);
 	}
