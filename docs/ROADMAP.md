@@ -28,9 +28,13 @@ The EGA (`src/pc/ega.c`) has 256 KB and an Enhanced Color Display, with BIOS ser
 Its memory has no waits yet, and a monochrome display, blinking graphics and the light pen are missing.
 
 The 80286 (`cpu/x86/x86p.inc` in Arqulators) can be chosen in the 8088's place, as on the cards sold for the XT: 8 MHz with one wait
-state. It runs an instruction at a time by Intel's clocks, and has real mode only so far. Of the 1,478,000 tests of a measured one
+state. It runs an instruction at a time by Intel's clocks. Of the 1,478,000 tests of a measured one
 all but two give the same registers, flags and memory, undefined flags included; in those two the recording leaves out or misreads
 memory. Its clocks are within 0.1 of the recordings' on average, less their start.
+
+Its protected mode is in the CPU, by the manual's lists of checks, with a test of our own (`tests/prottest.c`) as no measured one
+covers it. No program can use it yet: the board has 1 MB, address line 20 held low, and nothing that resets the CPU alone. LOADALL and
+the 80287 aren't there. A task switch to a state segment that is too short faults in the old task, where the manual says both.
 
 ## The design
 
@@ -66,7 +70,8 @@ Check: small games start from a zip, answer keys, and give the same frames on bo
 
 ## 2. The 386 and 486
 
-1. Protected mode on the 286 and 386: descriptors, privilege, task switches, faults.
+1. Protected mode on the 286 and 386: descriptors, privilege, task switches, faults. (The 286's CPU is done. Next the board:
+   memory past 1 MB, address line 20, the reset out of protected mode, and the BIOS's calls for them.)
 2. Paging, virtual 8086 mode, the 387 and the 486's FPU with 80-bit results.
 3. XMS, EMS and a DPMI host.
 4. VGA, by its registers: unchained modes, split screen, panning, palette changes in the frame.
