@@ -33,8 +33,13 @@ all but two give the same registers, flags and memory, undefined flags included;
 memory. Its clocks are within 0.1 of the recordings' on average, less their start.
 
 Its protected mode is in the CPU, by the manual's lists of checks, with a test of our own (`tests/prottest.c`) as no measured one
-covers it. No program can use it yet: the board has 1 MB, address line 20 held low, and nothing that resets the CPU alone. LOADALL and
-the 80287 aren't there. A task switch to a state segment that is too short faults in the old task, where the manual says both.
+covers it. LOADALL and the 80287 aren't there. With the 80286 the PC has 4 MB, if it was chosen
+before the game was opened: the memory is in the save states, whose size can't change while a game is open. Address line 20 opens by
+the keyboard controller's port, port 92h, or our XMS driver, and a reset of the CPU alone goes on where the program said, as on a PC
+AT; the rest is still an XT, its model byte too. INT 15h has functions 87h and 88h, not 89h. The driver takes the memory when a program
+first asks for it, and from then on 88h says there is none, as with a real one. `tests/highprog.S` tries all of this.
+
+A task switch to a state segment that is too short faults in the old task, where the manual says both.
 
 ## The design
 
@@ -70,10 +75,9 @@ Check: small games start from a zip, answer keys, and give the same frames on bo
 
 ## 2. The 386 and 486
 
-1. Protected mode on the 286 and 386: descriptors, privilege, task switches, faults. (The 286's CPU is done. Next the board:
-   memory past 1 MB, address line 20, the reset out of protected mode, and the BIOS's calls for them.)
+1. Protected mode on the 286 and 386: descriptors, privilege, task switches, faults. (The 286's is done.)
 2. Paging, virtual 8086 mode, the 387 and the 486's FPU with 80-bit results.
-3. XMS, EMS and a DPMI host.
+3. XMS, EMS and a DPMI host. (XMS 2.0 is done, but for upper memory blocks.)
 4. VGA, by its registers: unchained modes, split screen, panning, palette changes in the frame.
 
 Check: a protected-mode CPU test program, then games that use DOS extenders.
