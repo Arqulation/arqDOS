@@ -18,7 +18,7 @@ x86 devices. Games over the whole DOS catalogue decide what matters, not every P
 Left out: the Pentium II and later, later graphics accelerators, Windows 9x and newer as something to run, and every
 mainboard and card there was.
 
-**The order from here:** the rest of milestone 2 (VESA, EMS, upper memory, DPMI); the recompiler (6), because a DX2 at 66 MHz and a DX4 at 100 at
+**The order from here:** the rest of milestone 2 (VESA, EMS and upper memory, all done; DPMI only if a program turns up that needs ours); the recompiler (6), because a DX2 at 66 MHz and a DX4 at 100 at
 full speed on small devices come before any Pentium; disks and CDs (4); the older cards and the rest of the sound (1, 3); then 7 and 8.
 
 ## Where it stands
@@ -121,7 +121,8 @@ it works. The DX2 takes a fast device: about real speed on a Retroid Pocket Clas
 
 1. Protected mode on the 286 and 386: descriptors, privilege, task switches, faults. (Done.)
 2. Paging and virtual 8086 mode and the 486's FPU with 80-bit results. (Done.) Perhaps a 387.
-3. XMS, EMS and a DPMI host. (XMS 2.0 is done, but for upper memory blocks.)
+3. XMS, EMS and a DPMI host. (Done: XMS 2.0 with 64 KB of upper memory, and EMS 4.0 with its page frame at D000h, both from the same memory;
+   without EMS functions 55h and 56h, sets of registers, and VCPI. DPMI waits: the programs looked at that need it bring a host of their own.)
 4. VGA, by its registers: unchained modes, split screen, panning, palette changes in the frame. (Done; games of 1990 to 1996 reach
    play on it, others stop for a sound card.)
 5. VESA modes. (Done, `src/pc/vesa.c`: version 2.0 of its BIOS, with the window, all of the memory at E0000000h, and the code for protected mode.
