@@ -169,6 +169,34 @@ parent:
 1:	dos 0x2c
 	cmp bl, dh
 	je 1b
+	// What hooks the timer may use AX, DX and DS
+	mov dx, offset hook
+	mov ax, 0x251c
+	int 0x21
+	mov ax, 0x1234
+	mov dx, 0x5678
+	mov bp, ds
+	xor cx, cx
+2:	mov bx, ds
+	cmp ax, 0x1234
+	jne 3f
+	cmp dx, 0x5678
+	jne 3f
+	cmp bx, bp
+	jne 3f
+	loop 2b
+3:	pushf
+	mov ds, bp
+	mov dx, 0xf000
+	mov ds, dx
+	mov dx, 0xe000 + 21 * 32
+	mov ax, 0x251c
+	int 0x21
+	mov ds, bp
+	popf
+	check 'L', e
+	cmp byte ptr hooked, 5
+	check 'M', a
 	// The BIOS's picture: a character put and read
 	mov ax, 0x0941
 	mov bx, 0x1e
@@ -206,6 +234,12 @@ parent:
 	dos 9
 	mov ax, 0x4c03
 	int 0x21
+hook:
+	inc byte ptr cs:hooked
+	mov ax, 0x40
+	mov ds, ax
+	xor dx, dx
+	iret
 bad:
 	dos 2
 	ret
@@ -223,6 +257,7 @@ text:	.ascii "0123456789"
 tail:	.byte 2
 	.ascii " 7\r"
 parameters: .word 0, tail, 0, 0x5c, 0, 0x6c, 0
+hooked:	.byte 0
 line:	.byte 10, 0
 	.space 12
 	.balign 2

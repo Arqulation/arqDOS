@@ -23,8 +23,10 @@ void pcServiceRom(uint8_t* rom) {
 	static uint8_t const plain[] = { 0xe6, PC_SERVICE_PORT, 0xcf };         // out; iret
 	static uint8_t const absolute[] = { 0xe6, PC_SERVICE_PORT, 0xcb };      // out; retf (the flags stay on the stack)
 	static uint8_t const timer[] = {
-		0xfb, 0xe6, PC_SERVICE_PORT, 0xcd, 0x1c,                             // sti; out; int 1ch
-		0x50, 0xb0, 0x20, 0xe6, 0x20, 0x58, 0xcf,                            // push ax; mov al,20h; out 20h,al; pop ax; iret
+		// (What hooks INT 1Ch may use AX, DX and DS, and finds the BIOS's data in DS)
+		0xfb, 0x1e, 0x50, 0x52, 0xb8, 0x40, 0x00, 0x8e, 0xd8,                // sti; push ds; push ax; push dx; mov ax,40h; mov ds,ax
+		0xe6, PC_SERVICE_PORT, 0xcd, 0x1c,                                   // out; int 1ch
+		0xb0, 0x20, 0xe6, 0x20, 0x5a, 0x58, 0x1f, 0xcf,                      // mov al,20h; out 20h,al; pop dx; pop ax; pop ds; iret
 	};
 	static uint8_t const keyboard[] = {
 		0x50, 0xe4, 0x61, 0x8a, 0xe0, 0xe4, 0x60,                            // push ax; in al,61h; mov ah,al; in al,60h

@@ -82,7 +82,7 @@ int main(void) {
 	CHECK(pcCreate(&pc, 1 << 20) && pcDiskGive(&pc, &content));
 	CHECK(!strcmp(pc.program, "GO.BAT"));
 	pcPower(&pc);
-	frames(150);
+	frames(220);
 	CHECK(strstr(look(), "Hello you GO.BAT\nchild") && strstr(screen, " key?\n"));
 	if (failures) {
 		puts(screen);
@@ -115,7 +115,7 @@ int main(void) {
 	CHECK(file >= 0 && file < PC_DISK_FILES && pcDiskRead(&pc, file, 1499, some, 4) == 4 && !memcmp(some, "\xdb" "01\xde", 4));
 	CHECK(pcDiskFind(&pc, "NEW.TXT") < 0 && pcDiskFind(&pc, "SUB\\NEWER.TXT") < 0);
 	pcPower(&pc);
-	frames(150);
+	frames(220);
 	keys();
 	CHECK(!strcmp(first, look()));
 
