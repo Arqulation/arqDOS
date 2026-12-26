@@ -83,7 +83,8 @@ instructions the chip had fetched already, and 8 are PUSHAD past the end of the 
 differ in flags the manual leaves undefined. Its clocks are the manual's.
 
 Its protected mode, pages, virtual-8086 mode and debug registers follow the manual's lists of checks, with a test of our own
-(`tests/prottest386.c`), as no measured one covers them. The 387 and LOADALL aren't there, nor the misaligned operands' extra clocks.
+(`tests/prottest386.c`), as no measured one covers them. test386.asm, a test ROM for emulators, passes all its stages too; of the 44,926
+results it prints four differ, signed divisions whose quotient is too large, where the recordings show the chip doing as ours does. The 387 and LOADALL aren't there, nor the misaligned operands' extra clocks.
 It can be chosen in the 8088's place like the 80286, at 33 MHz, with 4 MB and no wait states but on the bus. Four games of 1993 to 1995
 with a DOS extender start on it, one with virtual memory, and go on until they want a VGA.
 

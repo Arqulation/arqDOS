@@ -334,6 +334,8 @@ static void system(void) {
 	}
 	fresh(3); AX(D(0)); cpu.r[X86_BX] = 3; RUN("\x63\xd8"); CHECK(cpu.r[X86_AX] == (D(0) | 3) && cpu.flags & X86_ZF);
 	fresh(3); AX(D(3)); cpu.r[X86_BX] = 1; RUN("\x63\xd8"); CHECK(cpu.r[X86_AX] == D(3) && !(cpu.flags & X86_ZF));
+	fresh(3); put(X86_DS, READONLY | 3); word(0x40010, 3); RUN("\x63\x1d\x10\x00\x00\x00"); CHECK(cpu.ip == START + 6 && !(cpu.flags & X86_ZF));       // (nothing to write)
+	FAULTS_WITH(3, put(X86_DS, READONLY | 3); cpu.r[X86_BX] = 3, "\x63\x1d\x10\x00\x00\x00", GP, 0);
 }
 
 static void tasks(void) {
@@ -347,10 +349,11 @@ static void tasks(void) {
 	CHECK(access(T1) == 0x8b && access(T2) == 0xe9 && get(TSS2 + 0x20) == 0x401 && !(get(TSS2 + 0x24) & X86_NT));
 	// To an 80286's task and back
 	fresh(0); AX(0x99999999); RUN("\x9a\x00\x00\x00\x00\xe8\x00");
-	CHECK(cpu.ip == 0x400 && cpu.tr == T3 && !cpu.taskWide && (cpu.r[X86_AX] & 0xffff) == 0x1110 && cpu.s[X86_SS] == S(3) && !cpu.s[X86_FS] && cpu.ldtr == TABLE && get16(TSS3) == T1);
+	CHECK(cpu.ip == 0x400 && cpu.tr == T3 && !cpu.taskWide && cpu.r[X86_AX] == 0xffff1110 && cpu.s[X86_SS] == S(3) && !cpu.s[X86_FS] && cpu.ldtr == TABLE && get16(TSS3) == T1);
 	run(1, 1, "\xcf"); CHECK(cpu.ip == START + 7 && cpu.tr == T1 && cpu.taskWide && cpu.r[X86_AX] == 0x99999999 && access(T3) == 0xe1 && get16(TSS3 + 14) == 0x401);
 	fresh(3); RUN("\xea\x00\x00\x00\x00\xc0\x00");
 	CHECK(cpu.ip == 0x400 && cpu.tr == T2 && !(cpu.flags & X86_NT) && access(T1) == 0x89 && access(T2) == 0xeb && !get16(TSS2));
+	fresh(3); dword(TSS2 + 0x24, 0x202 | X86_NT); RUN("\xea\x00\x00\x00\x00\xa0\x00"); CHECK(cpu.tr == T2 && cpu.flags & X86_NT);       // (as it was saved)
 	fresh(3); gate(IDT + NP * 8, T2, 0, 0, 0x85); AX(ABSENT); RUN("\x8e\xd8");
 	CHECK(cpu.ip == 0x400 && cpu.tr == T2 && top(0) == ABSENT && cpu.r[X86_SP] == 0x7fc && get(TSS + 0x20) == START && get(TSS + 0x24) & X86_RF && get16(TSS2) == T1);
 	// The debug trap bit
@@ -413,6 +416,7 @@ static void paging(void) {
 	PAGED(3, dword(ENTRY(0x45000), 0x60005)); cpu.flags = 3; RUN("\x83\x15\x10\x50\x00\x00\x01"); CHECK(faulted(PF, 7, 3) && (top(3) & 0x8d5) == 1);
 	PAGED(3, dword(ENTRY(0x46000), 0x60005)); cpu.flags = 3; RUN("\x83\x15\xfe\x5f\x00\x00\x01"); CHECK(faulted(PF, 7, 3) && cpu.cr2 == 0x46000 && (top(3) & 0x8d5) == 1);
 	PAGED(3, dword(ENTRY(0x53000), 0)); RUN("\xe8\x00\x00\x00\x00"); CHECK(faulted(PF, 6, 3));
+	PAGED(3, dword(ENTRY(0x52000), 0)); cpu.r[X86_SP] = 0x804; cpu.r[X86_BP] = 7; RUN("\xc8\x00\x10\x00"); CHECK(cpu.ip == HANDLER + PF && top(0) == 6 && top(4) == 0x804 && cpu.r[X86_BP] == 7);      // ENTER, where it ends
 	// The instruction's own page
 	PAGED(3, dword(ENTRY(0x40000), 0)); RUN("\x90"); CHECK(faulted(PF, 4, 3) && cpu.cr2 == 0x40100);
 	PAGED(3, dword(ENTRY(0x41000), 0)); cpu.ip = 0xffe; RUN("\xb8\x01\x00\x00\x00"); CHECK(cpu.ip == HANDLER + PF && top(1) == 0xffe && cpu.cr2 == 0x41000);
