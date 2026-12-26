@@ -110,7 +110,7 @@ Its protected mode, pages, virtual-8086 mode and debug registers follow the manu
 (`tests/prottest386.c`), as no measured one covers them. test386.asm, a test ROM for emulators, passes all its stages too; of the 44,926
 results it prints four differ, signed divisions whose quotient is too large, where the recordings show the chip doing as ours does. A 387 and LOADALL aren't there, nor the misaligned operands' extra clocks.
 It can be chosen in the 8088's place like the 80286, at 33 MHz, with 16 MB and no wait states but on the bus. (With 8 MB a game whose extender
-swaps to drive C ran out of memory, as the changes to that have 2 MB.) Four games of 1993 to 1995
+swaps to drive C ran out of memory, as the changes to that had 2 MB; now 4.) Four games of 1993 to 1995
 with a DOS extender start on it, one with virtual memory, and go on to their pictures.
 
 The 80486 (`x86f.inc`, `x87.inc`) is there as a DX at 33 MHz and a DX2 at 66, with its new instructions, the alignment check, its own clocks as
@@ -122,7 +122,8 @@ it works. The DX2 takes a fast device: about real speed on a Retroid Pocket Clas
 1. Protected mode on the 286 and 386: descriptors, privilege, task switches, faults. (Done.)
 2. Paging and virtual 8086 mode and the 486's FPU with 80-bit results. (Done.) Perhaps a 387.
 3. XMS, EMS and a DPMI host. (Done: XMS 2.0 with 64 KB of upper memory, and EMS 4.0 with its page frame at D000h, both from the same memory;
-   without EMS functions 55h and 56h, sets of registers, and VCPI. DPMI waits: the programs looked at that need it bring a host of their own.)
+   without EMS functions 55h and 56h, sets of registers, and VCPI. Expanded memory can be turned off, for the few programs
+   that refuse to start with it. Programs start at 20 KB, as with a DOS loaded high. DPMI waits: the programs looked at that need it bring a host of their own.)
 4. VGA, by its registers: unchained modes, split screen, panning, palette changes in the frame. (Done; games of 1990 to 1996 reach
    play on it, others stop for a sound card.)
 5. VESA modes. (Done, `src/pc/vesa.c`: version 2.0 of its BIOS, with the window, all of the memory at E0000000h, and the code for protected mode.
@@ -150,7 +151,7 @@ written sectors and files kept beside the saves.
 
 ## 5. A game just starts
 
-What to run in a zip, the machine and its speed. General rules checked over the library, with a table entry
+What to run in a zip, the machine and its speed. A drive D and A, which some zips' starters change to. General rules checked over the library, with a table entry
 only where a file is known to be wrong. Pads to keys and mouse.
 
 ## 6. Speed
