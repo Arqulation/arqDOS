@@ -247,7 +247,7 @@ void pcSetMode(struct Pc* pc, uint8_t mode) {
 }
 
 // Where a character is in the card's memory: its two bytes, or its first row of dots. (With the planes, the address in each)
-static uint32_t cell(const struct Pc* pc, unsigned page, unsigned row, unsigned column) {
+uint32_t pcCell(const struct Pc* pc, unsigned page, unsigned row, unsigned column) {
 	uint8_t const mode = bda8(pc, 0x49);
 	if (isText(mode)) {
 		unsigned const size = pcHasEga(pc) ? 2 * PC_CGA_SIZE : PC_CGA_SIZE;
@@ -391,9 +391,9 @@ static void scroll(struct Pc* pc, unsigned rows, bool down, uint8_t fill, uint16
 		unsigned const row = down ? bottom - n : top + n;
 		for (unsigned column = left; column <= right; column++) {
 			if (n + rows < height) {
-				copy(pc, cell(pc, page, row, column), cell(pc, page, down ? row - rows : row + rows, column));
+				copy(pc, pcCell(pc, page, row, column), pcCell(pc, page, down ? row - rows : row + rows, column));
 			} else {
-				blank(pc, cell(pc, page, row, column), fill);
+				blank(pc, pcCell(pc, page, row, column), fill);
 			}
 		}
 	}
@@ -415,7 +415,7 @@ static void teletype(struct Pc* pc, uint8_t character, uint8_t color) {
 	case 10: row++; break;
 	case 13: column = 0; break;
 	default: {
-		uint32_t const at = cell(pc, page, row, column);
+		uint32_t const at = pcCell(pc, page, row, column);
 		if (isText(bda8(pc, 0x49))) {
 			pcWrite8(pc, at, character);
 		} else {
@@ -430,7 +430,7 @@ static void teletype(struct Pc* pc, uint8_t character, uint8_t color) {
 	}
 	if (row > last) {
 		row = last;
-		uint8_t const fill = isText(bda8(pc, 0x49)) ? pcRead8(pc, cell(pc, page, last, column) + 1) : 0;
+		uint8_t const fill = isText(bda8(pc, 0x49)) ? pcRead8(pc, pcCell(pc, page, last, column) + 1) : 0;
 		scroll(pc, 1, false, fill, 0, (uint16_t) (last << 8 | (columns(pc) - 1)));
 	}
 	setCursor(pc, page, (uint16_t) (row << 8 | column));
@@ -438,7 +438,7 @@ static void teletype(struct Pc* pc, uint8_t character, uint8_t color) {
 
 void pcType(struct Pc* pc, uint8_t character) { teletype(pc, character, 3); }
 
-static uint8_t dot(struct Pc* pc, unsigned page, unsigned x, unsigned y, int color) {
+uint8_t pcDot(struct Pc* pc, unsigned page, unsigned x, unsigned y, int color) {
 	if (isPlanar(bda8(pc, 0x49))) {
 		uint32_t const at = page * bda16(pc, 0x4c) + y * columns(pc) + (x >> 3), was = planes(pc, at), bit = (0x80u >> (x & 7)) * 0x01010101u;
 		if (color >= 0) {
@@ -470,7 +470,7 @@ static void writeString(struct Pc* pc) {
 		uint8_t const character = get8(pc, SEG(X86_ES), at++), color = how & 2 ? get8(pc, SEG(X86_ES), at++) : BL;
 		uint16_t const cursor = cursorOf(pc, BH);
 		if (isText(bda8(pc, 0x49)) && character != 7 && character != 8 && character != 10 && character != 13) {
-			pcWrite8(pc, cell(pc, BH, cursor >> 8, cursor & 0xff) + 1, color);
+			pcWrite8(pc, pcCell(pc, BH, cursor >> 8, cursor & 0xff) + 1, color);
 		}
 		teletype(pc, character, color);
 	}
@@ -535,7 +535,10 @@ static void palette(struct Pc* pc) {
 void pcVideo(struct Pc* pc) {
 	uint8_t const mode = bda8(pc, 0x49);
 	switch (AH) {
-	case 0x00: pcSetMode(pc, AL); break;
+	case 0x00:
+		pcSetMode(pc, AL);
+		pcMouseMode(pc);
+		break;
 	case 0x01:
 		setBda16(pc, 0x60, CX);
 		shapeCursor(pc, CX);
@@ -561,7 +564,7 @@ void pcVideo(struct Pc* pc) {
 	case 0x06: case 0x07: scroll(pc, AL, AH == 7, BH, CX, DX); break;
 	case 0x08: {
 		uint16_t const cursor = cursorOf(pc, BH);
-		uint32_t const at = cell(pc, BH, cursor >> 8, cursor & 0xff);
+		uint32_t const at = pcCell(pc, BH, cursor >> 8, cursor & 0xff);
 		if (isText(mode)) {
 			AL = pcRead8(pc, at);
 			AH = pcRead8(pc, at + 1);
@@ -575,7 +578,7 @@ void pcVideo(struct Pc* pc) {
 		unsigned row = cursor >> 8, column = cursor & 0xff;
 		unsigned const most = isText(mode) ? PC_CGA_SIZE / 2 : 44 * 80;
 		for (unsigned n = 0; n < CX && n < most; n++) {
-			uint32_t const at = cell(pc, BH, row, column);
+			uint32_t const at = pcCell(pc, BH, row, column);
 			if (isText(mode)) {
 				pcWrite8(pc, at, AL);
 				if (AH == 9) {
@@ -596,8 +599,8 @@ void pcVideo(struct Pc* pc) {
 		setColor(pc, BH ? (uint8_t) ((color & ~0x20) | (BL & 1) << 5) : (uint8_t) ((color & 0x20) | (BL & 0x1f)));
 		break;
 	}
-	case 0x0c: dot(pc, BH, CX, DX, AL); break;
-	case 0x0d: AL = dot(pc, BH, CX, DX, -1); break;
+	case 0x0c: pcDot(pc, BH, CX, DX, AL); break;
+	case 0x0d: AL = pcDot(pc, BH, CX, DX, -1); break;
 	case 0x0e: teletype(pc, AL, BL); break;
 	case 0x0f:
 		AL = mode;

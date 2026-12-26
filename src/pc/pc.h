@@ -98,6 +98,29 @@ struct PcXms {
 	uint8_t reserved[3];
 };
 
+// The mouse and its driver. Positions are the driver's: 640 across in every mode
+struct PcMousePresses { uint16_t count, x, y; };
+struct PcMouse {
+	int16_t sentX, sentY;            // what the mouse has to tell, in mickeys
+	int16_t x, y;
+	int16_t low[2], high[2];         // where it may be
+	int16_t rest[2];                 // eighths of the way to the next place, by the ratios
+	int16_t mickeys[2];              // moved since they were read
+	uint16_t ratio[2];               // mickeys to 8 of the positions
+	uint16_t speed[3];
+	uint16_t mask, handler[2];       // the program's own routine, and what for
+	uint16_t hidden;                 // how often it still has to be shown
+	int16_t bar[4];                  // where it isn't
+	int16_t hotX, hotY;
+	int16_t drawnX, drawnY;          // of the picture's dots, or text's positions
+	uint16_t textMasks[2], masks[32];
+	struct PcMousePresses presses[2][2];   // for each button, let go and pressed
+	uint8_t sent, buttons;
+	uint8_t page, barred, drawn;
+	uint8_t reserved[3];
+	uint8_t kept[256];               // what is under it
+};
+
 // What a save state has besides the memory: flat, with nothing in it that points outside
 struct PcState {
 	uint64_t clock;                  // since power-on; between frames up to an instruction past the last one's end
@@ -122,6 +145,7 @@ struct PcState {
 	uint8_t fraction;                // the 80286's time past the clock, in 176ths of one
 	struct PcGate gate;
 	struct PcXms xms;
+	struct PcMouse mouse;
 };
 
 struct Pc {
@@ -155,6 +179,9 @@ void pcPower(struct Pc* pc);
 void pcRunFrame(struct Pc* pc);
 // A key goes down or up, between frames, by the code the XT's keyboard gives it (1 to 53h)
 void pcKey(struct Pc* pc, uint8_t code, bool down);
+
+// What the mouse did since the last frame: how far it went, about 200 mickeys to an inch, and which of its two buttons are down
+void pcMouse(struct Pc* pc, int dx, int dy, uint8_t buttons);
 
 // The joystick, between frames; without one there's no adapter either
 void pcJoystick(struct Pc* pc, bool there, uint8_t x, uint8_t y, uint8_t buttons);

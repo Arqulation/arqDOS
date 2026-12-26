@@ -119,7 +119,8 @@ static const struct KeysHeld heldKeys[] = {
 	{ RETROK_KP3, 0x51, -1 }, { RETROK_INSERT, 0x52, -1 }, { RETROK_KP0, 0x52, -1 }, { RETROK_DELETE, 0x53, -1 },
 	{ RETROK_KP_PERIOD, 0x53, -1 }, { RETROK_UNKNOWN, 0, 0 },
 };
-static uint8_t pressed[0x54];
+enum { MOUSE_LEFT = 0x54, MOUSE_RIGHT };   // (after the last key: what a button of the pad can be too)
+static uint8_t pressed[0x56];
 
 // The pad's buttons press keys the player picks, and there's a keyboard on the screen
 static const struct KeysName keyNames[] = {
@@ -136,6 +137,7 @@ static const struct KeysName keyNames[] = {
 	{ "W", 0x11 }, { "X", 0x2d }, { "Y", 0x15 }, { "Z", 0x2c }, { "-", 0x0c }, { "=", 0x0d }, { "[", 0x1a },
 	{ "]", 0x1b }, { ";", 0x27 }, { "'", 0x28 }, { "`", 0x29 }, { "\\", 0x2b }, { ",", 0x33 }, { ".", 0x34 },
 	{ "/", 0x35 }, { "Caps Lock", 0x3a }, { "Num Lock", 0x45 }, { "Scroll Lock", 0x46 },
+	{ "Mouse Left", MOUSE_LEFT }, { "Mouse Right", MOUSE_RIGHT },
 	{ NULL, 0 },
 };
 static const struct OskKey keyboardKeys[] = {
@@ -172,7 +174,7 @@ static const struct OskPage numberPage = { "NUMBER PAD", numberKeys, sizeof(numb
 static struct retro_core_option_v2_category categories[] = {
 	{ "system", "System", "The PC's processor and cards." },
 	{ "input", "Input", "The keyboard on the screen." },
-	{ "input_keys", "Input: Keys", "The keys controller 1's buttons press." },
+	{ "input_keys", "Input: Keys", "The keys controller 1's buttons press, or the mouse's buttons. The right stick moves the mouse." },
 	{ NULL, NULL, NULL },
 };
 static struct retro_core_option_v2_definition optionDefinitions[] = {
@@ -196,10 +198,10 @@ static struct retro_core_option_v2_definition optionDefinitions[] = {
 	{ "arq_dos_key_y", "Key for Y", "Y", "The key controller 1's Y button presses.", NULL, "input_keys", { { NULL, NULL } }, "Alt" },
 	{ "arq_dos_key_l", "Key for L", "L", "The key controller 1's L button presses.", NULL, "input_keys", { { NULL, NULL } }, "1" },
 	{ "arq_dos_key_r", "Key for R", "R", "The key controller 1's R button presses.", NULL, "input_keys", { { NULL, NULL } }, "2" },
-	{ "arq_dos_key_l2", "Key for L2", "L2", "The key controller 1's L2 button presses.", NULL, "input_keys", { { NULL, NULL } }, "F1" },
-	{ "arq_dos_key_r2", "Key for R2", "R2", "The key controller 1's R2 button presses.", NULL, "input_keys", { { NULL, NULL } }, "F2" },
-	{ "arq_dos_key_l3", "Key for L3", "L3", "The key controller 1's L3 button presses.", NULL, "input_keys", { { NULL, NULL } }, "N" },
-	{ "arq_dos_key_r3", "Key for R3", "R3", "The key controller 1's R3 button presses.", NULL, "input_keys", { { NULL, NULL } }, "F10" },
+	{ "arq_dos_key_l2", "Key for L2", "L2", "The key controller 1's L2 button presses.", NULL, "input_keys", { { NULL, NULL } }, "Mouse Right" },
+	{ "arq_dos_key_r2", "Key for R2", "R2", "The key controller 1's R2 button presses.", NULL, "input_keys", { { NULL, NULL } }, "Mouse Left" },
+	{ "arq_dos_key_l3", "Key for L3", "L3", "The key controller 1's L3 button presses.", NULL, "input_keys", { { NULL, NULL } }, "F1" },
+	{ "arq_dos_key_r3", "Key for R3", "R3", "The key controller 1's R3 button presses.", NULL, "input_keys", { { NULL, NULL } }, "F2" },
 	{ "arq_dos_key_start", "Key for Start", "Start", "The key controller 1's Start button presses.", NULL, "input_keys", { { NULL, NULL } }, "Escape" },
 	{ NULL, NULL, NULL, NULL, NULL, NULL, { { NULL, NULL } }, NULL },
 };
@@ -215,10 +217,10 @@ static const struct { unsigned id; const char* option; int key; } buttons[] = {
 	{ RETRO_DEVICE_ID_JOYPAD_Y, "arq_dos_key_y", 0x38 },
 	{ RETRO_DEVICE_ID_JOYPAD_L, "arq_dos_key_l", 0x02 },
 	{ RETRO_DEVICE_ID_JOYPAD_R, "arq_dos_key_r", 0x03 },
-	{ RETRO_DEVICE_ID_JOYPAD_L2, "arq_dos_key_l2", 0x3b },
-	{ RETRO_DEVICE_ID_JOYPAD_R2, "arq_dos_key_r2", 0x3c },
-	{ RETRO_DEVICE_ID_JOYPAD_L3, "arq_dos_key_l3", 0x31 },
-	{ RETRO_DEVICE_ID_JOYPAD_R3, "arq_dos_key_r3", 0x44 },
+	{ RETRO_DEVICE_ID_JOYPAD_L2, "arq_dos_key_l2", MOUSE_RIGHT },
+	{ RETRO_DEVICE_ID_JOYPAD_R2, "arq_dos_key_r2", MOUSE_LEFT },
+	{ RETRO_DEVICE_ID_JOYPAD_L3, "arq_dos_key_l3", 0x3b },
+	{ RETRO_DEVICE_ID_JOYPAD_R3, "arq_dos_key_r3", 0x3c },
 	{ RETRO_DEVICE_ID_JOYPAD_START, "arq_dos_key_start", 0x01 },
 };
 enum { BUTTONS = sizeof(buttons) / sizeof(*buttons) };
@@ -247,7 +249,7 @@ static void readOptions(void) {
 	joystick = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &stick) && stick.value && !strcmp(stick.value, "enabled");
 	static const struct OskPage* const pages[] = { &keyboardPage, &numberPage };
 	oskUse(pages, wanted ? 2 : 0);
-	static struct retro_input_descriptor d[BUTTONS + 4];
+	static struct retro_input_descriptor d[BUTTONS + 6];
 	static char texts[BUTTONS][24];
 	unsigned count = 0;
 	static char const* const stickTexts[JOYSTICK_BUTTONS] = { "Joystick Up", "Joystick Down", "Joystick Left", "Joystick Right", "Joystick Button 1", "Joystick Button 2" };
@@ -260,12 +262,14 @@ static void readOptions(void) {
 		buttonKeys[n] = keysOption(environ_cb, buttons[n].option, keyNames, buttons[n].key);
 		for (const struct KeysName* k = keyNames; k->name; k++) {
 			if (k->key == buttonKeys[n]) {
-				snprintf(texts[n], sizeof(texts[n]), "Key %s", k->name);
+				snprintf(texts[n], sizeof(texts[n]), k->key >= MOUSE_LEFT ? "%s" : "Key %s", k->name);
 				d[count++] = (struct retro_input_descriptor) { 0, RETRO_DEVICE_JOYPAD, 0, buttons[n].id, texts[n] };
 				break;
 			}
 		}
 	}
+	d[count++] = (struct retro_input_descriptor) { 0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_X, "Mouse X" };
+	d[count++] = (struct retro_input_descriptor) { 0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_Y, "Mouse Y" };
 	if (wanted) {
 		d[count++] = (struct retro_input_descriptor) { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_SELECT, "On-Screen Keyboard" };
 	}
@@ -346,11 +350,24 @@ static void readKeys(void) {
 	memset(pressed, 0, sizeof(pressed));
 	keysRead(input_state_cb, heldKeys, press);
 	readPad();
-	for (uint8_t n = 1; n < sizeof(pressed); n++) {
+	for (uint8_t n = 1; n < MOUSE_LEFT; n++) {
 		if (pressed[n] != (pc.m.keyboard.down[n >> 3] >> (n & 7) & 1)) {
 			pcKey(&pc, n, pressed[n]);
 		}
 	}
+}
+
+// The mouse, or the right stick: the further it's held the faster the pointer goes, across the screen in a second at most
+static int stickSpeed(unsigned id) {
+	int const at = input_state_cb(0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, id), size = (at < 0 ? -at : at) >> 5;
+	int const speed = size < 160 ? 0 : 1 + size * size * 10 / (1024 * 1024);
+	return at < 0 ? -speed : speed;
+}
+static void readMouse(void) {
+	int const x = input_state_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_X), y = input_state_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_Y);
+	bool const left = input_state_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_LEFT) || pressed[MOUSE_LEFT];
+	bool const right = input_state_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_RIGHT) || pressed[MOUSE_RIGHT];
+	pcMouse(&pc, x + stickSpeed(RETRO_DEVICE_ID_ANALOG_X), y + stickSpeed(RETRO_DEVICE_ID_ANALOG_Y), (uint8_t) (left | right << 1));
 }
 
 static void giveOptions(void);
@@ -405,6 +422,7 @@ void retro_run(void) {
 	}
 	input_poll_cb();
 	readKeys();
+	readMouse();
 	readJoystick();
 	pcRunFrame(&pc);
 	audio_batch_cb(pc.sound, pc.soundCount);

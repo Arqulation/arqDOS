@@ -15,9 +15,9 @@ enum { PC_SERVICE_PORT = 0xe6, PC_SERVICES = 0xe000, PC_SERVICE_SIZE = 32, PC_SE
 enum PcServices {
 	PC_BOOT, PC_SHELL, PC_DIVIDE, PC_TIMER, PC_KEYBOARD, PC_VIDEO, PC_EQUIPMENT, PC_MEMORY, PC_DISKS, PC_SERIAL, PC_CASSETTE,
 	PC_KEYS, PC_PRINTER, PC_TIME, PC_DOS_END, PC_DOS, PC_ABSOLUTE, PC_DOS_STAY, PC_FAST_OUT, PC_DOS_BREAK,
-	PC_MULTIPLEX, PC_XMS,
+	PC_MULTIPLEX, PC_XMS, PC_MOUSE, PC_MOUSE_IRQ,
 	PC_SERVICE_COUNT,
-	PC_CRITICAL = PC_SERVICE_COUNT, PC_NOTHING, PC_NO_IRQ, PC_ROUTINES,   // (these need nothing of ours)
+	PC_CRITICAL = PC_SERVICE_COUNT, PC_NOTHING, PC_NO_IRQ, PC_MOUSE_END, PC_ROUTINES,   // (these need nothing of ours)
 };
 
 void pcServiceRom(uint8_t* rom);
@@ -103,6 +103,15 @@ void pcXmsLoaded(struct Pc* pc);
 void pcXms(struct Pc* pc);
 void pcMultiplex(struct Pc* pc);                     // INT 2Fh
 bool pcExtendedMemory(struct Pc* pc);                // INT 15h, functions 87h and 88h: whether it was one of them
+// The card's memory for a row and column of text, and a dot of the picture: its colour, and with one that isn't negative a new one
+uint32_t pcCell(const struct Pc* pc, unsigned page, unsigned row, unsigned column);
+uint8_t pcDot(struct Pc* pc, unsigned page, unsigned x, unsigned y, int color);
+// mouse.c
+void pcMouseStart(struct Pc* pc);
+void pcMouseMode(struct Pc* pc);
+void pcMouseLoaded(struct Pc* pc);
+void pcMouseMoved(struct Pc* pc);
+void pcMouseService(struct Pc* pc);                  // INT 33h
 // dos.c
 void pcDosStart(struct Pc* pc);
 void pcDosLoaded(struct Pc* pc);

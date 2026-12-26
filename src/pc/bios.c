@@ -42,6 +42,17 @@ void pcServiceRom(uint8_t* rom) {
 		routine(rom, n, plain, sizeof(plain));
 	}
 	routine(rom, PC_ABSOLUTE, absolute, sizeof(absolute));
+	static uint8_t const mouse[] = {
+		// (The service leaves an address on the stack: the program's routine, which returns to the next one, or that itself)
+		0x50, 0x53, 0x51, 0x52, 0x56, 0x57, 0x55, 0x1e, 0x06, 0xfc,          // push ax, bx, cx, dx, si, di, bp, ds, es; cld
+		0xe6, PC_SERVICE_PORT, 0xcb,                                         // out; retf
+	};
+	static uint8_t const mouseEnd[] = {
+		0xfa, 0xb0, 0x20, 0xe6, 0x20,                                        // cli; mov al,20h; out 20h,al
+		0x07, 0x1f, 0x5d, 0x5f, 0x5e, 0x5a, 0x59, 0x5b, 0x58, 0xcf,          // pop es, ds, bp, di, si, dx, cx, bx, ax; iret
+	};
+	routine(rom, PC_MOUSE_IRQ, mouse, sizeof(mouse));
+	routine(rom, PC_MOUSE_END, mouseEnd, sizeof(mouseEnd));
 	routine(rom, PC_XMS, far, sizeof(far));
 	routine(rom, PC_TIMER, timer, sizeof(timer));
 	routine(rom, PC_KEYBOARD, keyboard, sizeof(keyboard));
@@ -96,13 +107,14 @@ static void boot(struct Pc* pc) {
 		{ 0x43, 0x54 }, { 0x41, 0x12 }, { 0x43, 0xb6 }, { 0x42, 0x33 }, { 0x42, 0x05 },
 		{ 0x0d, 0x00 }, { 0x01, 0xff }, { 0x01, 0xff }, { 0x0b, 0x58 }, { 0x0b, 0x41 }, { 0x0b, 0x42 }, { 0x0b, 0x43 },
 		{ 0x08, 0x00 }, { 0x0a, 0x00 },                                      // the memory's refresh
-		{ 0x20, 0x13 }, { 0x21, 0x08 }, { 0x21, 0x09 }, { 0x21, 0xbc },
+		{ 0x20, 0x13 }, { 0x21, 0x08 }, { 0x21, 0x09 }, { 0x21, 0xac },
 	};
 	static uint8_t const vectors[][2] = {
 		{ 0x00, PC_DIVIDE }, { 0x08, PC_TIMER }, { 0x09, PC_KEYBOARD }, { 0x10, PC_VIDEO }, { 0x11, PC_EQUIPMENT }, { 0x12, PC_MEMORY },
 		{ 0x13, PC_DISKS }, { 0x14, PC_SERIAL }, { 0x15, PC_CASSETTE }, { 0x16, PC_KEYS }, { 0x17, PC_PRINTER }, { 0x18, PC_BOOT },
 		{ 0x19, PC_BOOT }, { 0x1a, PC_TIME }, { 0x20, PC_DOS_END }, { 0x21, PC_DOS }, { 0x22, PC_SHELL }, { 0x23, PC_DOS_BREAK },
 		{ 0x24, PC_CRITICAL }, { 0x25, PC_ABSOLUTE }, { 0x26, PC_ABSOLUTE }, { 0x27, PC_DOS_STAY }, { 0x29, PC_FAST_OUT }, { 0x2f, PC_MULTIPLEX },
+		{ 0x0c, PC_MOUSE_IRQ }, { 0x33, PC_MOUSE },
 	};
 	if (resume(pc)) {
 		return;
@@ -131,6 +143,7 @@ static void boot(struct Pc* pc) {
 	setBda16(pc, 0x80, 0x1e);
 	setBda16(pc, 0x82, 0x3e);
 	pcSetMode(pc, 3);
+	pcMouseStart(pc);
 	pcDiskLoaded(pc);                // (the frontend may have put the player's changes there)
 	pcDosStart(pc);
 }
@@ -390,6 +403,8 @@ void pcService(struct Pc* pc, int service) {
 	case PC_TIME: timeOfDay(pc); break;
 	case PC_MULTIPLEX: pcMultiplex(pc); break;
 	case PC_XMS: pcXms(pc); break;
+	case PC_MOUSE: pcMouseService(pc); break;
+	case PC_MOUSE_IRQ: pcMouseMoved(pc); break;
 	default: pcDosService(pc, service); break;
 	}
 }
