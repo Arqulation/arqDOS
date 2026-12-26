@@ -415,6 +415,31 @@ static void refresh(struct PcState* m) {
 	}
 }
 
+bool pcBoardDma(struct Pc* pc, unsigned channel, bool toMemory, uint16_t* data) {
+	static uint8_t const places[8] = { 7, 3, 1, 2, 15, 11, 9, 10 };
+	struct PcState* const m = &pc->m;
+	bool const wide = channel > 3;
+	struct I8237* const dma = wide ? &m->dma2 : &m->dma;
+	i8237Line(dma, channel & 3, true);
+	bool const let = i8237Next(dma) == (int) (channel & 3);
+	if (let) {
+		struct I8237Transfer const t = i8237Transfer(dma, channel & 3);
+		uint32_t const page = m->pages[places[channel]], at = wide ? (page & 0xfe) << 16 | (uint32_t) t.address << 1 : page << 16 | t.address;
+		if (toMemory && t.kind == I8237_TO_MEMORY) {
+			write8(at, (uint8_t) *data);
+			if (wide) {
+				write8(at + 1, (uint8_t) (*data >> 8));
+			}
+		} else if (!toMemory) {
+			*data = wide ? read16(at) : pcRead8(pc, at);
+		}
+		uint64_t const idle = now + (cpu.t ? (4u - cpu.t + cpu.waits) * PC_CPU_CLOCK : 0);
+		busFree = (busFree > idle ? busFree : idle) + REFRESH_CLOCKS * PC_CPU_CLOCK;
+	}
+	i8237Line(dma, channel & 3, false);
+	return let;
+}
+
 // The speaker follows the third output while port B's bit 1 lets it, from a clock on
 static void speaker(struct PcState* m, uint64_t at) {
 	uint8_t const high = m->pit.counters[2].out && i8255Output(&m->ppi, 1) & 2;
@@ -456,6 +481,13 @@ static void catchUp(void) {
 		pcEgaRun(on, now);
 	}
 	i8259Line(&m->pic, 2, syncs && pcEgaLine(on));
+	struct PcSound const* const s = &m->sound;
+	if (s->card) {
+		pcSoundTo(on, now);
+		unsigned const irq = pcSoundIrq(on);
+		i8259Line(&m->pic, 5, irq == 5 && s->interrupts);
+		i8259Line(&m->pic, 7, irq == 7 && s->interrupts);
+	}
 	cpu.irq = i8259Output(&m->pic);
 	uint32_t const tick = i8253Next(&m->pit, 0), row = i8253Next(&m->pit, 1);
 	due = (timed + (tick < row ? tick : row)) * PC_TIMER_CLOCK;
@@ -466,6 +498,7 @@ static void catchUp(void) {
 	struct PcKeyboard const* const k = &m->keyboard;
 	due = k->due && k->due < due ? k->due : due;
 	due = k->repeat && k->repeat < due ? k->repeat : due;
+	due = s->due && s->due < due ? s->due : due;
 }
 
 static uint8_t acknowledge(void) {
@@ -492,11 +525,17 @@ static uint8_t in(uint16_t port) {
 	if (m->processor != PC_8088 && gateIn(m, port, &data)) {
 		return data;
 	}
+	if (m->sound.card && pcSoundIn(on, port, now, &data)) {
+		catchUp();                   // (what is read can let an interrupt go)
+		return data;
+	}
 	switch (port >> 5 & 31) {
 	case 0: data = i8237Read(&m->dma, port & 15); break;
 	case 1: data = i8259Read(&m->pic, port & 1); break;
 	case 2: data = i8253Read(&m->pit, port & 3); break;
 	case 3: data = i8255Read(&m->ppi, port & 3, (port & 3) == 0 ? m->keyboard.latch : (port & 3) == 2 ? portC(m) : 0xff); break;
+	case 4: data = m->processor != PC_8088 ? m->pages[port & 15] : 0xff; break;
+	case 6: data = m->processor != PC_8088 ? i8237Read(&m->dma2, port >> 1 & 15) : 0xff; break;
 	case 16: data = (port & 0x3ff) == 0x201 ? joystickIn(&m->joystick) : 0xff; break;
 	case 29: case 30:
 		if (pcHasEga(on)) {
@@ -537,7 +576,18 @@ static void out(uint16_t port, uint8_t data) {
 		speaker(m, now);
 		keyboardLines(m);
 		break;
-	case 4: m->pages[port & 3] = data & 15; break;
+	case 4:
+		if (m->processor == PC_8088) {
+			m->pages[port & 3] = data & 15;
+		} else {
+			m->pages[port & 15] = data;
+		}
+		break;
+	case 6:
+		if (m->processor != PC_8088) {
+			i8237Write(&m->dma2, port >> 1 & 15, data);
+		}
+		break;
 	case 5: m->nmiOn = data >> 7; break;
 	case 7:
 		// The ROM's own port: the service whose code this is
@@ -553,6 +603,7 @@ static void out(uint16_t port, uint8_t data) {
 			}
 		}
 		break;
+	case 17: case 28: pcSoundOut(on, port, data, now); break;
 	case 16:
 		if ((port & 0x3ff) == 0x201) {
 			m->joystick.fired = now;
@@ -590,6 +641,8 @@ void pcBoardPower(struct Pc* pc) {
 	i8253Gate(&m->pit, 0, true);
 	i8253Gate(&m->pit, 1, true);
 	i8237Power(&m->dma);
+	i8237Power(&m->dma2);
+	pcSoundPower(pc);
 	i8259Power(&m->pic);
 	i8255Power(&m->ppi);
 	pcCgaPower(pc);
@@ -631,6 +684,7 @@ void pcBoardRun(struct Pc* pc, uint64_t until) {
 	catchUp();
 	videoRun(pc, now);
 	pcSpeakerRun(pc, now);
+	pcSoundEnd(pc, now);
 	m->cpu = cpu;
 	m->clock = now;
 	m->fraction = fraction;
@@ -651,6 +705,7 @@ void pcBoardLoaded(struct Pc* pc) {
 	m->cpu = cpu;
 	i8253Loaded(&m->pit);
 	i8237Loaded(&m->dma);
+	i8237Loaded(&m->dma2);
 	i8259Loaded(&m->pic);
 	i8255Loaded(&m->ppi);
 	// (The card that isn't there stands still)
@@ -660,6 +715,7 @@ void pcBoardLoaded(struct Pc* pc) {
 		pcCgaLoaded(pc);
 	}
 	pcSpeakerLoaded(pc);
+	pcSoundLoaded(pc);
 	struct PcJoystick* const j = &m->joystick;
 	j->there = j->there != 0;
 	j->asked = j->asked != 0;

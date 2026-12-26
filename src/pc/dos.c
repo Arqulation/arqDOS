@@ -1869,6 +1869,8 @@ void pcShellFrame(struct Pc* pc) {
 void pcDosStart(struct Pc* pc) {
 	struct PcDos* const d = &pc->m.dos;
 	static char const environment[] = "COMSPEC=C:\\COMMAND.COM\0PATH=C:\\\0PROMPT=$P$G\0";
+	char card[40];
+	pcSoundVariable(pc, card, sizeof(card));
 	memset(d, 0, sizeof(*d));
 	d->days = 3653;                  // 1 January 1990
 	d->psp = ROOT_PSP;
@@ -1880,6 +1882,9 @@ void pcDosStart(struct Pc* pc) {
 	}
 	for (unsigned n = 0; n < sizeof(environment); n++) {
 		put8(pc, PC_MASTER_ENV, n, (uint8_t) environment[n]);
+	}
+	for (unsigned n = 0; card[0] && n < strlen(card) + 2; n++) {
+		put8(pc, PC_MASTER_ENV, sizeof(environment) - 1 + n, n < strlen(card) ? (uint8_t) card[n] : 0);
 	}
 	put8(pc, DOS_DATA, MEDIA, 0xf8);
 	put16(pc, DOS_DATA, LIST - 2, FIRST_BLOCK);

@@ -15,6 +15,7 @@
 #include "i8253.h"
 #include "i8255.h"
 #include "i8259.h"
+#include "sound.h"
 #include "speaker.h"
 #include "x86.h"
 
@@ -141,8 +142,10 @@ struct PcState {
 	struct PcEga ega;
 	struct PcDos dos;
 	struct PcSpeaker speaker;
+	struct PcSound sound;
+	struct I8237 dma2;               // the PC AT's second one, for channels 4 to 7: with the 80286 and 80386
 	struct PcJoystick joystick;
-	uint8_t pages[4];                // the DMA channels' address bits 16-19
+	uint8_t pages[16];               // the DMA channels' address bits from 16 on, as their ports are
 	uint8_t nmiOn;
 	uint8_t card;                    // enum PcCard
 	uint8_t processor;               // enum PcProcessor
@@ -170,11 +173,14 @@ struct Pc {
 	uint32_t marks;
 	uint8_t card;                    // the one it has from the next power-on
 	uint8_t processor;               // the same
+	uint8_t soundCard, soundIrq;     // and these: enum PcSoundCard, 5 or 7
 	bool composite;                  // the CGA's picture is from its composite output
 	unsigned width, height;          // the picture's, its lines one behind the other
 	uint32_t picture[PC_WIDTH_MOST * PC_HEIGHT_MOST];
 	int16_t sound[PC_SAMPLES_MOST * 2];
 	unsigned soundCount;             // the last frame's
+	int32_t cardSound[PC_SAMPLES_MOST * 2];
+	unsigned cardCount, cardMixed;   // the sound card's share, and how much of it is in there
 };
 
 // The memory allocated, all of it from the first address on with the adapters' part included: a whole number of pages between the least and the most; false without room for it
@@ -202,6 +208,9 @@ void pcBoardLoaded(struct Pc* pc);
 
 // What the ROM's services (service.h) use of the board, while the CPU is in one
 void pcBoardOut(struct Pc* pc, uint16_t port, uint8_t data);
+
+// The sound card asks a DMA channel for a transfer while the board runs: false if it isn't let. Channels 5 to 7 take 16 bits
+bool pcBoardDma(struct Pc* pc, unsigned channel, bool toMemory, uint16_t* data);
 
 // Memory by its physical address; where there is none reads are ones, as on an empty bus. Every write to the RAM goes
 // through pcTouch, or a state for running ahead would miss it.

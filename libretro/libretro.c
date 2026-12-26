@@ -184,6 +184,10 @@ static struct retro_core_option_v2_definition optionDefinitions[] = {
 		"system", { { "vga", "VGA" }, { "ega", "EGA" }, { "cga", "CGA" }, { NULL, NULL } }, "vga" },
 	{ "arq_dos_cga_display", "CGA Display", NULL, "Composite shows the CGA as a television did. Some early games are made for its extra colors. Only for the CGA Graphics Card.", NULL,
 		"system", { { "rgb", "RGB" }, { "composite", "Composite" }, { NULL, NULL } }, "rgb" },
+	{ "arq_dos_sound", "Sound Card", NULL, "The Sound Blaster 16 plays what most games have for any of these. A few older games want one of the others. Games often have to be told which card there is in their own setup: port 220, DMA 1 and, for the 16, high DMA 5. Applies on Restart.", NULL,
+		"system", { { "sb16", "Sound Blaster 16" }, { "sbpro", "Sound Blaster Pro" }, { "sb2", "Sound Blaster 2.0" }, { "adlib", "AdLib" }, { "none", "None" }, { NULL, NULL } }, "sb16" },
+	{ "arq_dos_sound_irq", "Sound Card IRQ", NULL, "The interrupt the Sound Blaster uses. It has to be what the game's setup says. Applies on Restart.", NULL,
+		"system", { { "7", "7" }, { "5", "5" }, { NULL, NULL } }, "7" },
 	{ "arq_dos_osk", "On-Screen Keyboard", NULL, "Select opens a keyboard on the screen. A presses a key, Y holds it down, L and R change the page.", NULL,
 		"input", { { "enabled", "On" }, { "disabled", "Off" }, { NULL, NULL } }, "enabled" },
 	{ "arq_dos_joystick", "Joystick", NULL, "Plugs in a joystick: controller 1's left stick and D-pad move it, and A and B are its buttons instead of keys. Some games ask for it to be centered at their start.", NULL,
@@ -245,6 +249,15 @@ static void readOptions(void) {
 	struct retro_variable video = { "arq_dos_video", NULL };
 	bool const given = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &video) && video.value;
 	pc.card = given && !strcmp(video.value, "cga") ? PC_CARD_CGA : given && !strcmp(video.value, "ega") ? PC_CARD_EGA : PC_CARD_VGA;
+	static char const* const cards[] = { "none", "adlib", "sb2", "sbpro", "sb16" };
+	struct retro_variable sound = { "arq_dos_sound", NULL };
+	bool const chosen = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &sound) && sound.value;
+	pc.soundCard = PC_SOUND_SB16;
+	for (uint8_t n = 0; chosen && n < PC_SOUNDS; n++) {
+		pc.soundCard = !strcmp(sound.value, cards[n]) ? n : pc.soundCard;
+	}
+	struct retro_variable irq = { "arq_dos_sound_irq", NULL };
+	pc.soundIrq = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &irq) && irq.value && !strcmp(irq.value, "5") ? 5 : 7;
 	struct retro_variable osk = { "arq_dos_osk", NULL };
 	bool const wanted = !environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &osk) || !osk.value || strcmp(osk.value, "disabled");
 	struct retro_variable display = { "arq_dos_cga_display", NULL };
@@ -305,6 +318,22 @@ static void readPad(void) {
 	}
 }
 
+// Without a joystick plugged in the left stick is the D-pad too
+static void readStick(void) {
+	static const struct { unsigned axis; int way; unsigned id; } ways[] = {
+		{ RETRO_DEVICE_ID_ANALOG_Y, -1, RETRO_DEVICE_ID_JOYPAD_UP }, { RETRO_DEVICE_ID_ANALOG_Y, 1, RETRO_DEVICE_ID_JOYPAD_DOWN },
+		{ RETRO_DEVICE_ID_ANALOG_X, -1, RETRO_DEVICE_ID_JOYPAD_LEFT }, { RETRO_DEVICE_ID_ANALOG_X, 1, RETRO_DEVICE_ID_JOYPAD_RIGHT },
+	};
+	for (unsigned n = 0; n < 4 && !joystick && !oskTakesPad(); n++) {
+		int const at = input_state_cb(0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT, ways[n].axis) * ways[n].way;
+		for (unsigned b = 0; b < BUTTONS && at > 13000; b++) {
+			if (buttons[b].id == ways[n].id && buttonKeys[b] > 0) {
+				press(buttonKeys[b]);
+			}
+		}
+	}
+}
+
 static unsigned width = PC_WIDTH, height = PC_HEIGHT;   // what the frontend knows of
 
 // The D-pad moves the joystick all the way
@@ -355,6 +384,7 @@ static void readKeys(void) {
 	memset(pressed, 0, sizeof(pressed));
 	keysRead(input_state_cb, heldKeys, press);
 	readPad();
+	readStick();
 	for (uint8_t n = 1; n < MOUSE_LEFT; n++) {
 		if (pressed[n] != (pc.m.keyboard.down[n >> 3] >> (n & 7) & 1)) {
 			pcKey(&pc, n, pressed[n]);
