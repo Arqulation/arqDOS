@@ -162,7 +162,7 @@ static void fastDoze(void) {
 static __attribute__((noinline)) uint32_t busRead(uint32_t at, unsigned n) {
 	uint32_t data = 0;
 	if (local && pcIsVideo(at & lines)) {
-		spend(LOCAL_READ);
+		spend(LOCAL_READ >> (clocksTo == QUICK_CLOCK));     // (of the DX2's, twice the bus's)
 	}
 	for (unsigned i = 0; i < n; i++) {
 		uint32_t const place = (at + i) & lines;
@@ -175,7 +175,7 @@ static __attribute__((noinline)) uint32_t busRead(uint32_t at, unsigned n) {
 }
 static __attribute__((noinline)) void busWrite(uint32_t at, unsigned n, uint32_t data) {
 	if (local && pcIsVideo(at & lines)) {
-		spend(LOCAL_WRITE);
+		spend(LOCAL_WRITE >> (clocksTo == QUICK_CLOCK));
 	}
 	for (unsigned i = 0; i < n; i++) {
 		uint32_t const place = (at + i) & lines;
@@ -193,7 +193,18 @@ static inline uint32_t quickRead(uint32_t at, unsigned n) {
 		return busRead(at, n);
 	}
 	uint8_t const* const p = on->ram + place;
-	return n == 1 ? *p : n == 2 ? (uint32_t) (p[0] | p[1] << 8) : p[0] | (uint32_t) p[1] << 8 | (uint32_t) p[2] << 16 | (uint32_t) p[3] << 24;
+	// (Whole, not a byte at a time: what was just written is often read again at once)
+	if (n == 1) {
+		return *p;
+	}
+	if (n == 2) {
+		uint16_t data;
+		memcpy(&data, p, 2);
+		return data;
+	}
+	uint32_t data;
+	memcpy(&data, p, 4);
+	return data;
 }
 static inline void quickWrite(uint32_t at, unsigned n, uint32_t data) {
 	uint32_t const place = at & lines;
@@ -202,8 +213,12 @@ static inline void quickWrite(uint32_t at, unsigned n, uint32_t data) {
 		return;
 	}
 	uint8_t* const p = on->ram + place;
-	for (unsigned i = 0; i < n; i++) {
-		p[i] = (uint8_t) (data >> 8 * i);
+	if (n == 1) {
+		*p = (uint8_t) data;
+	} else if (n == 2) {
+		memcpy(p, &data, 2);
+	} else {
+		memcpy(p, &data, 4);
 	}
 	pcTouch(on, place);
 	pcTouch(on, place + n - 1);
@@ -240,7 +255,10 @@ static uint32_t in32(uint16_t port) {
 static void gateLines(const struct PcState* m) { lines = (m->processor >= PC_80386 ? 0xffffffff : 0xffffff) & ~(m->gate.a20 ? 0u : 1u << 20); }
 static void fastPower(void) {
 	if (on->m.processor >= PC_80386) {
-		x86ePower(on->m.processor == PC_80486 ? X86_486 : X86_386);
+		x86ePower(on->m.processor >= PC_80486 ? X86_486 : X86_386);
+		if (on->m.processor == PC_80486) {
+			cpu.r[X86_DX] = 0x0404;     // a DX
+		}
 		cpu.cr0 = X86_ET;            // (its cache on, as a BIOS leaves it)
 	} else {
 		x86pPower();
@@ -682,9 +700,9 @@ void pcBoardRun(struct Pc* pc, uint64_t until) {
 	fraction = m->fraction;
 	gateLines(m);
 	ending = until;
-	clocksTo = m->processor == PC_80486 ? DOUBLE_CLOCK : m->processor == PC_80386 ? QUICK_CLOCK : FAST_CLOCK;
-	local = m->processor == PC_80486;
-	busWaits = local ? 2 * QUICK_WAITS : QUICK_WAITS;
+	clocksTo = m->processor == PC_80486DX2 ? DOUBLE_CLOCK : m->processor >= PC_80386 ? QUICK_CLOCK : FAST_CLOCK;
+	local = m->processor >= PC_80486;
+	busWaits = clocksTo == DOUBLE_CLOCK ? 2 * QUICK_WAITS : QUICK_WAITS;
 	if (m->processor >= PC_80386) {
 		x86eRun();
 	} else if (m->processor != PC_8088) {
@@ -713,7 +731,7 @@ void pcBoardLoaded(struct Pc* pc) {
 	if (m->processor == PC_8088) {
 		x86Loaded();
 	} else if (m->processor >= PC_80386) {
-		cpu.model = m->processor == PC_80486 ? X86_486 : X86_386;
+		cpu.model = m->processor >= PC_80486 ? X86_486 : X86_386;
 		x86eLoaded();
 	} else {
 		x86pLoaded();

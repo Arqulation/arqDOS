@@ -89,16 +89,23 @@ differ in flags the manual leaves undefined. Its clocks are the manual's.
 
 Its protected mode, pages, virtual-8086 mode and debug registers follow the manual's lists of checks, with a test of our own
 (`tests/prottest386.c`), as no measured one covers them. test386.asm, a test ROM for emulators, passes all its stages too; of the 44,926
-results it prints four differ, signed divisions whose quotient is too large, where the recordings show the chip doing as ours does. The 387 and LOADALL aren't there, nor the misaligned operands' extra clocks.
+results it prints four differ, signed divisions whose quotient is too large, where the recordings show the chip doing as ours does. A 387 and LOADALL aren't there, nor the misaligned operands' extra clocks.
 It can be chosen in the 8088's place like the 80286, at 33 MHz, with 16 MB and no wait states but on the bus. (With 8 MB a game whose extender
 swaps to drive C ran out of memory, as the changes to that have 2 MB.) Four games of 1993 to 1995
 with a DOS extender start on it, one with virtual memory, and go on to their pictures.
 
+The 80486 (`x86f.inc`, `x87.inc`) is there as a DX at 33 MHz and a DX2 at 66, with its new instructions, the alignment check, its own clocks as
+if the cache always had it, and a graphics card on a local bus. Its floating-point unit counts in integers, so it gives the same bits on 32-bit ARM,
+64-bit ARM and x86. A million random cases of each of 106 instructions were compared with a present Intel chip's x87: none differs, but the
+transcendental functions by up to one in the last place, as the chips do among themselves. Whole-number instructions don't run on while
+it works. The DX2 takes a fast device: about real speed on a Retroid Pocket Classic 6's fast cores until there is a recompiler (6).
+
 1. Protected mode on the 286 and 386: descriptors, privilege, task switches, faults. (Done.)
-2. Paging and virtual 8086 mode (done), the 387 and the 486's FPU with 80-bit results.
+2. Paging and virtual 8086 mode and the 486's FPU with 80-bit results. (Done.) Perhaps a 387.
 3. XMS, EMS and a DPMI host. (XMS 2.0 is done, but for upper memory blocks.)
 4. VGA, by its registers: unchained modes, split screen, panning, palette changes in the frame. (Done; games of 1990 to 1996 reach
    play on it, others stop for a sound card.)
+5. VESA modes (some games of 1996 are set up for one).
 
 Check: a protected-mode CPU test program, then games that use DOS extenders.
 

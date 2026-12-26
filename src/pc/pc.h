@@ -51,7 +51,7 @@ enum {
 	PC_RAM_LEAST = 1 << 20, PC_RAM_MOST = 64 << 20,
 };
 enum PcCard { PC_CARD_CGA, PC_CARD_EGA, PC_CARD_VGA, PC_CARDS };
-enum PcProcessor { PC_8088, PC_80286, PC_80386, PC_80486, PC_PROCESSORS };   // at 4.77 MHz, at 8 with a wait state, and at 33 and 66 with none
+enum PcProcessor { PC_8088, PC_80286, PC_80386, PC_80486, PC_80486DX2, PC_PROCESSORS };   // at 4.77 MHz, at 8 with a wait state, and at 33, 33 and 66 with none
 // The crystal is 315/22 MHz exactly
 #define PC_CLOCK_RATE (315000000.0 / 22)
 

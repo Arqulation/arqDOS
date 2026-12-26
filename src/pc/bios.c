@@ -138,7 +138,7 @@ static void boot(struct Pc* pc) {
 	}
 	put16(pc, 0, 0x1f * 4, FONT_HIGH);
 	put16(pc, 0, 0x1f * 4 + 2, PC_ROM >> 4);
-	setBda16(pc, 0x10, pc->m.processor == PC_80486 ? 0x002f : 0x002d);   // a disk drive, the 80486's floating-point unit, all of the board's memory, an 80-column colour display
+	setBda16(pc, 0x10, pc->m.processor >= PC_80486 ? 0x002f : 0x002d);   // a disk drive, the 80486's floating-point unit, all of the board's memory, an 80-column colour display
 	setBda16(pc, 0x13, PC_LOW_RAM >> 10);
 	setBda16(pc, 0x1a, 0x1e);
 	setBda16(pc, 0x1c, 0x1e);
