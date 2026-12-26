@@ -40,6 +40,5 @@ bool pcCdRead(struct Pc* pc, uint32_t sector, uint32_t at, void* to, uint32_t si
 void pcCdLabel(struct Pc* pc, char name[13]);
 uint32_t pcCdSectors(const struct Pc* pc);
 static inline bool pcOnCd(const char* path) { return path[0] == 'D' && path[1] == ':'; }
-static inline bool pcIsRoot(const char* path) { return !path[pcOnCd(path) ? 2 : 0]; }
 
 #endif

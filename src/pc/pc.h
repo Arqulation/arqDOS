@@ -11,6 +11,7 @@
 #include "disk.h"
 #include "dos.h"
 #include "ega.h"
+#include "fat.h"
 #include "floppy.h"
 #include "i8237.h"
 #include "i8253.h"
@@ -186,6 +187,7 @@ struct Pc {
 	struct PcContent content;        // the player's files, and what they're called on drive C
 	struct PcGiven* given;
 	unsigned givenCount, givenRoom, givenOwn;   // (the CD's come after the player's own)
+	struct PcFat fat[2];             // what is known of the disks in A and B
 	struct Disc* const* discs;       // the game's CDs
 	uint8_t discCount, discNow, cdFiles;   // the one in the drive, from 1, and whose files are in given
 	struct Toc toc;

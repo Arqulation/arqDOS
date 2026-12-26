@@ -30,7 +30,7 @@ endif()
 add_subdirectory(arqulators)
 
 add_library(arq_dos STATIC src/pc/pc.c src/pc/board.c src/pc/cga.c src/pc/ega.c src/pc/font.c src/pc/speaker.c src/pc/sound.c
-	src/pc/bios.c src/pc/video.c src/pc/vesa.c src/pc/dos.c src/pc/disk.c src/pc/shell.c src/pc/xms.c src/pc/ems.c src/pc/mouse.c src/pc/cd.c src/pc/floppy.c)
+	src/pc/bios.c src/pc/video.c src/pc/vesa.c src/pc/dos.c src/pc/disk.c src/pc/shell.c src/pc/xms.c src/pc/ems.c src/pc/mouse.c src/pc/cd.c src/pc/fat.c src/pc/floppy.c)
 target_link_libraries(arq_dos PUBLIC arqulators-x86 arqulators-emit arqulators-intelio arqulators-mc6845 arqulators-opl4 arqulators-disc)
 target_include_directories(arq_dos PUBLIC src)
 target_compile_options(arq_dos PRIVATE -O3 -falign-functions=64)

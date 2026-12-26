@@ -125,6 +125,8 @@ void pcMouseService(struct Pc* pc);                  // INT 33h
 enum { PC_FLOPPY_TABLE = 0xefc7 };                   // where IBM's BIOS has it
 void pcFloppyService(struct Pc* pc);                 // INT 13h
 bool pcFloppyBoot(struct Pc* pc);
+uint32_t pcFloppySize(const struct Pc* pc, unsigned drive);   // of the image in it, 0 none
+bool pcFloppySector(struct Pc* pc, unsigned drive, uint32_t sector, uint8_t data[512], bool write);
 void pcFloppyRom(uint8_t* rom);
 // cd.c
 bool pcCdMultiplex(struct Pc* pc);                   // INT 2Fh, function 15h
@@ -137,6 +139,11 @@ void pcDosNewCd(struct Pc* pc);
 void pcFull(const char* path, char out[PC_PATH + 3]);
 // The current directory of a drive, from 0; NULL for one that isn't there
 char* pcCurrent(struct Pc* pc, unsigned drive);
+// Makes a directory the current one of its drive: false if there's none of the name
+bool pcChangeTo(struct Pc* pc, const char* name);
+// By whole paths: 0 or DOS's error
+uint16_t pcFolder(struct Pc* pc, const char* path, bool make);   // or takes it away
+uint16_t pcRename(struct Pc* pc, const char* from, const char* to);
 void pcDosStart(struct Pc* pc);
 void pcDosLoaded(struct Pc* pc);
 void pcDosService(struct Pc* pc, int service);

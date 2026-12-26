@@ -393,6 +393,8 @@ void pcDiskLoaded(struct Pc* pc) {
 }
 
 int pcDiskCount(const struct Pc* pc) { return PC_DISK_FILES + (int) pc->givenCount; }
+int pcDiskFirst(const char* path) { return pcDriveOf(path) < 2 ? PC_FAT_FILES + (int) pcDriveOf(path) * PC_FAT_DRIVE : 0; }
+int pcDiskEnd(const struct Pc* pc, const char* path) { return pcDriveOf(path) < 2 ? pcDiskFirst(path) + PC_FAT_PLACES : pcDiskCount(pc); }
 
 static bool hidden(const struct Pc* pc, const char* path) {
 	struct Disk const* const d = diskOf(pc);
@@ -408,6 +410,9 @@ static bool hidden(const struct Pc* pc, const char* path) {
 }
 
 bool pcDiskInfo(const struct Pc* pc, int file, struct PcInfo* info) {
+	if (pcIsFat(file)) {
+		return pcFatInfo((struct Pc*) (uintptr_t) pc, file, info);   // (it can have to look at the disk first)
+	}
 	if (file < 0 || file >= pcDiskCount(pc)) {
 		return false;
 	}
@@ -422,6 +427,9 @@ bool pcDiskInfo(const struct Pc* pc, int file, struct PcInfo* info) {
 }
 
 int pcDiskFind(const struct Pc* pc, const char* path) {
+	if (pcDriveOf(path) < 2) {
+		return pcFatFind((struct Pc*) (uintptr_t) pc, path);
+	}
 	struct Disk const* const d = diskOf(pc);
 	bool gone = false;
 	for (int n = 0; n < PC_DISK_FILES; n++) {
@@ -456,6 +464,9 @@ static void readKept(struct Pc* pc, const struct Slot* s, uint32_t at, uint8_t* 
 }
 
 uint32_t pcDiskRead(struct Pc* pc, int file, uint32_t at, void* to, uint32_t size) {
+	if (pcIsFat(file)) {
+		return pcFatRead(pc, file, at, to, size);
+	}
 	struct PcInfo info;
 	if (!pcDiskInfo(pc, file, &info) || at >= info.size) {
 		return 0;
@@ -494,6 +505,9 @@ static int slotFree(struct Pc* pc) {
 }
 
 int pcDiskMake(struct Pc* pc, const char* path, uint8_t attributes, uint16_t date, uint16_t time) {
+	if (pcDriveOf(path) < 2) {
+		return pcFatMake(pc, path, attributes, date, time);
+	}
 	struct Disk* const d = diskOf(pc);
 	int const n = pcOnCd(path) ? -1 : slotFree(pc);
 	if (n >= 0) {
@@ -510,7 +524,7 @@ int pcDiskMake(struct Pc* pc, const char* path, uint8_t attributes, uint16_t dat
 
 int pcDiskChange(struct Pc* pc, int file) {
 	struct PcInfo info;
-	if (file < PC_DISK_FILES || !pcDiskInfo(pc, file, &info)) {
+	if (pcDiskIsOurs(file) || !pcDiskInfo(pc, file, &info)) {
 		return file;
 	}
 	int const n = pcDiskMake(pc, info.path, info.attributes, info.date, info.time);
@@ -542,6 +556,9 @@ static bool hide(struct Pc* pc, const char* path) {
 }
 
 int pcDiskRename(struct Pc* pc, int file, const char* path) {
+	if (pcIsFat(file) || pcDriveOf(path) < 2) {
+		return pcIsFat(file) ? pcFatRename(pc, file, path) : -1;
+	}
 	int const n = pcOnCd(path) ? -1 : pcDiskChange(pc, file);
 	if (n < 0 || !hide(pc, diskOf(pc)->slots[n].path)) {
 		return -1;
@@ -554,6 +571,9 @@ int pcDiskRename(struct Pc* pc, int file, const char* path) {
 }
 
 uint32_t pcDiskWrite(struct Pc* pc, int file, uint32_t at, const void* from, uint32_t size) {
+	if (pcIsFat(file)) {
+		return pcFatWrite(pc, file, at, from, size);
+	}
 	struct Disk* const d = diskOf(pc);
 	struct Slot* const s = &d->slots[file];
 	uint32_t done = 0;
@@ -587,6 +607,9 @@ uint32_t pcDiskWrite(struct Pc* pc, int file, uint32_t at, const void* from, uin
 }
 
 bool pcDiskResize(struct Pc* pc, int file, uint32_t size) {
+	if (pcIsFat(file)) {
+		return pcFatResize(pc, file, size);
+	}
 	struct Disk* const d = diskOf(pc);
 	struct Slot* const s = &d->slots[file];
 	if (size > INT32_MAX) {
@@ -616,6 +639,10 @@ bool pcDiskResize(struct Pc* pc, int file, uint32_t size) {
 }
 
 void pcDiskStamp(struct Pc* pc, int file, uint16_t date, uint16_t time, uint8_t attributes) {
+	if (pcIsFat(file)) {
+		pcFatStamp(pc, file, date, time, attributes);
+		return;
+	}
 	struct Slot* const s = &diskOf(pc)->slots[file];
 	s->date = date;
 	s->time = time;
@@ -624,6 +651,9 @@ void pcDiskStamp(struct Pc* pc, int file, uint16_t date, uint16_t time, uint8_t 
 }
 
 bool pcDiskRemove(struct Pc* pc, int file) {
+	if (pcIsFat(file)) {
+		return pcFatRemove(pc, file);
+	}
 	struct PcInfo info;
 	if (!pcDiskInfo(pc, file, &info) || pcOnCd(info.path)) {
 		return false;

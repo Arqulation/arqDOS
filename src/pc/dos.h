@@ -32,6 +32,7 @@ struct PcDos {
 	struct PcBatch batches[PC_BATCHES];
 	char directory[PC_PATH];         // the current one, "" the root
 	char onCd[PC_PATH];              // and drive D's, "D:" the root
+	char onFloppy[2][PC_PATH];       // drives A's and B's, "A:" the root
 	char line[PC_LINE];              // being typed at the prompt
 	uint32_t dta;                    // segment and offset
 	uint16_t psp;

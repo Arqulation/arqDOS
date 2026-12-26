@@ -146,29 +146,31 @@ static uint16_t resize(struct Pc* pc, uint16_t segment, uint16_t paragraphs, uin
 static char upper(char c) { return c >= 'a' && c <= 'z' ? (char) (c - 32) : c; }
 
 char* pcCurrent(struct Pc* pc, unsigned drive) {
-	return drive == C ? pc->m.dos.directory : drive == D && pc->discCount ? pc->m.dos.onCd : NULL;
+	return drive == C ? pc->m.dos.directory : drive == D && pc->discCount ? pc->m.dos.onCd :
+		drive < 2 && pc->m.floppies.disks[drive][0] | pc->m.floppies.folder[drive] ? pc->m.dos.onFloppy[drive] : NULL;
 }
 
 void pcFull(const char* path, char out[PC_PATH + 3]) {
-	bool const cd = pcOnCd(path);
-	snprintf(out, PC_PATH + 3, "%s%s%s", cd ? "D:" : "C:\\", cd && !path[2] ? "\\" : "", path + (cd ? 2 : 0));
+	unsigned const drive = pcDriveOf(path);
+	snprintf(out, PC_PATH + 3, "%c:%s%s", 'A' + (int) drive, pcIsRoot(path) || drive == C ? "\\" : "", path + (drive == C ? 0 : 2));
 }
 
-uint16_t pcWhole(const struct Pc* pc, const char* name, char out[PC_PATH]) {
+// On the drive it's said to be on, whatever stands for that
+static uint16_t onDrive_(const struct Pc* pc, const char* name, char out[PC_PATH]) {
 	unsigned drive = pc->m.dos.drive;
 	memset(out, 0, PC_PATH);
 	if (name[0] && name[1] == ':') {
 		drive = (unsigned) (upper(name[0]) - 'A');
 		name += 2;
 	}
-	if (drive != C && (drive != D || !pc->discCount)) {
+	const char* const now = pcCurrent((struct Pc*) (uintptr_t) pc, drive);
+	if (!now) {
 		return E_DRIVE;
 	}
-	unsigned const root = drive == D ? 2 : 0;
+	unsigned const root = drive == C ? 0 : 2;
 	unsigned at = root;
-	memcpy(out, "D:", root);
+	memcpy(out, now, root);
 	if (*name != '\\' && *name != '/') {
-		const char* const now = drive == D ? pc->m.dos.onCd : pc->m.dos.directory;
 		at = (unsigned) strlen(now);
 		memcpy(out, now, at);
 	}
@@ -224,6 +226,23 @@ uint16_t pcWhole(const struct Pc* pc, const char* name, char out[PC_PATH]) {
 	return 0;
 }
 
+uint16_t pcWhole(const struct Pc* pc, const char* name, char out[PC_PATH]) {
+	uint16_t const error = onDrive_(pc, name, out);
+	unsigned const drive = pcDriveOf(out);
+	if (error || drive > 1 || !pc->m.floppies.folder[drive]) {
+		return error;
+	}
+	const char* const folder = pc->m.floppies.disks[drive];
+	char whole[PC_PATH * 2];
+	snprintf(whole, sizeof(whole), "%s%s", folder, *folder ? out + 2 : out[2] ? out + 3 : "");
+	memset(out, 0, PC_PATH);
+	if (strlen(whole) >= PC_PATH) {
+		return E_PATH;
+	}
+	memcpy(out, whole, strlen(whole));
+	return 0;
+}
+
 static const char* lastOf(const char* path) {
 	const char* const slash = strrchr(path, '\\');
 	return slash ? slash + 1 : path;
@@ -247,7 +266,16 @@ static uint8_t deviceOf(const struct Pc* pc, const char* path) {
 
 static bool isDirectory(const struct Pc* pc, const char* path) {
 	struct PcInfo info;
-	return !*path || (pcIsRoot(path) && pc->m.cd.disc) || (pcDiskInfo(pc, pcDiskFind(pc, path), &info) && info.attributes & PC_DIRECTORY);
+	return !*path || (pcIsRoot(path) && (pcOnCd(path) ? pc->m.cd.disc != 0 : pcFat((struct Pc*) (uintptr_t) pc, pcDriveOf(path)) != NULL)) || (pcDiskInfo(pc, pcDiskFind(pc, path), &info) && info.attributes & PC_DIRECTORY);
+}
+
+bool pcChangeTo(struct Pc* pc, const char* name) {
+	char path[PC_PATH];
+	if (pcWhole(pc, name, path) || !isDirectory(pc, path) || onDrive_(pc, name, path)) {
+		return false;
+	}
+	memcpy(pcCurrent(pc, pcDriveOf(path)), path, PC_PATH);
+	return true;
 }
 
 // Whether what a path is in is there
@@ -376,7 +404,7 @@ static uint16_t closeHandle(struct Pc* pc, uint16_t handle) {
 		return E_HANDLE;
 	}
 	struct PcInfo info;
-	if (!--o->uses && o->written && !o->device && o->file < PC_DISK_FILES && pcDiskInfo(pc, o->file, &info)) {
+	if (!--o->uses && o->written && !o->device && pcDiskIsOurs(o->file) && pcDiskInfo(pc, o->file, &info)) {
 		uint16_t onDate, onTime;
 		stamp(pc, &onDate, &onTime);
 		pcDiskStamp(pc, o->file, onDate, onTime, info.attributes | 0x20);
@@ -948,12 +976,17 @@ static uint32_t look(struct Pc* pc, const char* directory, const char pattern[11
 		if (pcOnCd(directory)) {
 			pcCdLabel(pc, name);
 			from = from || !name[0];
+		} else if (pcDriveOf(directory) < 2) {
+			struct PcFat const* const f = pcFat(pc, pcDriveOf(directory));
+			memcpy(name, f ? f->label : "", f ? sizeof(f->label) : 1);
+			from = from || !name[0];
 		}
 		*info = (struct PcInfo) { name, 0, PC_DISK_DATE, 0, 8 };
 		return from ? 0 : 0xffff;
 	}
 	size_t const length = strlen(directory);
-	uint32_t const count = (uint32_t) pcDiskCount(pc) + 2;
+	int const first = pcDiskFirst(directory);
+	uint32_t const count = (uint32_t) (pcDiskEnd(pc, directory) - first) + 2;
 	for (uint32_t n = from; n < count; n++) {
 		if (n < 2) {
 			if (pcIsRoot(directory)) {
@@ -969,7 +1002,7 @@ static uint32_t look(struct Pc* pc, const char* directory, const char pattern[11
 				continue;
 			}
 		} else {
-			if (!pcDiskInfo(pc, (int) n - 2, info) || strncmp(info->path, directory, length) || (length && info->path[length] != '\\')) {
+			if (!pcDiskInfo(pc, first + (int) n - 2, info) || strncmp(info->path, directory, length) || (length && info->path[length] != '\\')) {
 				continue;
 			}
 			const char* const rest = info->path + length + (length != 0);
@@ -992,7 +1025,7 @@ static uint32_t look(struct Pc* pc, const char* directory, const char pattern[11
 
 static void directoryOf(char* path) {
 	char* const slash = strrchr(path, '\\');
-	*(slash ? slash : path + (pcOnCd(path) ? 2 : 0)) = 0;
+	*(slash ? slash : path + (pcDriveOf(path) == C ? 0 : 2)) = 0;
 }
 
 static void findNext(struct Pc* pc) {
@@ -1000,10 +1033,13 @@ static void findNext(struct Pc* pc) {
 	char directory[PC_PATH] = "", pattern[11], name[13];
 	struct PcInfo info;
 	uint16_t const in = get16(pc, segment, at + 0x0fu);
-	if (in && pcDiskInfo(pc, in - 1, &info)) {
+	unsigned const drive = (get8(pc, segment, at) - 1u) & 3;
+	if (drive != C) {
+		directory[0] = (char) ('A' + drive);
+		directory[1] = ':';
+	}
+	if (in && pcDiskInfo(pc, pcDiskFirst(directory) + in - 1, &info)) {
 		memcpy(directory, info.path, PC_PATH);
-	} else if (get8(pc, segment, at) == D + 1) {
-		memcpy(directory, "D:", 3);
 	}
 	for (unsigned n = 0; n < 11; n++) {
 		pattern[n] = (char) get8(pc, segment, at + 1u + n);
@@ -1040,13 +1076,13 @@ static void findFirst(struct Pc* pc) {
 		fail(pc, E_PATH);
 		return;
 	}
-	put8(pc, segment, at, pcOnCd(path) ? D + 1 : C + 1);
+	put8(pc, segment, at, (uint8_t) (pcDriveOf(path) + 1));
 	for (unsigned n = 0; n < 11; n++) {
 		put8(pc, segment, at + 1u + n, (uint8_t) pattern[n]);
 	}
 	put8(pc, segment, at + 0x0cu, CL & 0x3f);
 	put16(pc, segment, at + 0x0du, 0);
-	put16(pc, segment, at + 0x0fu, !pcIsRoot(path) ? (uint16_t) (pcDiskFind(pc, path) + 1) : 0);
+	put16(pc, segment, at + 0x0fu, !pcIsRoot(path) ? (uint16_t) (pcDiskFind(pc, path) - pcDiskFirst(path) + 1) : 0);
 	findNext(pc);
 }
 
@@ -1123,8 +1159,9 @@ static void fcbFind(struct Pc* pc, unsigned at, uint8_t attributes, uint32_t fro
 		pattern[n] = upper((char) get8(pc, SEG(X86_DS), at + 1 + n));
 	}
 	uint8_t const given = get8(pc, SEG(X86_DS), at), drive = given ? (uint8_t) (given - 1) : pc->m.dos.drive;
-	const char* const directory = pcCurrent(pc, drive);
-	uint32_t const next = directory ? look(pc, directory, pattern, attributes, from, &info, name) : 0;
+	char const here[] = { (char) ('A' + (drive & 31)), ':', '.', 0 };
+	char directory[PC_PATH];
+	uint32_t const next = !pcWhole(pc, here, directory) ? look(pc, directory, pattern, attributes, from, &info, name) : 0;
 	if (!next) {
 		AL = 0xff;
 		return;
@@ -1169,10 +1206,11 @@ static void fcb(struct Pc* pc) {
 	fcbName(pc, at, name);
 	uint8_t const drive = get8(pc, ds, at);
 	char const letter = (char) ('A' + (drive ? (drive - 1) & 31 : pc->m.dos.drive));
-	const char* const directory = pcCurrent(pc, (unsigned) (letter - 'A'));
+	char const here[] = { letter, ':', '.', 0 };
+	char directory[PC_PATH];
 	char onDrive[16] = { letter, ':' };
 	memcpy(onDrive + 2, name, sizeof(name));
-	if (!directory || pcWhole(pc, onDrive, path)) {
+	if (pcWhole(pc, here, directory) || pcWhole(pc, onDrive, path)) {
 		AL = 0xff;
 		return;
 	}
@@ -1183,7 +1221,7 @@ static void fcb(struct Pc* pc) {
 		AL = 0xff;
 		for (uint32_t from = 2; (from = look(pc, directory, pattern, 0, from, &info, found)); ) {
 			if (AH == 0x13) {
-				AL = info.attributes & 1 || !pcDiskRemove(pc, (int) from - 3) ? AL : 0;
+				AL = info.attributes & 1 || !pcDiskRemove(pc, pcDiskFirst(directory) + (int) from - 3) ? AL : 0;
 				continue;
 			}
 			char old[11], fresh[13];
@@ -1201,7 +1239,7 @@ static void fcb(struct Pc* pc) {
 			}
 			fresh[length] = 0;
 			memcpy(onDrive + 2, fresh, sizeof(fresh));
-			if (!pcWhole(pc, onDrive, path) && pcDiskFind(pc, path) < 0 && pcDiskRename(pc, (int) from - 3, path) >= 0) {
+			if (!pcWhole(pc, onDrive, path) && pcDiskFind(pc, path) < 0 && pcDiskRename(pc, pcDiskFirst(directory) + (int) from - 3, path) >= 0) {
 				AL = 0;
 			}
 			break;
@@ -1360,7 +1398,7 @@ static void control(struct Pc* pc) {
 		static uint16_t const words[] = { 0, 0x80d3, 0x8084, 0x80c0, 0xa0c0, 0xc080, 0xc880 };
 		pcDiskInfo(pc, o->file, &info);
 		// (To DOS a CD's file is one of another machine's)
-		DX = o->device ? words[o->device] : info.path && pcOnCd(info.path) ? 0x8040 | D : (uint16_t) (C | (o->written ? 0 : 0x40));
+		DX = o->device ? words[o->device] : info.path && pcOnCd(info.path) ? 0x8040 | D : (uint16_t) ((info.path ? pcDriveOf(info.path) : C) | (o->written ? 0 : 0x40));
 		AX = DX;
 		break;
 	}
@@ -1386,7 +1424,7 @@ static void control(struct Pc* pc) {
 			return;
 		}
 		if (AL == 8) {
-			AX = 1;                  // it can't be taken out
+			AX = drive == C;         // whether it can't be taken out
 		} else {
 			DX = drive == D ? 0x1000 : 0;
 		}
@@ -1434,14 +1472,11 @@ static bool isEmpty(struct Pc* pc, const char* path) {
 	return !look(pc, path, every, 0x16, 2, &info, name);
 }
 
-static uint16_t rename_(struct Pc* pc) {
-	char from[PC_PATH], to[PC_PATH];
+uint16_t pcRename(struct Pc* pc, const char* from, const char* to) {
 	struct PcInfo info;
-	uint16_t error = named(pc, SEG(X86_DS), DX, from);
-	error = error ? error : named(pc, SEG(X86_ES), DI, to);
-	int const file = error ? -1 : pcDiskFind(pc, from);
-	if (error || !pcDiskInfo(pc, file, &info)) {
-		return error ? error : E_FILE;
+	int const file = pcDiskFind(pc, from);
+	if (!pcDiskInfo(pc, file, &info)) {
+		return E_FILE;
 	}
 	if (!hasParent(pc, to)) {
 		return E_PATH;
@@ -1453,23 +1488,18 @@ static uint16_t rename_(struct Pc* pc) {
 	return now < 0 || pcDiskRename(pc, now, to) < 0 ? E_ACCESS : 0;
 }
 
-static uint16_t folders(struct Pc* pc) {
-	char path[PC_PATH];
+static uint16_t rename_(struct Pc* pc) {
+	char from[PC_PATH], to[PC_PATH];
+	uint16_t error = named(pc, SEG(X86_DS), DX, from);
+	error = error ? error : named(pc, SEG(X86_ES), DI, to);
+	return error ? error : pcRename(pc, from, to);
+}
+
+uint16_t pcFolder(struct Pc* pc, const char* path, bool make) {
 	struct PcInfo info;
 	uint16_t onDate, onTime;
-	uint16_t const error = named(pc, SEG(X86_DS), DX, path);
-	if (error) {
-		return error == E_FILE ? E_PATH : error;
-	}
-	if (AH == 0x3b) {
-		if (!isDirectory(pc, path)) {
-			return E_PATH;
-		}
-		memcpy(pcOnCd(path) ? pc->m.dos.onCd : pc->m.dos.directory, path, PC_PATH);
-		return 0;
-	}
 	int const file = pcDiskFind(pc, path);
-	if (AH == 0x39) {
+	if (make) {
 		if (!hasParent(pc, path)) {
 			return E_PATH;
 		}
@@ -1479,7 +1509,28 @@ static uint16_t folders(struct Pc* pc) {
 	if (!pcDiskInfo(pc, file, &info) || !(info.attributes & PC_DIRECTORY)) {
 		return E_PATH;
 	}
-	return !strcmp(path, pc->m.dos.directory) ? E_CURRENT : !isEmpty(pc, path) || !pcDiskRemove(pc, file) ? E_ACCESS : 0;
+	for (unsigned n = 0; n < 3; n++) {
+		if (!strcmp(path, n < 2 ? pc->m.dos.onFloppy[n] : pc->m.dos.directory)) {
+			return E_CURRENT;
+		}
+	}
+	return !isEmpty(pc, path) || !pcDiskRemove(pc, file) ? E_ACCESS : 0;
+}
+
+static uint16_t folders(struct Pc* pc) {
+	char path[PC_PATH];
+	uint16_t const error = named(pc, SEG(X86_DS), DX, path);
+	if (error) {
+		return error == E_FILE ? E_PATH : error;
+	}
+	if (AH == 0x3b) {
+		char name[PC_LINE];
+		unsigned n = 0;
+		for (; n < PC_LINE - 1 && (name[n] = (char) get8(pc, SEG(X86_DS), DX + n)); n++) {}
+		name[n] = 0;
+		return pcChangeTo(pc, name) ? 0 : E_PATH;
+	}
+	return pcFolder(pc, path, AH == 0x39);
 }
 
 static void country(struct Pc* pc) {
@@ -1637,6 +1688,16 @@ static void dos(struct Pc* pc) {
 			AL = 0xff;
 			break;
 		}
+		struct PcFat const* const f = drive < 2 ? pcFat(pc, drive) : NULL;
+		put8(pc, DOS_DATA, MEDIA, f ? f->media : 0xf8);
+		if (f) {
+			AL = f->perCluster;
+			CX = 512;
+			DX = f->clusters;
+			setSegment(pc, X86_DS, DOS_DATA);
+			BX = MEDIA;
+			break;
+		}
 		uint32_t const sectors = pcCdSectors(pc);
 		AL = drive == D ? 1 : 2;
 		CX = drive == D ? 2048 : 512;
@@ -1747,6 +1808,14 @@ static void dos(struct Pc* pc) {
 			AX = 0xffff;
 			break;
 		}
+		if (drive < 2 && !pc->m.floppies.folder[drive]) {
+			struct PcFat const* const f = pcFat(pc, drive);
+			AX = f ? f->perCluster : 0xffff;
+			BX = f ? pcFatFree(f) : BX;
+			CX = f ? 512 : CX;
+			DX = f ? f->clusters : DX;
+			break;
+		}
 		if (drive == D) {
 			AX = 1;
 			BX = 0;
@@ -1811,7 +1880,7 @@ static void dos(struct Pc* pc) {
 			fail(pc, E_DRIVE);
 			break;
 		}
-		now += !pcOnCd(now) ? 0 : now[2] ? 3 : 2;
+		now += pcDriveOf(now) == C ? 0 : now[2] ? 3 : 2;
 		for (unsigned n = 0; n == 0 || now[n - 1]; n++) {
 			put8(pc, SEG(X86_DS), SI + n, (uint8_t) now[n]);
 		}
@@ -1950,21 +2019,43 @@ static void dos(struct Pc* pc) {
 }
 
 // There are no sectors under these files but the first, which says how large the disk is: programs tell one PC from another by it
-static void readSector(struct Pc* pc) {
+static void absolute(struct Pc* pc, bool write) {
 	bool const large = CX == 0xffff;
 	uint32_t const sector = large ? get16(pc, SEG(X86_DS), BX) | (uint32_t) get16(pc, SEG(X86_DS), BX + 2u) << 16 : DX;
 	unsigned const count = large ? get16(pc, SEG(X86_DS), BX + 4u) : CX;
 	uint16_t const segment = large ? get16(pc, SEG(X86_DS), BX + 8u) : SEG(X86_DS), at = large ? get16(pc, SEG(X86_DS), BX + 6u) : BX;
+	unsigned const drive = AL;
+	if (drive < 2) {
+		uint8_t data[512];
+		bool fine = pcFloppySize(pc, AL) != 0;
+		AX = fine ? 0x0408 : 0x8002;
+		for (unsigned i = 0; i < count && fine; i++) {
+			uint16_t const to = (uint16_t) (segment + i * 32);
+			for (unsigned n = 0; n < 512 && write; n++) {
+				data[n] = get8(pc, to, at + n);
+			}
+			fine = pcFloppySector(pc, drive, sector + i, data, write);
+			for (unsigned n = 0; n < 512 && fine && !write; n++) {
+				put8(pc, to, at + n, data[n]);
+			}
+		}
+		if (write) {
+			pc->fat[drive].known = 0;
+		}
+		AX = fine ? 0 : AX;
+		setFlag(pc, X86_CF, !fine);
+		return;
+	}
 	static uint8_t const first[] = {
 		0xeb, 0x3c, 0x90, 'A', 'R', 'Q', 'D', 'O', 'S', ' ', ' ', 0x00, 0x02, PC_DISK_BLOCK / 512, 0x01, 0x00, 0x02, 0x00, 0x02,
 		DISK_CLUSTERS * (PC_DISK_BLOCK / 512) & 0xff, DISK_CLUSTERS * (PC_DISK_BLOCK / 512) >> 8, 0xf8, 0x7d, 0x00, 0x3f, 0x00, 0x10, 0x00,
 		0, 0, 0, 0, 0, 0, 0, 0, 0x80, 0, 0x29, 0, 0, 0, 0, 'N', 'O', ' ', 'N', 'A', 'M', 'E', ' ', ' ', ' ', ' ', 'F', 'A', 'T', '1', '6', ' ', ' ', ' ',
 	};
-	bool const good = AL == C && !sector && count == 1;
+	bool const good = !write && AL == C && !sector && count == 1;
 	for (unsigned n = 0; n < 512 && good; n++) {
 		put8(pc, segment, at + n, n < sizeof(first) ? first[n] : n == 510 ? 0x55 : n == 511 ? 0xaa : 0);
 	}
-	AX = good ? 0 : AL != C ? 0x0201 : 0x0408;
+	AX = good ? 0 : AL != C ? 0x0201 : write ? 0x0300 : 0x0408;
 	setFlag(pc, X86_CF, !good);
 }
 
@@ -1979,11 +2070,7 @@ void pcDosService(struct Pc* pc, int service) {
 		terminate(pc, 0, 1, 0);
 		break;
 	case PC_FAST_OUT: typeOut(pc, AL); break;
-	case PC_ABSOLUTE: readSector(pc); break;
-	case PC_ABSOLUTE_WRITE:
-		AX = 0x0300;                 // write-protected
-		pc->m.cpu.flags |= X86_CF;
-		break;
+	case PC_ABSOLUTE: case PC_ABSOLUTE_WRITE: absolute(pc, service == PC_ABSOLUTE_WRITE); break;
 	default: break;
 	}
 }
@@ -2000,7 +2087,7 @@ void pcShellFrame(struct Pc* pc) {
 void pcDosNewCd(struct Pc* pc) {
 	struct PcDos* const d = &pc->m.dos;
 	for (unsigned n = 0; n < PC_OPEN_FILES; n++) {
-		if (!d->open[n].device && d->open[n].file >= PC_DISK_FILES + (int) pc->givenOwn) {
+		if (!d->open[n].device && d->open[n].file >= PC_DISK_FILES + (int) pc->givenOwn && !pcIsFat(d->open[n].file)) {
 			d->open[n].file = -1;
 		}
 	}
@@ -2020,6 +2107,8 @@ void pcDosStart(struct Pc* pc) {
 	d->psp = ROOT_PSP;
 	d->drive = C;
 	memcpy(d->onCd, "D:", 3);
+	memcpy(d->onFloppy[0], "A:", 3);
+	memcpy(d->onFloppy[1], "B:", 3);
 	d->open[0] = (struct PcOpen) { .file = -1, .uses = 3, .mode = 2, .device = CON };
 	d->open[1] = (struct PcOpen) { .file = -1, .uses = 1, .mode = 2, .device = AUX };
 	d->open[2] = (struct PcOpen) { .file = -1, .uses = 1, .mode = 2, .device = PRN };
@@ -2059,10 +2148,12 @@ void pcDosLoaded(struct Pc* pc) {
 	for (unsigned n = 0; n < PC_BATCHES; n++) {
 		d->batches[n].arguments[PC_LINE - 1] = d->batches[n].arguments[PC_LINE - 2] = 0;
 	}
-	d->onCd[PC_PATH - 1] = 0;
+	d->onCd[PC_PATH - 1] = d->onFloppy[0][PC_PATH - 1] = d->onFloppy[1][PC_PATH - 1] = 0;
 	if (d->psp) {                    // (a program in the BIOS's place has no DOS)
 		memcpy(d->onCd, "D:", 2);
-		d->drive = d->drive == D && pc->discCount ? D : C;
+		memcpy(d->onFloppy[0], "A:", 2);
+		memcpy(d->onFloppy[1], "B:", 2);
+		d->drive = pcCurrent(pc, d->drive) ? d->drive : C;
 	}
 	d->directory[PC_PATH - 1] = d->line[PC_LINE - 1] = 0;
 	d->typed = d->typed < PC_LINE ? d->typed : 0;

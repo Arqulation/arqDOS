@@ -258,7 +258,7 @@ static void listing(struct Pc* pc, const char* rest) {
 	size_t const length = strlen(path);
 	unsigned files = 0, column = 0;
 	bool const wide = strstr(rest, "/w") || strstr(rest, "/W");
-	for (int n = 0; n < pcDiskCount(pc); n++) {
+	for (int n = pcDiskFirst(path); n < pcDiskEnd(pc, path); n++) {
 		if (!pcDiskInfo(pc, n, &info) || strncmp(info.path, path, length) || (length && info.path[length] != '\\')) {
 			continue;
 		}
@@ -320,7 +320,7 @@ static void erase(struct Pc* pc, const char* rest) {
 	char const* const pattern = slash ? slash + 1 : path;
 	size_t const length = slash ? (size_t) (slash - path) : 0;
 	unsigned count = 0;
-	for (int n = pcDiskCount(pc) - 1; n >= 0; n--) {
+	for (int n = pcDiskEnd(pc, path) - 1; n >= pcDiskFirst(path); n--) {
 		if (!pcDiskInfo(pc, n, &info) || info.attributes & (PC_DIRECTORY | 1) || strncmp(info.path, path, length) ||
 				(slash && info.path[length] != '\\')) {
 			continue;
@@ -417,7 +417,7 @@ static void copyFile(struct Pc* pc, const char* rest) {
 	}
 	bool const several = strpbrk(pattern, "*?") != NULL;
 	unsigned count = 0, found = 0;
-	for (int n = 0, all = pcDiskCount(pc); n < all && n < pcDiskCount(pc); n++) {
+	for (int n = pcDiskFirst(a), all = pcDiskEnd(pc, a); n < all && n < pcDiskEnd(pc, a); n++) {
 		if (!pcDiskInfo(pc, n, &info) || info.attributes & PC_DIRECTORY || strncmp(info.path, a, length) || (length && info.path[length] != '\\')) {
 			continue;
 		}
@@ -454,6 +454,43 @@ static void copyFile(struct Pc* pc, const char* rest) {
 	}
 	snprintf(text, sizeof(text), "%9u file(s) copied\n", count);
 	pcPrint(pc, text);
+}
+
+// Every file a pattern fits gets the other's name by it
+static void renameFiles(struct Pc* pc, const char* rest) {
+	char one[PC_LINE], pattern[PC_LINE], from[PC_PATH], to[PC_PATH + 16], name[16];
+	struct PcInfo info;
+	rest = word(skip(rest), one);
+	word(skip(rest), pattern);
+	unsigned count = 0;
+	if (*one && *pattern && !strpbrk(pattern, "\\:") && !pcWhole(pc, one, from)) {
+		for (char* c = pattern; *c; c++) {
+			*c = *c >= 'a' && *c <= 'z' ? (char) (*c - 32) : *c;
+		}
+		char* const slash = strrchr(from, '\\');
+		size_t const length = slash ? (size_t) (slash - from) + 1 : 0;
+		// (The new names' numbers can come later: each file has its turn once)
+		static uint8_t had[PC_DISK_FILES];
+		memset(had, 0, sizeof(had));
+		for (int n = pcDiskEnd(pc, from) - 1; n >= pcDiskFirst(from); n--) {
+			if (!pcDiskInfo(pc, n, &info) || (n < PC_DISK_FILES && had[n]) || strncmp(info.path, from, length) ||
+					strchr(info.path + length, '\\') || !pcMatches(info.path + length, from + length)) {
+				continue;
+			}
+			char old[PC_PATH];
+			snprintf(old, sizeof(old), "%s", info.path);
+			nameBy(pattern, old + length, name);
+			snprintf(to, sizeof(to), "%.*s%s", (int) length, from, name);
+			if (strlen(to) < PC_PATH && !pcRename(pc, old, to)) {
+				count++;
+				int const now = pcDiskFind(pc, to);
+				if (now >= 0 && now < PC_DISK_FILES) {
+					had[now] = 1;
+				}
+			}
+		}
+	}
+	pcPrint(pc, count ? "" : "Duplicate file name or file not found\n");
 }
 
 static enum Did command(struct Pc* pc, const char* line, bool called);
@@ -515,6 +552,60 @@ static bool startBoot(struct Pc* pc, const char* rest) {
 	return true;
 }
 
+// What drive A or B holds, by SUBST or as the zips' starters say it: a folder, or an image. A path from outside the zip is what its end
+// is here. False if it isn't about those drives
+static bool stand(struct Pc* pc, const char* rest, bool subst) {
+	char one[PC_LINE], path[PC_PATH];
+	struct PcInfo info;
+	rest = word(skip(rest), one);
+	bool const away = is(one, "-u");
+	if (away) {
+		word(skip(rest), one);
+	}
+	unsigned const drive = (one[0] | 0x20u) - 'a';
+	if (drive > 1 || (one[1] && strcmp(one + 1, ":"))) {
+		return false;
+	}
+	rest = skip(rest);
+	bool const quoted = *rest == '"';
+	rest += quoted;
+	size_t const length = strcspn(rest, quoted ? "\"" : " \t");
+	snprintf(one, sizeof(one), "%.*s", (int) length, rest);
+	if (away || is(one, "/D")) {
+		pcFloppyInsert(pc, drive, NULL);
+		pc->m.dos.drive = pc->m.dos.drive == drive ? 2 : pc->m.dos.drive;
+		return true;
+	}
+	for (char* c = one; *c; c++) {
+		*c = *c == '/' ? '\\' : *c;
+	}
+	char from[PC_LINE + 4];
+	for (const char* at = one; *at; at += strcspn(at, "\\"), at += *at != 0) {
+		snprintf(from, sizeof(from), at == one ? "%s" : "C:\\%s", at);
+		size_t const last = strlen(from);
+		if (last > 3 && from[last - 1] == '\\') {
+			from[last - 1] = 0;
+		}
+		if (pcWhole(pc, from, path)) {
+			continue;
+		}
+		int const file = pcDiskFind(pc, path);
+		if (pcIsFloppy(pc, file)) {
+			pcFloppyInsert(pc, drive, path);
+			return true;
+		}
+		if (pcDriveOf(path) == 2 && (!*path || (pcDiskInfo(pc, file, &info) && info.attributes & PC_DIRECTORY))) {
+			pcFloppyFolder(pc, drive, path);
+			return true;
+		}
+		if (subst) {
+			break;
+		}
+	}
+	pcPrint(pc, "Path not found\n");
+	return true;
+}
+
 static enum Did condition(struct Pc* pc, const char* rest) {
 	char one[PC_LINE], path[PC_PATH];
 	bool wanted = true, holds;
@@ -534,7 +625,7 @@ static enum Did condition(struct Pc* pc, const char* rest) {
 			char* const slash = strrchr(path, '\\');
 			size_t const length = slash ? (size_t) (slash - path) + 1 : 0;
 			struct PcInfo info;
-			for (int n = 0; n < pcDiskCount(pc) && !holds; n++) {
+			for (int n = pcDiskFirst(path); n < pcDiskEnd(pc, path) && !holds; n++) {
 				holds = pcDiskInfo(pc, n, &info) && !(info.attributes & PC_DIRECTORY) && !strncmp(info.path, path, length) &&
 					!strchr(info.path + length, '\\') && pcMatches(info.path + length, path + length);
 			}
@@ -578,7 +669,7 @@ static void jump(struct Pc* pc, const char* rest) {
 
 static enum Did command(struct Pc* pc, const char* line, bool called) {
 	struct PcDos* const d = &pc->m.dos;
-	char text[PC_LINE], name[PC_LINE], path[PC_PATH];
+	char text[PC_LINE], name[PC_LINE];
 	line = skip(line);
 	snprintf(text, sizeof(text), "%s", line);
 	// What would go elsewhere goes nowhere
@@ -631,17 +722,23 @@ static enum Did command(struct Pc* pc, const char* line, bool called) {
 	} else if (is(name, "VER")) {
 		pcPrint(pc, "arqDOS, with the services of DOS 5.0\n");
 	} else if (is(name, "CD") || is(name, "CHDIR")) {
-		struct PcInfo info;
 		char one[PC_LINE];
 		word(rest, one);
 		if (!*one) {
 			where(pc);
 			pcPrint(pc, "\n");
-		} else if (!pcWhole(pc, one, path) && (pcIsRoot(path) || (pcDiskInfo(pc, pcDiskFind(pc, path), &info) && info.attributes & PC_DIRECTORY))) {
-			memcpy(pcOnCd(path) ? d->onCd : d->directory, path, PC_PATH);
-		} else {
+		} else if (!pcChangeTo(pc, one)) {
 			pcPrint(pc, "Invalid directory\n");
 		}
+	} else if (is(name, "MD") || is(name, "MKDIR") || is(name, "RD") || is(name, "RMDIR")) {
+		char one[PC_LINE], path[PC_PATH];
+		bool const make = is(name, "MD") || is(name, "MKDIR");
+		word(rest, one);
+		if (!*one || pcWhole(pc, one, path) || pcFolder(pc, path, make)) {
+			pcPrint(pc, make ? "Unable to create directory\n" : "Invalid path, not directory,\nor directory not empty\n");
+		}
+	} else if (is(name, "REN") || is(name, "RENAME")) {
+		renameFiles(pc, rest);
 	} else if (is(name, "SET")) {
 		setVariable(pc, *rest ? skip(rest) : "");
 	} else if (is(name, "PATH")) {
@@ -670,6 +767,8 @@ static enum Did command(struct Pc* pc, const char* line, bool called) {
 		}
 	} else if (is(name, "BOOT") && startBoot(pc, rest)) {
 		return STARTED;
+	} else if ((is(name, "SUBST") || is(name, "MOUNT") || is(name, "IMGMOUNT")) && stand(pc, rest, is(name, "SUBST"))) {
+		return DONE;
 	} else if (is(name, "EXIT")) {
 		d->batch = 0;
 	} else if (is(name, "DIR")) {

@@ -47,7 +47,15 @@ void pcDiskChoose(struct Pc* pc);
 // The changes, after they came from outside: put in range, or emptied when they aren't any
 void pcDiskLoaded(struct Pc* pc);
 int pcDiskFind(const struct Pc* pc, const char* path);
-int pcDiskCount(const struct Pc* pc);
+int pcDiskCount(const struct Pc* pc);               // of drives C and D
+// The numbers that files on a path's drive can have
+int pcDiskFirst(const char* path);
+int pcDiskEnd(const struct Pc* pc, const char* path);
+// Whether a file can be written as it is
+static inline bool pcDiskIsOurs(int file) { return file < PC_DISK_FILES || file >= 0x100000; }
+// The drive a path is on, from 0: one without a letter is on drive C
+static inline unsigned pcDriveOf(const char* path) { return path[0] && path[1] == ':' ? (unsigned) (path[0] - 'A') : 2; }
+static inline bool pcIsRoot(const char* path) { return !path[pcDriveOf(path) == 2 ? 0 : 2]; }
 bool pcDiskInfo(const struct Pc* pc, int file, struct PcInfo* info);   // false: no file has this number (any more)
 uint32_t pcDiskRead(struct Pc* pc, int file, uint32_t at, void* to, uint32_t size);
 // These return the file's number from now on, as one of the player's gets another when it's changed; -1 when the disk is full

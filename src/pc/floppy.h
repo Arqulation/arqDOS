@@ -12,14 +12,17 @@
 struct PcFloppies {
 	char disks[2][PC_PATH];          // the images' paths, "" none
 	uint8_t changed[2];              // since the BIOS last said so
+	uint8_t folder[2];               // it's a folder of drive C's that stands for a disk, for DOS alone
 	uint8_t boots;                   // the PC starts from the one in A
-	uint8_t reserved[5];
+	uint8_t reserved[3];
 };
 
 // Whether a file on drive C is such an image
 bool pcIsFloppy(const struct Pc* pc, int file);
 // Another disk in a drive, NULL for none
 void pcFloppyInsert(struct Pc* pc, unsigned drive, const char* path);
+// A folder in a drive
+void pcFloppyFolder(struct Pc* pc, unsigned drive, const char* path);
 // At power-on: an image that is the player's program itself, or without one the first there is, starts
 void pcFloppyPower(struct Pc* pc);
 void pcFloppyLoaded(struct Pc* pc);

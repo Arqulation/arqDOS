@@ -11,7 +11,8 @@ struct Shape { uint8_t cylinders, heads, sectors, type; };
 // By the image's size in KB; type is the drive's for INT 13h, function 08h
 static bool shapeOf(uint32_t size, struct Shape* shape) {
 	static struct { uint16_t size; struct Shape shape; } const shapes[] = {
-		{ 160, { 40, 1, 8, 1 } }, { 180, { 40, 1, 9, 1 } }, { 320, { 40, 2, 8, 1 } }, { 360, { 40, 2, 9, 1 } }, { 720, { 80, 2, 9, 3 } },
+		{ 160, { 40, 1, 8, 1 } }, { 180, { 40, 1, 9, 1 } }, { 320, { 40, 2, 8, 1 } }, { 360, { 40, 2, 9, 1 } },
+		{ 400, { 40, 2, 10, 1 } }, { 640, { 80, 2, 8, 3 } }, { 720, { 80, 2, 9, 3 } }, { 800, { 80, 2, 10, 3 } },
 		{ 1200, { 80, 2, 15, 2 } }, { 1440, { 80, 2, 18, 4 } }, { 1680, { 80, 2, 21, 4 } }, { 2880, { 80, 2, 36, 6 } },
 	};
 	for (unsigned n = 0; n < sizeof(shapes) / sizeof(*shapes) && size % 1024 == 0; n++) {
@@ -45,13 +46,24 @@ void pcFloppyInsert(struct Pc* pc, unsigned drive, const char* path) {
 	if (path) {
 		strncpy(f->disks[drive], path, PC_PATH - 1);
 	}
+	f->folder[drive] = 0;
 	f->changed[drive] = 1;
+	pc->fat[drive].known = 0;
+	memset(pc->m.dos.onFloppy[drive], 0, PC_PATH);
+	pc->m.dos.onFloppy[drive][0] = (char) ('A' + drive);
+	pc->m.dos.onFloppy[drive][1] = ':';
+}
+
+void pcFloppyFolder(struct Pc* pc, unsigned drive, const char* path) {
+	pcFloppyInsert(pc, drive, path);
+	pc->m.floppies.folder[drive] = 1;
 }
 
 // The first two of the game's, by name
 void pcFloppyPower(struct Pc* pc) {
 	struct PcFloppies* const f = &pc->m.floppies;
 	memset(f, 0, sizeof(*f));
+	pc->fat[0].known = pc->fat[1].known = 0;
 	const char* last = "";
 	for (unsigned drive = 0; drive < 2; drive++) {
 		const char* best = NULL;
@@ -67,6 +79,11 @@ void pcFloppyPower(struct Pc* pc) {
 		strncpy(f->disks[drive], best, PC_PATH - 1);
 		last = f->disks[drive];
 	}
+	struct PcInfo info;
+	if (!f->disks[0][0] && pcDiskInfo(pc, pcDiskFind(pc, "FLOPPY"), &info) && info.attributes & PC_DIRECTORY) {
+		memcpy(f->disks[0], "FLOPPY", 7);
+		f->folder[0] = 1;
+	}
 	if (pcIsFloppy(pc, pcDiskFind(pc, pc->program))) {
 		pcFloppyInsert(pc, 0, pc->program);
 		if (!strcmp(f->disks[1], f->disks[0])) {
@@ -74,7 +91,7 @@ void pcFloppyPower(struct Pc* pc) {
 		}
 		f->boots = 1;
 	}
-	f->boots |= !pc->program[0] && f->disks[0][0];
+	f->boots |= !pc->program[0] && f->disks[0][0] && !f->folder[0];
 	f->changed[0] = f->changed[1] = 0;
 }
 
@@ -84,6 +101,9 @@ void pcFloppyLoaded(struct Pc* pc) {
 	f->changed[0] = f->changed[0] != 0;
 	f->changed[1] = f->changed[1] != 0;
 	f->boots = f->boots != 0;
+	f->folder[0] = f->folder[0] != 0;
+	f->folder[1] = f->folder[1] != 0;
+	pc->fat[0].known = pc->fat[1].known = 0;
 	memset(f->reserved, 0, sizeof(f->reserved));
 }
 
@@ -93,8 +113,26 @@ enum { E_FUNCTION = 1, E_SECTOR = 4, E_CHANGED = 6, E_READ_ONLY = 3, E_NOT_READY
 
 static int fileOf(const struct Pc* pc, unsigned drive, struct Shape* shape) {
 	struct PcInfo info;
-	int const file = drive < 2 && pc->m.floppies.disks[drive][0] ? pcDiskFind(pc, pc->m.floppies.disks[drive]) : -1;
+	int const file = drive < 2 && pc->m.floppies.disks[drive][0] && !pc->m.floppies.folder[drive] ? pcDiskFind(pc, pc->m.floppies.disks[drive]) : -1;
 	return pcDiskInfo(pc, file, &info) && shapeOf(info.size, shape) ? file : -1;
+}
+
+uint32_t pcFloppySize(const struct Pc* pc, unsigned drive) {
+	struct Shape s;
+	return fileOf(pc, drive, &s) < 0 ? 0 : (uint32_t) s.cylinders * s.heads * s.sectors * 512;
+}
+
+bool pcFloppySector(struct Pc* pc, unsigned drive, uint32_t sector, uint8_t data[512], bool write) {
+	struct Shape s;
+	int file = fileOf(pc, drive, &s);
+	if (file < 0 || sector >= (uint32_t) s.cylinders * s.heads * s.sectors) {
+		return false;
+	}
+	if (!write) {
+		return pcDiskRead(pc, file, sector * 512, data, 512) == 512;
+	}
+	file = pcDiskChange(pc, file);
+	return file >= 0 && pcDiskWrite(pc, file, sector * 512, data, 512) == 512;
 }
 
 // Reads, writes or looks at AL sectors, on to the next head when they go past a track's end: how many it did
@@ -138,6 +176,9 @@ static uint8_t transfer(struct Pc* pc, uint8_t* did) {
 void pcFloppyService(struct Pc* pc) {
 	struct PcFloppies* const f = &pc->m.floppies;
 	struct Shape s = { 40, 2, 9, 1 };
+	if ((AH == 3 || AH == 5) && DL < 2) {
+		pc->fat[DL].known = 0;       // (DOS's files can be others after this)
+	}
 	uint8_t status = 0, did = 0;
 	switch (AH) {
 	case 0x00: status = 0; break;
