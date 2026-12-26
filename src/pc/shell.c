@@ -233,8 +233,10 @@ static enum Did start(struct Pc* pc, const char* name, const char* tail, bool ca
 // --- The commands
 
 static void where(struct Pc* pc) {
-	pcPrint(pc, "C:\\");
-	pcPrint(pc, pc->m.dos.directory);
+	char full[PC_PATH + 3];
+	const char* const now = pcCurrent(pc, pc->m.dos.drive);
+	pcFull(now ? now : "", full);
+	pcPrint(pc, full);
 }
 
 static void listing(struct Pc* pc, const char* rest) {
@@ -247,7 +249,7 @@ static void listing(struct Pc* pc, const char* rest) {
 	}
 	const char* pattern = "*.*";
 	char* const slash = strrchr(path, '\\');
-	if (*path && !(pcDiskInfo(pc, pcDiskFind(pc, path), &info) && info.attributes & PC_DIRECTORY)) {
+	if (!pcIsRoot(path) && !(pcDiskInfo(pc, pcDiskFind(pc, path), &info) && info.attributes & PC_DIRECTORY)) {
 		static char kept[PC_PATH];
 		snprintf(kept, sizeof(kept), "%s", slash ? slash + 1 : path);
 		*(slash ? slash : path) = 0;
@@ -400,8 +402,8 @@ static void copyFile(struct Pc* pc, const char* rest) {
 		return;
 	}
 	// A directory is all that's in it, or where the copies go
-	bool const whole = !*a || (pcDiskInfo(pc, pcDiskFind(pc, a), &info) && info.attributes & PC_DIRECTORY);
-	bool const into = !*b || (pcDiskInfo(pc, pcDiskFind(pc, b), &info) && info.attributes & PC_DIRECTORY);
+	bool const whole = pcIsRoot(a) || (pcDiskInfo(pc, pcDiskFind(pc, a), &info) && info.attributes & PC_DIRECTORY);
+	bool const into = pcIsRoot(b) || (pcDiskInfo(pc, pcDiskFind(pc, b), &info) && info.attributes & PC_DIRECTORY);
 	char* const slash = whole ? NULL : strrchr(a, '\\');
 	size_t const length = whole ? strlen(a) : slash ? (size_t) (slash - a) : 0;
 	char pattern[PC_PATH] = "*.*", target[PC_PATH] = "*.*";
@@ -574,10 +576,17 @@ static enum Did command(struct Pc* pc, const char* line, bool called) {
 		rest = text + 2;
 	}
 	if (is(name, "REM") || is(name, "BREAK") || is(name, "VERIFY") || is(name, "PROMPT") || is(name, "DATE") || is(name, "TIME") ||
-			is(name, "C:") || is(name, "CTTY") || is(name, "CONFIG")) {
+			is(name, "CTTY") || is(name, "CONFIG")) {
 		return DONE;
 	}
-	if (is(name, "ECHO")) {
+	if (name[0] && name[1] == ':' && !name[2]) {
+		unsigned const drive = (name[0] | 0x20u) - 'a';
+		if (pcCurrent(pc, drive)) {
+			d->drive = (uint8_t) drive;
+		} else {
+			pcPrint(pc, "Invalid drive specification\n");
+		}
+	} else if (is(name, "ECHO")) {
 		char one[PC_LINE];
 		const char* const after = word(rest, one);
 		if (is(one, "ON") || is(one, "OFF")) {
@@ -600,8 +609,8 @@ static enum Did command(struct Pc* pc, const char* line, bool called) {
 		if (!*one) {
 			where(pc);
 			pcPrint(pc, "\n");
-		} else if (!pcWhole(pc, one, path) && (!*path || (pcDiskInfo(pc, pcDiskFind(pc, path), &info) && info.attributes & PC_DIRECTORY))) {
-			memcpy(d->directory, path, PC_PATH);
+		} else if (!pcWhole(pc, one, path) && (pcIsRoot(path) || (pcDiskInfo(pc, pcDiskFind(pc, path), &info) && info.attributes & PC_DIRECTORY))) {
+			memcpy(pcOnCd(path) ? d->onCd : d->directory, path, PC_PATH);
 		} else {
 			pcPrint(pc, "Invalid directory\n");
 		}
@@ -690,8 +699,9 @@ void pcShell(struct Pc* pc) {
 			if (pc->program[0]) {
 				const char* const slash = strrchr(pc->program, '\\');
 				if (slash) {
-					memcpy(d->directory, pc->program, (size_t) (slash - pc->program));
+					memcpy(pcOnCd(pc->program) ? d->onCd : d->directory, pc->program, (size_t) (slash - pc->program));
 				}
+				d->drive = pcOnCd(pc->program) ? 3 : 2;
 				if (start(pc, slash ? slash + 1 : pc->program, "", false) == STARTED) {
 					return;
 				}

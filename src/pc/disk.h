@@ -15,7 +15,7 @@
 struct Pc;
 
 enum {
-	PC_PATH = 68,                    // a path from the root, "GAME\DATA.BIN": DOS allows 63, and the 0
+	PC_PATH = 68,                    // a path from the root, "GAME\DATA.BIN", or on the CD "D:\DATA.BIN": DOS allows 63, and the 0
 	PC_DISK_FILES = 256, PC_DISK_BLOCKS = 4000, PC_DISK_BLOCK = 1024,
 	PC_DISK_SIZE = 4 << 20,
 	PC_DIRECTORY = 0x10,             // the attribute
@@ -32,13 +32,18 @@ struct PcContent {
 	const char* program;             // what to start, by its name in the zip; NULL picks one
 };
 
-struct PcGiven { char path[PC_PATH]; uint32_t size; uint32_t file; uint8_t attributes; };
+// (file: its number in PcContent, or on the CD its first sector)
+struct PcGiven { char path[PC_PATH]; uint32_t size; uint32_t file; uint16_t date, time; uint8_t attributes; };
 
 struct PcInfo { const char* path; uint32_t size; uint16_t date, time; uint8_t attributes; };
 
 // A file is a number: under PC_DISK_FILES a changed or new one, from there on one of the player's; -1 none
 bool pcDiskGive(struct Pc* pc, const struct PcContent* content);
 void pcDiskForget(struct Pc* pc);
+// One of the CD's, in one of its directories, whose files are those from a number on; nothing on that drive can be changed
+bool pcDiskGiveCd(struct Pc* pc, const char* directory, const char* name, unsigned first, struct PcGiven what);
+// Picks what starts, if nothing has been yet
+void pcDiskChoose(struct Pc* pc);
 // The changes, after they came from outside: put in range, or emptied when they aren't any
 void pcDiskLoaded(struct Pc* pc);
 int pcDiskFind(const struct Pc* pc, const char* path);

@@ -4,6 +4,7 @@
 #ifndef ARQ_DOS_DOS_H
 #define ARQ_DOS_DOS_H
 
+#include "cd.h"
 #include "disk.h"
 
 // What our DOS and its command line remember that isn't in the PC's own memory: flat, as save states have it
@@ -30,6 +31,7 @@ struct PcDos {
 	struct PcOpen open[PC_OPEN_FILES];
 	struct PcBatch batches[PC_BATCHES];
 	char directory[PC_PATH];         // the current one, "" the root
+	char onCd[PC_PATH];              // and drive D's, "D:" the root
 	char line[PC_LINE];              // being typed at the prompt
 	uint32_t dta;                    // segment and offset
 	uint16_t psp;
@@ -41,7 +43,8 @@ struct PcDos {
 	uint8_t second;                  // an extended key's second code, for the next read; 0 none
 	uint8_t strategy, verify, breaks, batch;   // (batch: how many are running)
 	uint8_t echo, prompted, pausing, started;
-	uint8_t reserved[2];
+	uint8_t drive;                   // the current one, from 0
+	uint8_t reserved;
 };
 
 #endif

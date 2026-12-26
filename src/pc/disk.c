@@ -141,6 +141,7 @@ static bool give(struct Pc* pc, const char* name, uint32_t file, uint32_t size) 
 				}
 				memcpy(g->path, path, sizeof(path));
 				g->attributes = last ? 0x20 : PC_DIRECTORY;
+				g->date = PC_DISK_DATE;
 				g->file = last ? file : 0;
 				g->size = last ? size : 0;
 				break;
@@ -195,12 +196,25 @@ static int rank(const struct Pc* pc, const char* path) {
 	return value;
 }
 
+static void readGiven(struct Pc* pc, const struct PcGiven* g, uint32_t at, uint8_t* to, uint32_t size) {
+	uint32_t const there = at >= g->size ? 0 : g->size - at < size ? g->size - at : size;
+	memset(to + there, 0, size - there);
+	if (there && pcOnCd(g->path)) {
+		pcCdRead(pc, g->file, at, to, there);
+	} else if (there && !pc->content.read(pc->content.from, g->file, at, to, there)) {
+		memset(to, 0, there);
+	}
+}
+
 // A Windows program, whose DOS part only says that it is one
-static bool isForWindows(const struct Pc* pc, const struct PcGiven* g) {
+static bool isForWindows(struct Pc* pc, const struct PcGiven* g) {
 	uint8_t start[512];
 	const char* const dot = strrchr(g->path, '.');
-	if (!dot || strcmp(dot, ".EXE") || g->size < sizeof(start) || !pc->content.read(pc->content.from, g->file, 0, start, sizeof(start)) ||
-		memcmp(start, "MZ", 2)) {
+	if (!dot || strcmp(dot, ".EXE") || g->size < sizeof(start)) {
+		return false;
+	}
+	readGiven(pc, g, 0, start, sizeof(start));
+	if (memcmp(start, "MZ", 2)) {
 		return false;
 	}
 	for (unsigned n = 0; n + 8 < sizeof(start); n++) {
@@ -214,7 +228,6 @@ static bool isForWindows(const struct Pc* pc, const struct PcGiven* g) {
 bool pcDiskGive(struct Pc* pc, const struct PcContent* content) {
 	pcDiskForget(pc);
 	pc->content = *content;
-	int chosen = 0;
 	for (unsigned n = 0; n < content->count; n++) {
 		const char* const name = content->name(content->from, n);
 		size_t const length = name ? strlen(name) : 0;
@@ -238,12 +251,45 @@ bool pcDiskGive(struct Pc* pc, const struct PcContent* content) {
 			memcpy(pc->program, g->path, sizeof(pc->program));
 		}
 	}
+	pc->content.program = NULL;      // (it needn't live on)
+	pc->givenOwn = pc->givenCount;
+	pcDiskChoose(pc);
+	return true;
+}
+
+bool pcDiskGiveCd(struct Pc* pc, const char* directory, const char* name, unsigned first, struct PcGiven what) {
+	size_t const above = strlen(directory);
+	unsigned const length = (unsigned) strlen(name), dot = length && name[length - 1] == '.' ? 1 : 0;
+	if (above + 14 > PC_PATH) {
+		return true;                 // deeper than DOS's paths go
+	}
+	memset(what.path, 0, sizeof(what.path));
+	memcpy(what.path, directory, above);
+	what.path[above] = '\\';
+	for (unsigned turn = fits(name, length - dot) ? 0 : 1; turn < 1000; turn++) {
+		shorten(name, length - dot, turn, what.path + above + 1);
+		unsigned n = first;
+		while (n < pc->givenCount && strcmp(pc->given[n].path, what.path)) {
+			n++;
+		}
+		if (n == pc->givenCount) {
+			struct PcGiven* const g = givenAdd(pc);
+			if (g) {
+				*g = what;
+			}
+			return g != NULL;
+		}
+	}
+	return true;
+}
+
+void pcDiskChoose(struct Pc* pc) {
 	// The likeliest, or the next that isn't for Windows
 	int most = INT32_MAX;
 	unsigned last = 0;
-	for (unsigned tries = 0; tries < 16 && !content->program; tries++) {
+	for (unsigned tries = 0; tries < 16 && (tries || !pc->program[0]); tries++) {
 		struct PcGiven const* best = NULL;
-		chosen = 0;
+		int chosen = 0;
 		for (unsigned n = 0; n < pc->givenCount; n++) {
 			struct PcGiven const* const g = &pc->given[n];
 			int const value = g->attributes & PC_DIRECTORY ? 0 : rank(pc, g->path);
@@ -261,14 +307,12 @@ bool pcDiskGive(struct Pc* pc, const struct PcContent* content) {
 		most = chosen;
 		last = (unsigned) (best - pc->given);
 	}
-	pc->content.program = NULL;      // (it needn't live on)
-	return true;
 }
 
 void pcDiskForget(struct Pc* pc) {
 	free(pc->given);
 	pc->given = NULL;
-	pc->givenCount = pc->givenRoom = 0;
+	pc->givenCount = pc->givenRoom = pc->givenOwn = 0;
 	pc->program[0] = 0;
 	memset(&pc->content, 0, sizeof(pc->content));
 }
@@ -344,8 +388,8 @@ bool pcDiskInfo(const struct Pc* pc, int file, struct PcInfo* info) {
 		return s->kind == HERE;
 	}
 	struct PcGiven const* const g = &pc->given[file - PC_DISK_FILES];
-	*info = (struct PcInfo) { g->path, g->size, PC_DISK_DATE, 0, g->attributes };
-	return !hidden(pc, g->path);
+	*info = (struct PcInfo) { g->path, g->size, g->date, g->time, g->attributes };
+	return pcOnCd(g->path) || !hidden(pc, g->path);
 }
 
 int pcDiskFind(const struct Pc* pc, const char* path) {
@@ -370,14 +414,6 @@ static uint16_t blockOf(const struct Disk* d, const struct Slot* s, uint32_t ind
 		}
 	}
 	return NO_BLOCK;
-}
-
-static void readGiven(struct Pc* pc, const struct PcGiven* g, uint32_t at, uint8_t* to, uint32_t size) {
-	uint32_t const there = at >= g->size ? 0 : g->size - at < size ? g->size - at : size;
-	memset(to + there, 0, size - there);
-	if (there && !pc->content.read(pc->content.from, g->file, at, to, there)) {
-		memset(to, 0, there);
-	}
 }
 
 // What a slot has of the player's file it was
@@ -430,7 +466,7 @@ static int slotFree(struct Pc* pc) {
 
 int pcDiskMake(struct Pc* pc, const char* path, uint8_t attributes, uint16_t date, uint16_t time) {
 	struct Disk* const d = diskOf(pc);
-	int const n = slotFree(pc);
+	int const n = pcOnCd(path) ? -1 : slotFree(pc);
 	if (n >= 0) {
 		struct Slot* const s = &d->slots[n];
 		// (One of the player's files of this name that was deleted stays hidden: this one is found first)
@@ -477,7 +513,7 @@ static bool hide(struct Pc* pc, const char* path) {
 }
 
 int pcDiskRename(struct Pc* pc, int file, const char* path) {
-	int const n = pcDiskChange(pc, file);
+	int const n = pcOnCd(path) ? -1 : pcDiskChange(pc, file);
 	if (n < 0 || !hide(pc, diskOf(pc)->slots[n].path)) {
 		return -1;
 	}
@@ -560,7 +596,7 @@ void pcDiskStamp(struct Pc* pc, int file, uint16_t date, uint16_t time, uint8_t 
 
 bool pcDiskRemove(struct Pc* pc, int file) {
 	struct PcInfo info;
-	if (!pcDiskInfo(pc, file, &info)) {
+	if (!pcDiskInfo(pc, file, &info) || pcOnCd(info.path)) {
 		return false;
 	}
 	if (file >= PC_DISK_FILES) {

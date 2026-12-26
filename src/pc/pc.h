@@ -19,6 +19,8 @@
 #include "speaker.h"
 #include "x86.h"
 
+#include <cdutil.h>
+
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -166,7 +168,11 @@ struct PcState {
 	struct PcGate gate;
 	struct PcXms xms;
 	struct PcMouse mouse;
+	struct PcCd cd;
 };
+
+// A sector of the CD as it was read
+struct PcCdKept { int32_t sector; uint8_t disc; uint8_t data[2352 + 96]; };
 
 struct Pc {
 	struct PcState m;
@@ -177,7 +183,11 @@ struct Pc {
 	// The host's side, in no state
 	struct PcContent content;        // the player's files, and what they're called on drive C
 	struct PcGiven* given;
-	unsigned givenCount, givenRoom;
+	unsigned givenCount, givenRoom, givenOwn;   // (the CD's come after the player's own)
+	struct Disc* const* discs;       // the game's CDs
+	uint8_t discCount, discNow, cdFiles;   // the one in the drive, from 1, and whose files are in given
+	struct Toc toc;
+	struct PcCdKept cdKept[4];
 	char program[PC_PATH];           // what starts, "" nothing
 	uint8_t* touched;                // for each page a bit for each place: written since that state was made or loaded
 	uint8_t* code;                   // for each page of the RAM whether there is code compiled from it, or NULL

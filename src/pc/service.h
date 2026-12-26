@@ -15,7 +15,7 @@ enum { PC_SERVICE_PORT = 0xe6, PC_SERVICES = 0xe000, PC_SERVICE_SIZE = 32, PC_SE
 enum PcServices {
 	PC_BOOT, PC_SHELL, PC_DIVIDE, PC_TIMER, PC_KEYBOARD, PC_VIDEO, PC_EQUIPMENT, PC_MEMORY, PC_DISKS, PC_SERIAL, PC_CASSETTE,
 	PC_KEYS, PC_PRINTER, PC_TIME, PC_DOS_END, PC_DOS, PC_ABSOLUTE, PC_DOS_STAY, PC_FAST_OUT, PC_DOS_BREAK,
-	PC_MULTIPLEX, PC_XMS, PC_MOUSE, PC_MOUSE_IRQ, PC_EMS, PC_ABSOLUTE_WRITE,
+	PC_MULTIPLEX, PC_XMS, PC_MOUSE, PC_MOUSE_IRQ, PC_EMS, PC_ABSOLUTE_WRITE, PC_CD_STRATEGY, PC_CD_INTERRUPT,
 	PC_SERVICE_COUNT,
 	PC_CRITICAL = PC_SERVICE_COUNT, PC_NOTHING, PC_NO_IRQ, PC_MOUSE_END, PC_MATHS, PC_ROUTINES,   // (these need nothing of ours)
 };
@@ -121,7 +121,17 @@ void pcMouseMode(struct Pc* pc);
 void pcMouseLoaded(struct Pc* pc);
 void pcMouseMoved(struct Pc* pc);
 void pcMouseService(struct Pc* pc);                  // INT 33h
+// cd.c
+bool pcCdMultiplex(struct Pc* pc);                   // INT 2Fh, function 15h
+void pcCdDriver(struct Pc* pc, bool strategy);
+bool pcCdControl(struct Pc* pc, bool out);
+void pcCdRom(uint8_t* rom);
 // dos.c
+void pcDosNewCd(struct Pc* pc);
+// A path as programs know it, with its drive
+void pcFull(const char* path, char out[PC_PATH + 3]);
+// The current directory of a drive, from 0; NULL for one that isn't there
+char* pcCurrent(struct Pc* pc, unsigned drive);
 void pcDosStart(struct Pc* pc);
 void pcDosLoaded(struct Pc* pc);
 void pcDosService(struct Pc* pc, int service);

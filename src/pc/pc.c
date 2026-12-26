@@ -51,6 +51,7 @@ void pcPower(struct Pc* pc) {
 	pc->height = PC_HEIGHT;
 	pc->m.processor = pc->processor < PC_PROCESSORS ? pc->processor : PC_8088;
 	pc->m.card = pc->card < PC_CARDS ? pc->card : PC_CARD_CGA;
+	pcCdPower(pc);
 	pcBoardPower(pc);
 }
 
@@ -69,11 +70,12 @@ void pcRunFrame(struct Pc* pc) {
 	m->frameEnd = !steady ? m->frameEnd + PC_FRAME_CLOCKS : end <= most ? end : most;
 	pc->soundCount = pc->cardCount = pc->cardMixed = 0;
 	pcBoardRun(pc, m->frameEnd);
+	pcCdMix(pc);
 }
 
 // --- Save states: a header, struct PcState and the memory
 
-enum { STATE_MAGIC = 0x534f4441, STATE_VERSION = 18 };   // "ADOS"
+enum { STATE_MAGIC = 0x534f4441, STATE_VERSION = 19 };   // "ADOS"
 
 struct Header {
 	uint32_t magic, version, ramSize;
@@ -149,6 +151,7 @@ static void loaded(struct Pc* pc) {
 	pcDosLoaded(pc);
 	pcXmsLoaded(pc);
 	pcMouseLoaded(pc);
+	pcCdLoaded(pc);
 }
 
 bool pcLoadState(struct Pc* pc, const uint8_t* in, size_t size) {

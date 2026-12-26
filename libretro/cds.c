@@ -1,0 +1,161 @@
+/* Copyright (c) 2026 Magnominus
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later */
+#include "cds.h"
+#include "files.h"
+
+#include <archive.h>
+#include <disc.h>
+#include <inplace.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+enum { MOST = 16 };
+static struct Disc* discs[MOST];
+static char labels[MOST][64];
+static unsigned count, chosen;
+static bool ejected;
+static struct Archive* archive;
+static struct Pc* machine;
+
+static bool hasKind(const char* path, const char* kinds) {
+	char kind[8];
+	for (; *kinds; kinds += strlen(kind) + (kinds[strlen(kind)] != 0)) {
+		snprintf(kind, sizeof(kind), "%.*s", (int) strcspn(kinds, "|"), kinds);
+		if (arqHasExtension(path, kind)) {
+			return true;
+		}
+	}
+	return false;
+}
+bool cdsIs(const char* path) { return hasKind(path, CDS_KINDS); }
+
+static void add(struct Disc* disc, const char* path) {
+	if (!disc || count == MOST) {
+		discClose(disc);
+		return;
+	}
+	const char* const slash = strrchr(path, '/');
+	snprintf(labels[count], sizeof(labels[count]), "%s", slash ? slash + 1 : path);
+	discs[count++] = disc;
+}
+
+static int byName(const void* a, const void* b) { return strcasecmp(*(const char* const*) a, *(const char* const*) b); }
+
+static size_t folder(const char* name) {
+	const char* const slash = strrchr(name, '/');
+	return slash ? (size_t) (slash - name) + 1 : 0;
+}
+
+// The zip's sheets, and the .iso files in folders without one (which else is about them)
+static void addZip(const char* path) {
+	struct InPlace* const zip = inPlaceOpen(path);
+	int const all = zip ? inPlaceCount(zip) : 0;
+	const char** const names = all ? calloc((size_t) all, sizeof(*names)) : NULL;
+	int found = 0;
+	for (int n = 0; n < all && names; n++) {
+		const char* const name = inPlaceName(zip, n);
+		bool image = hasKind(name, "cue|ccd|mds");
+		if (hasKind(name, "iso")) {
+			image = true;
+			for (int i = 0; i < all && image; i++) {
+				const char* const other = inPlaceName(zip, i);
+				image = !hasKind(other, "cue|ccd|mds") || folder(other) != folder(name) || strncmp(other, name, folder(name));
+			}
+		}
+		if (image) {
+			names[found++] = name;
+		}
+	}
+	char error[256];
+	archive = found ? archiveOpen(path, ARCHIVE_IN_PLACE, NULL, error, sizeof(error)) : NULL;
+	if (archive && archiveMode(archive) != ARCHIVE_IN_PLACE) {
+		archiveClose(archive);
+		archive = NULL;
+	}
+	if (archive) {
+		qsort(names, (size_t) found, sizeof(*names), byName);
+		for (int n = 0; n < found; n++) {
+			char full[8300];
+			snprintf(full, sizeof(full), "%s#%s", path, names[n]);
+			add(discOpen(full), names[n]);
+		}
+	}
+	free(names);
+	if (zip) {
+		inPlaceClose(zip);
+	}
+}
+
+bool cdsOpen(const char* path) {
+	if (arqHasExtension(path, "zip")) {
+		addZip(path);
+		return true;
+	}
+	if (cdsIs(path)) {
+		int const all = discCount(path);
+		for (int n = 0; n < all && n < MOST; n++) {
+			add(discOpenIndex(path, n), path);
+		}
+		return count != 0;
+	}
+	return true;
+}
+
+// --- Disk control
+
+static void put(void) { pcCdInsert(machine, ejected || chosen >= count ? 0 : chosen + 1); }
+static bool RETRO_CALLCONV setEject(bool now) {
+	ejected = now;
+	put();
+	return true;
+}
+static bool RETRO_CALLCONV getEject(void) { return ejected; }
+static unsigned RETRO_CALLCONV getIndex(void) { return chosen; }
+static bool RETRO_CALLCONV setIndex(unsigned n) {
+	chosen = n < count ? n : count;
+	put();
+	return true;
+}
+static unsigned RETRO_CALLCONV getCount(void) { return count; }
+static bool RETRO_CALLCONV replace(unsigned n, const struct retro_game_info* info) { return (void) n, (void) info, false; }
+static bool RETRO_CALLCONV append(void) { return false; }
+static bool RETRO_CALLCONV setInitial(unsigned n, const char* path) { return (void) n, (void) path, false; }
+static bool RETRO_CALLCONV getPath(unsigned n, char* to, size_t size) { return n < count && size && (snprintf(to, size, "%s", labels[n]), true); }
+
+bool cdsGive(struct Pc* pc, retro_environment_t environment) {
+	static struct retro_disk_control_ext_callback ext = { setEject, getEject, getIndex, setIndex, getCount, replace, append, setInitial, getPath, getPath };
+	static struct retro_disk_control_callback basic = { setEject, getEject, getIndex, setIndex, getCount, replace, append };
+	unsigned version = 0;
+	machine = pc;
+	if (count < 2) {
+		return !count || pcCdGive(pc, discs, count);
+	}
+	if (environment(RETRO_ENVIRONMENT_GET_DISK_CONTROL_INTERFACE_VERSION, &version) && version >= 1) {
+		environment(RETRO_ENVIRONMENT_SET_DISK_CONTROL_EXT_INTERFACE, &ext);
+	} else {
+		environment(RETRO_ENVIRONMENT_SET_DISK_CONTROL_INTERFACE, &basic);
+	}
+	return pcCdGive(pc, discs, count);
+}
+
+void cdsLoaded(void) {
+	if (machine && count) {
+		ejected = !machine->m.cd.disc;
+		chosen = ejected ? chosen : machine->m.cd.disc - 1u;
+	}
+}
+
+void cdsClose(void) {
+	while (count) {
+		discClose(discs[--count]);
+	}
+	if (archive) {
+		archiveClose(archive);
+	}
+	archive = NULL;
+	machine = NULL;
+	chosen = 0;
+	ejected = false;
+}

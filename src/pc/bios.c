@@ -44,6 +44,8 @@ void pcServiceRom(uint8_t* rom) {
 	}
 	routine(rom, PC_ABSOLUTE, absolute, sizeof(absolute));
 	routine(rom, PC_ABSOLUTE_WRITE, absolute, sizeof(absolute));
+	routine(rom, PC_CD_STRATEGY, absolute, sizeof(absolute));
+	routine(rom, PC_CD_INTERRUPT, absolute, sizeof(absolute));
 	static uint8_t const mouse[] = {
 		// (The service leaves an address on the stack: the program's routine, which returns to the next one, or that itself)
 		0x50, 0x53, 0x51, 0x52, 0x56, 0x57, 0x55, 0x1e, 0x06, 0xfc,          // push ax, bx, cx, dx, si, di, bp, ds, es; cld
@@ -77,6 +79,7 @@ void pcServiceRom(uint8_t* rom) {
 		0, 0, 0, 0, 0, 'E', 'M', 'M', 'X', 'X', 'X', 'X', '0',
 	};
 	memcpy(rom + EMS_AT, expanded, sizeof(expanded));
+	pcCdRom(rom);
 }
 
 void pcServiceAgain(struct Pc* pc, int service) {
@@ -418,7 +421,12 @@ void pcService(struct Pc* pc, int service) {
 		break;
 	case PC_KEYS: keys(pc); break;
 	case PC_TIME: timeOfDay(pc); break;
-	case PC_MULTIPLEX: pcMultiplex(pc); break;
+	case PC_MULTIPLEX:
+		if (!pcCdMultiplex(pc)) {
+			pcMultiplex(pc);
+		}
+		break;
+	case PC_CD_STRATEGY: case PC_CD_INTERRUPT: pcCdDriver(pc, service == PC_CD_STRATEGY); break;
 	case PC_EMS: pcEms(pc); break;
 	case PC_XMS: pcXms(pc); break;
 	case PC_MOUSE: pcMouseService(pc); break;

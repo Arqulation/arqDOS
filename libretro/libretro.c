@@ -6,6 +6,7 @@
 #include "inplace.h"
 #include "keys.h"
 #include "osk.h"
+#include "cds.h"
 #include "pc/pc.h"
 
 #include <stdio.h>
@@ -63,6 +64,7 @@ static bool memberRead(void* from, unsigned n, uint32_t at, void* to, uint32_t s
 }
 
 static void closeFiles(void) {
+	cdsClose();
 	for (unsigned n = 0; n < memberCount; n++) {
 		free(members[n].kept);
 	}
@@ -80,6 +82,9 @@ static void closeFiles(void) {
 }
 
 static bool openFiles(const char* path) {
+	if (cdsIs(path)) {
+		return cdsOpen(path);
+	}
 	if (arqHasExtension(path, "zip")) {
 		zip = inPlaceOpen(path);
 		memberCount = zip ? (unsigned) inPlaceCount(zip) : 0;
@@ -90,7 +95,7 @@ static bool openFiles(const char* path) {
 		memberCount = single ? 1 : 0;
 	}
 	members = memberCount ? calloc(memberCount, sizeof(*members)) : NULL;
-	return members != NULL;
+	return members && cdsOpen(path);
 }
 
 // --- The keyboard: the XT's codes
@@ -437,7 +442,7 @@ void retro_get_system_info(struct retro_system_info* info) {
 	memset(info, 0, sizeof(*info));
 	info->library_name = "arqDOS";
 	info->library_version = "0.1";
-	info->valid_extensions = "zip|exe|com|bat";
+	info->valid_extensions = "zip|exe|com|bat|" CDS_KINDS;
 	info->need_fullpath = true;    // (a zip can be a CD's size)
 	info->block_extract = true;    // (a zip's files belong together)
 }
@@ -487,7 +492,8 @@ bool retro_load_game(const struct retro_game_info* game) {
 	}
 	struct PcContent const content = { .count = memberCount, .name = memberName, .size = memberSize, .read = memberRead };
 	// (The memory is in the save states, whose size may not change while the game is open)
-	if (!pcCreate(&pc, 1u << (chosenProcessor() == PC_8088 ? 20 : chosenProcessor() == PC_80286 ? 22 : 24)) || !pcDiskGive(&pc, &content)) {
+	if (!pcCreate(&pc, 1u << (chosenProcessor() == PC_8088 ? 20 : chosenProcessor() == PC_80286 ? 22 : 24)) || !pcDiskGive(&pc, &content) ||
+			!cdsGive(&pc, environ_cb)) {
 		pcDestroy(&pc);
 		closeFiles();
 		arqLoadError(environ_cb, logger, "arqDOS", "there isn't enough memory for the PC's");
@@ -540,6 +546,7 @@ bool retro_unserialize(const void* data, size_t size) {
 		return false;
 	}
 	oskLoad((const uint8_t*) data + own, OSK_STATE_SIZE);
+	cdsLoaded();
 	return true;
 }
 
