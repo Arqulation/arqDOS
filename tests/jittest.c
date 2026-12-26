@@ -11,7 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { SIZE = 2 << 20, CODE = 0x10000, DATA = 0x20000, STACK = 0x38000, DEVICE_WAITS = 7 };
+enum { SIZE = 2 << 20, CODE = 0x10000, DATA = 0x20000, STACK = 0x38000, PAGES = 0x180000, DEVICE_WAITS = 7 };
 
 static struct X86 cpu;
 static uint8_t memory[SIZE], start[SIZE], first[SIZE];
@@ -96,7 +96,7 @@ static void put(uint32_t data, unsigned n) {
 	memcpy(start + at, &data, n);
 	at += n;
 }
-static bool wide, later;
+static bool wide, later, paged;
 
 static uint32_t number(void) {
 	static uint32_t const some[] = { 0, 1, 0xffffffff, 0x7fffffff, 0x80000000, 0x7f, 0x80, 0xff, 0x7fff, 0x8000, 0xffff, 2, 0xfffffffe, 0x10000 };
@@ -142,7 +142,7 @@ static void instruction(void) {
 		put(0x66, 1);
 	}
 	unsigned const w = any(3) != 0, n = w ? size : 1;
-	switch (any(34)) {
+	switch (any(38)) {
 	case 0 ... 5: put(any(8) << 3 | any(2) << 1 | w, 1); operand(any(8), false); break;
 	case 6: case 7: put(any(8) << 3 | 4 | w, 1); put(number(), n); break;
 	case 8 ... 10: {
@@ -169,6 +169,36 @@ static void instruction(void) {
 	case 28: put(0x84 | w, 1); operand(any(8), false); break;
 	case 29: put(0x86 | w, 1); operand(any(8), false); break;
 	case 30: { static uint8_t const single[] = { 0x98, 0x99, 0xf5, 0xf8, 0xf9, 0xfc, 0xfd, 0x90, 0x91, 0x96, 0x9f, 0x9e, 0x27, 0x9c }; put(single[any(14)], 1); break; }
+	case 34: put(0xd2 | w, 1); operand(any(8), false); break;
+	case 35: put(0xfa | any(2), 1); break;
+	case 36:                             // segments: a push of one, or one read
+		if (any(2)) {
+			put(any(4) << 3 | 6, 1);
+			if (start[at - 1] == 0x0e || any(3) == 0) {
+				break;
+			}
+			put(start[at - 1] | 1, 1);
+			if (start[at - 1] == 0x17) {
+				start[at - 1] = 0x1f;
+			}
+		} else {
+			put(0x8c, 1);
+			operand(any(6), false);
+		}
+		break;
+	case 37:
+		if (wide) {
+			put(0x90, 1);
+		} else if (any(4)) {
+			put(0xb8, 1); put(0x1f00 + any(0x200), 2);
+			if (size == 4) {
+				put(0, 2);
+			}
+			put(0x8e, 1); put(0xc0 | (any(2) ? 3 : 0) << 3, 1);
+		} else {
+			put(0xc4 | any(2), 1); operand(any(8), true);
+		}
+		break;
 	case 31: { bool const whole = any(2); put(whole ? 0x69 : 0x6b, 1); operand(any(8), false); put(number(), whole ? size : 1); break; }
 	case 32: put(any(2) ? 0x68 : 0x6a, 1); put(number(), start[at - 1] == 0x68 ? size : 1); break;
 	default: if (later) { put(0x0f, 1); put(0xc8 | any(4), 1); } else { put(0x90, 1); } break;
@@ -191,6 +221,7 @@ static void program(unsigned which) {
 	}
 	wide = which & 1;
 	later = which & 2;
+	paged = wide && which & 16;
 	at = CODE;
 	uint32_t const top = at;
 	uint32_t patched = 0;
@@ -198,6 +229,13 @@ static void program(unsigned which) {
 		uint32_t const label = at;
 		if (b % 3 == 0) {
 			keep();
+		}
+		if (paged && any(6) == 0) {
+			put(any(2) ? 0x22d8200f : 0x90909090, 4);     // CR3 read and written, which forgets the pages, or not
+			if (start[at - 1] == 0x22) {
+				start[at - 1] = 0x0f;
+				put(0xd822, 2);
+			}
 		}
 		if (any(3) == 0) {
 			patched = at + 1;
@@ -227,14 +265,29 @@ static void program(unsigned which) {
 			break;
 		}
 		case 2: {                        // a call over which its routine is
+			bool const far = !wide && any(2);
 			put(0xeb, 1);
 			uint32_t const from = at++;
 			for (unsigned i = any(3); i-- > 0;) {
 				put(0x40 | any(4), 1);
 			}
 			uint32_t const routine = from + 1;
-			put(0xc3, 1);
+			put(far ? 0xcb : 0xc3, 1);
 			start[from] = (uint8_t) (at - from - 1);
+			if (far) {
+				// (The same place by another segment, that it goes on in; and by a pointer)
+				uint32_t const back = any(3), to = (routine - CODE + back * 16) | ((CODE >> 4) - back) << 16;
+				if (any(3)) {
+					put(0x9a, 1);
+					put(to, 4);
+				} else {
+					put(0x04eb, 2);
+					put(to, 4);
+					put(0x1eff2e, 3);
+					put(at - CODE - 7, 2);
+				}
+				break;
+			}
 			put(0xe8, 1);
 			put(routine - (at + (wide ? 4 : 2)), wide ? 4 : 2);
 			break;
@@ -261,6 +314,16 @@ static void program(unsigned which) {
 	}
 	put(0xe9, 1);
 	put(top - (at + (wide ? 4 : 2)), wide ? 4 : 2);
+	// Pages: most where they say, some of the data's changed about, a few not to be written or not there
+	for (uint32_t n = 0; n < 1024; n++) {
+		bool const data = n >= DATA >> 12 && n < (DATA >> 12) + 8, odd = data || any(16) == 0;
+		uint32_t const to = data ? (n & ~7u) | ((n * 3 + 1) & 7) : n;
+		uint32_t const page = to << 12 | (odd && any(12) == 0 && n > 32 ? 0 : 1) | (any(24) && n != CODE >> 12 ? 2 : 0) | (any(24) || n == CODE >> 12 ? 4 : 0) | (any(2) ? 0x60 : 0);
+		memcpy(start + PAGES + 0x1000 + 4 * n, &page, 4);
+	}
+	uint32_t const directory[2] = { (PAGES + 0x1000) | 7, 0 };
+	memset(start + PAGES, 0, 0x1000);
+	memcpy(start + PAGES, directory, 8);
 	// Every interrupt and fault goes on at the top
 	for (unsigned v = 0; v < 256; v++) {
 		uint32_t const gate[2] = { 0x00080000 | CODE % 0x10000, (CODE & 0xffff0000) | 0x8e00 }, real = (CODE >> 4) << 16;
@@ -294,6 +357,21 @@ static void set(unsigned which) {
 	cpu.idtLimit = 0x7ff;
 	cpu.ip = which & 1 ? CODE : 0;
 	cpu.flags = 2 | (interrupts ? X86_IF : 0);
+	if (which & 1 && which & 16) {
+		cpu.cr0 |= X86_PG | (which & 2 && which & 4 ? X86_WP : 0);
+		cpu.cr3 = PAGES;
+		if (which & 32) {
+			// A user's, until its first interrupt or fault
+			uint32_t const stack[2] = { STACK + 0x4000, 16 };
+			memcpy(memory + 0x904, stack, 8);
+			cpu.tss = 0x900;
+			cpu.tssLimit = 103;
+			cpu.taskWide = 1;
+			cpu.cpl = 3;
+			cpu.s[X86_CS] = 11;
+			cpu.s[X86_SS] = 19;
+		}
+	}
 	x86eForgetPages_();
 	x86eCare_();
 	for (unsigned r = 0; r < 8; r++) {
@@ -307,9 +385,10 @@ static void set(unsigned which) {
 int main(int argc, char** argv) {
 	uint32_t const from = argc > 1 ? (uint32_t) strtoul(argv[1], NULL, 0) : 1, count = argc > 2 ? (uint32_t) strtoul(argv[2], NULL, 0) : 300;
 	unsigned long bad = 0;
+	uint64_t all[2] = { 0 }, compiled[2] = { 0 };   // the clocks, without pages and with them
 	for (uint32_t s = from; s < from + count && bad < 5; s++) {
 		seed = s * 2654435761u | 1;
-		unsigned const which = any(16);
+		unsigned const which = any(64);
 		interrupts = any(2);
 		program(which);
 		// Both are stopped at the same clocks, and an interrupt may come at each
@@ -336,7 +415,7 @@ int main(int argc, char** argv) {
 					was[i].cpu = cpu;
 					was[i].now = now;
 					was[i].device = device;
-				} else if (memcmp(&was[i].cpu.r, &cpu.r, 32) || was[i].cpu.ip != cpu.ip || was[i].cpu.flags != cpu.flags || was[i].now != now || was[i].device != device) {
+				} else if (memcmp(&was[i].cpu.r, &cpu.r, 32) || was[i].cpu.ip != cpu.ip || was[i].cpu.flags != cpu.flags || memcmp(&was[i].cpu.s, &cpu.s, 12) || memcmp(&was[i].cpu.base, &cpu.base, 24) || memcmp(&was[i].cpu.tlb, &cpu.tlb, sizeof(cpu.tlb)) || was[i].now != now || was[i].device != device) {
 					bad++;
 					printf("seed %u (%u) stop %u, from ip %x: ip %x not %x, flags %x not %x, clock %llu not %llu, device %x not %x\n", s, which, i, i ? was[i - 1].cpu.ip : 0, cpu.ip, was[i].cpu.ip, cpu.flags,
 						was[i].cpu.flags, (unsigned long long) now, (unsigned long long) was[i].now, device, was[i].device);
@@ -360,8 +439,13 @@ int main(int argc, char** argv) {
 			}
 		}
 	next:;
+		all[paged] += now;
+#if X86J_HERE
+		compiled[paged] += x86j_.done;
+		x86j_.done = 0;
+#endif
 	}
-	printf("%u programs, %lu differ; %d blocks in the last\n", count, bad, X86J_HERE ? x86j_.count : 0);
+	printf("%u programs, %lu differ; %.0f%% of the clocks were compiled code's, %.0f%% with pages\n", count, bad, 100.0 * (double) compiled[0] / (double) (all[0] + 1), 100.0 * (double) compiled[1] / (double) (all[1] + 1));
 	x86jEnd();
 	return bad != 0;
 }
