@@ -83,6 +83,69 @@ static inline void out16(uint16_t port, uint16_t data) {
 #define X86_OUT16(port, data) out16(port, (uint16_t) (data))
 #define X86_ACKNOWLEDGE() acknowledge()
 #include "x86.inc"
+
+// The 80286, on a card in the 8088's place as they were sold for the XT: its 8 MHz are 176 clocks to 315 of the crystal's, its
+// memory has one wait state as the PC AT's, and what is on the 8-bit bus has more. It sees the board's megabyte.
+enum { FAST_CLOCK = 315, FAST_PARTS = 176, MEMORY_WAITS = 1, SLOW_WAITS = 4 };
+static uint32_t fraction;
+static uint64_t ending;              // where the CPU is to stop
+
+static inline void spend(unsigned clocks) {
+	fraction += clocks * FAST_CLOCK;
+	now += fraction / FAST_PARTS;
+	fraction %= FAST_PARTS;
+	if (__builtin_expect(now >= due, 0)) {
+		catchUp();
+		now = busFree > now ? busFree : now;   // (the refresh has the bus)
+	}
+}
+static inline uint8_t fastRead8(uint32_t at) {
+	at &= 0xfffff;
+	if (__builtin_expect(pcIsVideo(at), 0)) {
+		spend(SLOW_WAITS);
+	}
+	return pcRead8(on, at);
+}
+static inline uint16_t fastRead16(uint32_t at) {
+	spend(MEMORY_WAITS);
+	return (uint16_t) (fastRead8(at) | fastRead8(at + 1) << 8);
+}
+static inline void fastWrite8(uint32_t at, uint8_t data) {
+	at &= 0xfffff;
+	if (__builtin_expect(pcIsVideo(at), 0)) {
+		spend(SLOW_WAITS);
+	}
+	write8(at, data);
+}
+static inline void fastWrite16(uint32_t at, uint16_t data) {
+	fastWrite8(at, (uint8_t) data);
+	fastWrite8(at + 1, (uint8_t) (data >> 8));
+}
+// Halted, nothing happens before the next thing due
+static void fastDoze(void) {
+	uint64_t const end = due < ending ? due : ending;
+	if (end > now) {
+		now = end;
+		fraction = 0;
+	}
+	if (now >= due) {
+		catchUp();
+	}
+}
+
+#define X86P_READ8(at) fastRead8(at)
+#define X86P_READ16(at) fastRead16(at)
+#define X86P_WRITE8(at, data) fastWrite8(at, (uint8_t) (data))
+#define X86P_WRITE16(at, data) fastWrite16(at, (uint16_t) (data))
+#define X86P_IN8(port) (spend(SLOW_WAITS), in(port))
+#define X86P_IN16(port) (spend(2 * SLOW_WAITS), in16(port))
+#define X86P_OUT8(port, data) (spend(SLOW_WAITS), out(port, data))
+#define X86P_OUT16(port, data) (spend(2 * SLOW_WAITS), out16(port, (uint16_t) (data)))
+#define X86P_SPEND(clocks) spend(clocks)
+#define X86P_DOZE() fastDoze()
+#define X86P_MORE (now < ending)
+#define X86P_ACKNOWLEDGE() acknowledge()
+#include "x86p.inc"
 #undef x86
 
 // --- The keyboard: it sends while its clock isn't held and the last code has been cleared
@@ -318,6 +381,9 @@ static void out(uint16_t port, uint8_t data) {
 			m->cpu = cpu;
 			pcService(on, pcServiceAt(cpu.ip));
 			cpu = m->cpu;
+			if (m->processor != PC_8088) {
+				cpu.flags = (cpu.flags & (X86_ARITHMETIC | X86_TF | X86_IF | X86_DF)) | 2;
+			}
 		}
 		break;
 	case 16:
@@ -346,7 +412,11 @@ void pcBoardOut(struct Pc* pc, uint16_t port, uint8_t data) { (void) pc, out(por
 
 void pcBoardPower(struct Pc* pc) {
 	struct PcState* const m = &pc->m;
-	x86Power();
+	if (m->processor == PC_8088) {
+		x86Power();
+	} else {
+		x86pPower();
+	}
 	m->cpu = cpu;
 	i8253Power(&m->pit, false);
 	i8253Gate(&m->pit, 0, true);
@@ -375,6 +445,11 @@ void pcBoardRun(struct Pc* pc, uint64_t until) {
 	now = m->clock;
 	busFree = m->busFree;
 	catchUp();
+	fraction = m->fraction;
+	ending = until;
+	if (m->processor != PC_8088) {
+		x86pRun();
+	}
 	while (now < until) {
 		if (cpu.halted) {
 			doze(until);
@@ -386,6 +461,7 @@ void pcBoardRun(struct Pc* pc, uint64_t until) {
 	pcSpeakerRun(pc, now);
 	m->cpu = cpu;
 	m->clock = now;
+	m->fraction = (uint8_t) fraction;
 	m->busFree = busFree > now ? busFree : 0;
 }
 
@@ -393,7 +469,11 @@ void pcBoardLoaded(struct Pc* pc) {
 	struct PcState* const m = &pc->m;
 	struct PcKeyboard* const k = &m->keyboard;
 	cpu = m->cpu;
-	x86Loaded();
+	if (m->processor == PC_8088) {
+		x86Loaded();
+	} else {
+		x86pLoaded();
+	}
 	m->cpu = cpu;
 	i8253Loaded(&m->pit);
 	i8237Loaded(&m->dma);
@@ -434,5 +514,4 @@ void pcBoardLoaded(struct Pc* pc) {
 		m->pages[n] &= 15;
 	}
 	m->nmiOn = m->nmiOn != 0;
-	memset(m->reserved, 0, sizeof(m->reserved));
 }

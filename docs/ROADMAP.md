@@ -27,6 +27,11 @@ The EGA (`src/pc/ega.c`) has 256 KB and an Enhanced Color Display, with BIOS ser
 8-line one. It is the default: of 24 small games from 1981 to 1987, 23 look the same on both cards, and later ones have 16 colours.
 Its memory has no waits yet, and a monochrome display, blinking graphics and the light pen are missing.
 
+The 80286 (`cpu/x86/x86p.inc` in Arqulators) can be chosen in the 8088's place, as on the cards sold for the XT: 8 MHz with one wait
+state. It runs an instruction at a time by Intel's clocks, and has real mode only so far. Of the 1,478,000 tests of a measured one
+all but two give the same registers, flags and memory, undefined flags included; in those two the recording leaves out or misreads
+memory. Its clocks are within 0.1 of the recordings' on average, less their start.
+
 ## The design
 
 - **One clock.** The PC's 14.318 MHz crystal, counted from power-on. Every chip is run up to the CPU's
@@ -47,7 +52,7 @@ Its memory has no waits yet, and a monochrome display, blinking graphics and the
 
 ## 1. The first PC
 
-1. The 8086 and 8088 with their prefetch queue and bus timing, then the 286 in real mode. Checked against the
+1. The 8086 and 8088 with their prefetch queue and bus timing, then the 286 in real mode. (Done.) Checked against the
    published single-instruction tests, flags and undefined opcodes included.
 2. The 8259, 8253, 8237, 8255 and the keyboard, each with a test from its data sheet. (Done, but for the
    DMA channels that cards use.)

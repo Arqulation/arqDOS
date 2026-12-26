@@ -170,12 +170,14 @@ static const struct OskPage keyboardPage = { "KEYBOARD", keyboardKeys, sizeof(ke
 static const struct OskPage numberPage = { "NUMBER PAD", numberKeys, sizeof(numberKeys) / sizeof(*numberKeys) };
 
 static struct retro_core_option_v2_category categories[] = {
-	{ "system", "System", "The PC's cards." },
+	{ "system", "System", "The PC's processor and cards." },
 	{ "input", "Input", "The keyboard on the screen." },
 	{ "input_keys", "Input: Keys", "The keys controller 1's buttons press." },
 	{ NULL, NULL, NULL },
 };
 static struct retro_core_option_v2_definition optionDefinitions[] = {
+	{ "arq_dos_cpu", "Processor", NULL, "The 8088 is the first PC's, and early games are timed for it. The 80286 is several times as fast, for later ones. Applies on Restart.", NULL,
+		"system", { { "8088", "8088 (4.77 MHz)" }, { "80286", "80286 (8 MHz)" }, { NULL, NULL } }, "8088" },
 	{ "arq_dos_video", "Graphics Card", NULL, "EGA has 16 colors and up to 640x350, and shows nearly all CGA games too. CGA has 4 colors, and suits a few early games better. Applies on Restart.", NULL,
 		"system", { { "ega", "EGA" }, { "cga", "CGA" }, { NULL, NULL } }, "ega" },
 	{ "arq_dos_cga_display", "CGA Display", NULL, "Composite shows the CGA as a television did. Some early games are made for its extra colors. Only for the CGA Graphics Card.", NULL,
@@ -230,6 +232,8 @@ static void giveOptions(void) {
 }
 
 static void readOptions(void) {
+	struct retro_variable processor = { "arq_dos_cpu", NULL };
+	pc.processor = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &processor) && processor.value && !strcmp(processor.value, "80286") ? PC_80286 : PC_8088;
 	struct retro_variable video = { "arq_dos_video", NULL };
 	pc.card = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &video) && video.value && !strcmp(video.value, "cga") ? PC_CARD_CGA : PC_CARD_EGA;
 	struct retro_variable osk = { "arq_dos_osk", NULL };

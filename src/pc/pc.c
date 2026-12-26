@@ -45,6 +45,7 @@ void pcPower(struct Pc* pc) {
 	memset(pc->picture, 0, sizeof(pc->picture));
 	pc->soundCount = 0;
 	pc->height = PC_HEIGHT;
+	pc->m.processor = pc->processor < PC_PROCESSORS ? pc->processor : PC_8088;
 	pc->m.card = pc->card < PC_CARDS ? pc->card : PC_CARD_CGA;
 	pcBoardPower(pc);
 }
@@ -67,7 +68,7 @@ void pcRunFrame(struct Pc* pc) {
 
 // --- Save states: a header, struct PcState and the memory
 
-enum { STATE_MAGIC = 0x534f4441, STATE_VERSION = 7 };   // "ADOS"
+enum { STATE_MAGIC = 0x534f4441, STATE_VERSION = 8 };   // "ADOS"
 
 struct Header {
 	uint32_t magic, version, ramSize;
@@ -134,6 +135,8 @@ static void loaded(struct Pc* pc) {
 		m->clock = m->frameEnd;
 	}
 	m->card = m->card < PC_CARDS ? m->card : PC_CARD_CGA;
+	m->processor = m->processor < PC_PROCESSORS ? m->processor : PC_8088;
+	m->fraction %= 176;
 	pcBoardLoaded(pc);
 	pcDosLoaded(pc);
 }

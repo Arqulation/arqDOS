@@ -46,6 +46,7 @@ enum {
 	PC_RAM_LEAST = 1 << 20, PC_RAM_MOST = 64 << 20,
 };
 enum PcCard { PC_CARD_CGA, PC_CARD_EGA, PC_CARDS };
+enum PcProcessor { PC_8088, PC_80286, PC_PROCESSORS };   // at 4.77 MHz, and at 8 with a wait state
 // The crystal is 315/22 MHz exactly
 #define PC_CLOCK_RATE (315000000.0 / 22)
 
@@ -91,7 +92,8 @@ struct PcState {
 	uint8_t pages[4];                // the DMA channels' address bits 16-19
 	uint8_t nmiOn;
 	uint8_t card;                    // which of the two is there
-	uint8_t reserved[2];
+	uint8_t processor;               // enum PcProcessor
+	uint8_t fraction;                // the 80286's time past the clock, in 176ths of one
 };
 
 struct Pc {
@@ -109,6 +111,7 @@ struct Pc {
 	struct { const void* at; uint32_t mark; } places[PC_PLACES];
 	uint32_t marks;
 	uint8_t card;                    // the one it has from the next power-on
+	uint8_t processor;               // the same
 	bool composite;                  // the CGA's picture is from its composite output
 	unsigned height;                 // the picture's
 	uint32_t picture[PC_WIDTH * PC_HEIGHT_MOST];

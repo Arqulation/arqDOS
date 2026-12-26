@@ -37,6 +37,7 @@ static void put(uint32_t at, uint8_t data) {
 #define X86P_OUT16(port, data) ((void) (port), (void) (data))
 #define X86P_SPEND(n) (clocks += (n))
 #define X86P_MORE (!cpu.halted && left && left--)
+#define X86P_DOZE() (left = 0)
 #define X86P_ACKNOWLEDGE() 0xff
 #include "x86p.inc"
 

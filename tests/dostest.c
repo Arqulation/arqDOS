@@ -74,13 +74,16 @@ static void keys(void) {
 	frames(60);
 }
 
-int main(void) {
+// dostest [286]: on an 80286
+int main(int argc, char** argv) {
+	(void) argv;
 	for (unsigned n = 0; n < sizeof(data); n++) {
 		data[n] = (uint8_t) n;
 	}
 	struct PcContent const content = { .count = sizeof(files) / sizeof(*files), .name = name, .size = size, .read = readFile };
 	CHECK(pcCreate(&pc, 1 << 20) && pcDiskGive(&pc, &content));
 	CHECK(!strcmp(pc.program, "GO.BAT"));
+	pc.processor = argc > 1 ? PC_80286 : PC_8088;
 	pcPower(&pc);
 	frames(220);
 	CHECK(strstr(look(), "Hello you GO.BAT\nchild") && strstr(screen, " key?\n"));
