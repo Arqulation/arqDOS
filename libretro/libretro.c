@@ -5,6 +5,7 @@
 #include "files.h"
 #include "inplace.h"
 #include "keys.h"
+#include "osk.h"
 #include "pc/pc.h"
 
 #include <stdio.h>
@@ -120,12 +121,179 @@ static const struct KeysHeld heldKeys[] = {
 };
 static uint8_t pressed[0x54];
 
+// The pad's buttons press keys the player picks, and there's a keyboard on the screen
+static const struct KeysName keyNames[] = {
+	{ "Escape", 0x01 }, { "Return", 0x1c }, { "Space", 0x39 }, { "Ctrl", 0x1d }, { "Alt", 0x38 }, { "Left Shift", 0x2a },
+	{ "Right Shift", 0x36 }, { "Tab", 0x0f }, { "Backspace", 0x0e }, { "Up", 0x48 }, { "Down", 0x50 }, { "Left", 0x4b },
+	{ "Right", 0x4d }, { "Home", 0x47 }, { "End", 0x4f }, { "Page Up", 0x49 }, { "Page Down", 0x51 }, { "Insert", 0x52 },
+	{ "Delete", 0x53 }, { "Keypad 5", 0x4c }, { "Keypad -", 0x4a }, { "Keypad +", 0x4e }, { "Keypad *", 0x37 },
+	{ "F1", 0x3b }, { "F2", 0x3c }, { "F3", 0x3d }, { "F4", 0x3e }, { "F5", 0x3f }, { "F6", 0x40 }, { "F7", 0x41 },
+	{ "F8", 0x42 }, { "F9", 0x43 }, { "F10", 0x44 }, { "1", 0x02 }, { "2", 0x03 }, { "3", 0x04 }, { "4", 0x05 },
+	{ "5", 0x06 }, { "6", 0x07 }, { "7", 0x08 }, { "8", 0x09 }, { "9", 0x0a }, { "0", 0x0b }, { "A", 0x1e },
+	{ "B", 0x30 }, { "C", 0x2e }, { "D", 0x20 }, { "E", 0x12 }, { "F", 0x21 }, { "G", 0x22 }, { "H", 0x23 },
+	{ "I", 0x17 }, { "J", 0x24 }, { "K", 0x25 }, { "L", 0x26 }, { "M", 0x32 }, { "N", 0x31 }, { "O", 0x18 },
+	{ "P", 0x19 }, { "Q", 0x10 }, { "R", 0x13 }, { "S", 0x1f }, { "T", 0x14 }, { "U", 0x16 }, { "V", 0x2f },
+	{ "W", 0x11 }, { "X", 0x2d }, { "Y", 0x15 }, { "Z", 0x2c }, { "-", 0x0c }, { "=", 0x0d }, { "[", 0x1a },
+	{ "]", 0x1b }, { ";", 0x27 }, { "'", 0x28 }, { "`", 0x29 }, { "\\", 0x2b }, { ",", 0x33 }, { ".", 0x34 },
+	{ "/", 0x35 }, { "Caps Lock", 0x3a }, { "Num Lock", 0x45 }, { "Scroll Lock", 0x46 },
+	{ NULL, 0 },
+};
+static const struct OskKey keyboardKeys[] = {
+	{ "ESC", 0, 0, 3, 0, 0x01 }, { "F1", 0, 3, 3, 0, 0x3b }, { "F2", 0, 6, 3, 0, 0x3c }, { "F3", 0, 9, 3, 0, 0x3d },
+	{ "F4", 0, 12, 3, 0, 0x3e }, { "F5", 0, 15, 3, 0, 0x3f }, { "F6", 0, 18, 3, 0, 0x40 }, { "F7", 0, 21, 3, 0, 0x41 },
+	{ "F8", 0, 24, 3, 0, 0x42 }, { "F9", 0, 27, 3, 0, 0x43 }, { "F10", 0, 30, 4, 0, 0x44 }, { "1", 1, 0, 2, 0, 0x02 },
+	{ "2", 1, 2, 2, 0, 0x03 }, { "3", 1, 4, 2, 0, 0x04 }, { "4", 1, 6, 2, 0, 0x05 }, { "5", 1, 8, 2, 0, 0x06 },
+	{ "6", 1, 10, 2, 0, 0x07 }, { "7", 1, 12, 2, 0, 0x08 }, { "8", 1, 14, 2, 0, 0x09 }, { "9", 1, 16, 2, 0, 0x0a },
+	{ "0", 1, 18, 2, 0, 0x0b }, { "-", 1, 20, 2, 0, 0x0c }, { "=", 1, 22, 2, 0, 0x0d }, { "\\", 1, 24, 2, 0, 0x2b },
+	{ "BS", 1, 26, 4, 0, 0x0e }, { "DEL", 1, 30, 4, 0, 0x53 }, { "TAB", 2, 0, 3, 0, 0x0f }, { "Q", 2, 3, 2, 0, 0x10 },
+	{ "W", 2, 5, 2, 0, 0x11 }, { "E", 2, 7, 2, 0, 0x12 }, { "R", 2, 9, 2, 0, 0x13 }, { "T", 2, 11, 2, 0, 0x14 },
+	{ "Y", 2, 13, 2, 0, 0x15 }, { "U", 2, 15, 2, 0, 0x16 }, { "I", 2, 17, 2, 0, 0x17 }, { "O", 2, 19, 2, 0, 0x18 },
+	{ "P", 2, 21, 2, 0, 0x19 }, { "[", 2, 23, 2, 0, 0x1a }, { "]", 2, 25, 2, 0, 0x1b }, { "RETURN", 2, 27, 7, 0, 0x1c },
+	{ "CTRL", 3, 0, 4, 0, 0x1d }, { "A", 3, 4, 2, 0, 0x1e }, { "S", 3, 6, 2, 0, 0x1f }, { "D", 3, 8, 2, 0, 0x20 },
+	{ "F", 3, 10, 2, 0, 0x21 }, { "G", 3, 12, 2, 0, 0x22 }, { "H", 3, 14, 2, 0, 0x23 }, { "J", 3, 16, 2, 0, 0x24 },
+	{ "K", 3, 18, 2, 0, 0x25 }, { "L", 3, 20, 2, 0, 0x26 }, { ";", 3, 22, 2, 0, 0x27 }, { "'", 3, 24, 2, 0, 0x28 },
+	{ "GRV", 3, 26, 4, 0, 0x29 }, { "INS", 3, 30, 4, 0, 0x52 }, { "SHIFT", 4, 0, 5, 0, 0x2a }, { "Z", 4, 5, 2, 0, 0x2c },
+	{ "X", 4, 7, 2, 0, 0x2d }, { "C", 4, 9, 2, 0, 0x2e }, { "V", 4, 11, 2, 0, 0x2f }, { "B", 4, 13, 2, 0, 0x30 },
+	{ "N", 4, 15, 2, 0, 0x31 }, { "M", 4, 17, 2, 0, 0x32 }, { ",", 4, 19, 2, 0, 0x33 }, { ".", 4, 21, 2, 0, 0x34 },
+	{ "/", 4, 23, 2, 0, 0x35 }, { "SHIFT", 4, 25, 5, 0, 0x36 }, { "CAPS", 4, 30, 4, 0, 0x3a },
+	{ "ALT", 5, 0, 4, 0, 0x38 }, { "SPACE", 5, 4, 14, 0, 0x39 }, { "{", 5, 18, 2, 0, 0x4b }, { "~", 5, 20, 2, 0, 0x50 },
+	{ "^", 5, 22, 2, 0, 0x48 }, { "}", 5, 24, 2, 0, 0x4d }, { "HOME", 5, 26, 4, 0, 0x47 }, { "END", 5, 30, 4, 0, 0x4f },
+};
+static const struct OskKey numberKeys[] = {
+	{ "7", 0, 0, 2, 0, 0x47 }, { "8", 0, 2, 2, 0, 0x48 }, { "9", 0, 4, 2, 0, 0x49 }, { "-", 0, 6, 2, 0, 0x4a },
+	{ "4", 1, 0, 2, 0, 0x4b }, { "5", 1, 2, 2, 0, 0x4c }, { "6", 1, 4, 2, 0, 0x4d }, { "+", 1, 6, 2, 0, 0x4e },
+	{ "1", 2, 0, 2, 0, 0x4f }, { "2", 2, 2, 2, 0, 0x50 }, { "3", 2, 4, 2, 0, 0x51 }, { "*", 2, 6, 2, 0, 0x37 },
+	{ "0", 3, 0, 4, 0, 0x52 }, { ".", 3, 4, 2, 0, 0x53 }, { "PGUP", 0, 9, 5, 0, 0x49 }, { "PGDN", 1, 9, 5, 0, 0x51 },
+	{ "NUM", 2, 9, 5, 0, 0x45 }, { "SCRL", 3, 9, 5, 0, 0x46 },
+};
+static const struct OskPage keyboardPage = { "KEYBOARD", keyboardKeys, sizeof(keyboardKeys) / sizeof(*keyboardKeys) };
+static const struct OskPage numberPage = { "NUMBER PAD", numberKeys, sizeof(numberKeys) / sizeof(*numberKeys) };
+
+static struct retro_core_option_v2_category categories[] = {
+	{ "input", "Input", "The keyboard on the screen." },
+	{ "input_keys", "Input: Keys", "The keys controller 1's buttons press." },
+	{ NULL, NULL, NULL },
+};
+static struct retro_core_option_v2_definition optionDefinitions[] = {
+	{ "arq_dos_osk", "On-Screen Keyboard", NULL, "Select opens a keyboard on the screen. A presses a key, Y holds it down, L and R change the page.", NULL,
+		"input", { { "enabled", "On" }, { "disabled", "Off" }, { NULL, NULL } }, "enabled" },
+	{ "arq_dos_key_up", "Key for D-Pad Up", "D-Pad Up", "The key controller 1's D-pad's up presses.", NULL, "input_keys", { { NULL, NULL } }, "Up" },
+	{ "arq_dos_key_down", "Key for D-Pad Down", "D-Pad Down", "The key controller 1's D-pad's down presses.", NULL, "input_keys", { { NULL, NULL } }, "Down" },
+	{ "arq_dos_key_left", "Key for D-Pad Left", "D-Pad Left", "The key controller 1's D-pad's left presses.", NULL, "input_keys", { { NULL, NULL } }, "Left" },
+	{ "arq_dos_key_right", "Key for D-Pad Right", "D-Pad Right", "The key controller 1's D-pad's right presses.", NULL, "input_keys", { { NULL, NULL } }, "Right" },
+	{ "arq_dos_key_a", "Key for A", "A", "The key controller 1's A button presses.", NULL, "input_keys", { { NULL, NULL } }, "Return" },
+	{ "arq_dos_key_b", "Key for B", "B", "The key controller 1's B button presses.", NULL, "input_keys", { { NULL, NULL } }, "Space" },
+	{ "arq_dos_key_x", "Key for X", "X", "The key controller 1's X button presses.", NULL, "input_keys", { { NULL, NULL } }, "Ctrl" },
+	{ "arq_dos_key_y", "Key for Y", "Y", "The key controller 1's Y button presses.", NULL, "input_keys", { { NULL, NULL } }, "Alt" },
+	{ "arq_dos_key_l", "Key for L", "L", "The key controller 1's L button presses.", NULL, "input_keys", { { NULL, NULL } }, "1" },
+	{ "arq_dos_key_r", "Key for R", "R", "The key controller 1's R button presses.", NULL, "input_keys", { { NULL, NULL } }, "2" },
+	{ "arq_dos_key_l2", "Key for L2", "L2", "The key controller 1's L2 button presses.", NULL, "input_keys", { { NULL, NULL } }, "F1" },
+	{ "arq_dos_key_r2", "Key for R2", "R2", "The key controller 1's R2 button presses.", NULL, "input_keys", { { NULL, NULL } }, "F2" },
+	{ "arq_dos_key_l3", "Key for L3", "L3", "The key controller 1's L3 button presses.", NULL, "input_keys", { { NULL, NULL } }, "N" },
+	{ "arq_dos_key_r3", "Key for R3", "R3", "The key controller 1's R3 button presses.", NULL, "input_keys", { { NULL, NULL } }, "F10" },
+	{ "arq_dos_key_start", "Key for Start", "Start", "The key controller 1's Start button presses.", NULL, "input_keys", { { NULL, NULL } }, "Escape" },
+	{ NULL, NULL, NULL, NULL, NULL, NULL, { { NULL, NULL } }, NULL },
+};
+static struct retro_core_options_v2 options = { categories, optionDefinitions };
+static const struct { unsigned id; const char* option; int key; } buttons[] = {
+	{ RETRO_DEVICE_ID_JOYPAD_UP, "arq_dos_key_up", 0x48 },
+	{ RETRO_DEVICE_ID_JOYPAD_DOWN, "arq_dos_key_down", 0x50 },
+	{ RETRO_DEVICE_ID_JOYPAD_LEFT, "arq_dos_key_left", 0x4b },
+	{ RETRO_DEVICE_ID_JOYPAD_RIGHT, "arq_dos_key_right", 0x4d },
+	{ RETRO_DEVICE_ID_JOYPAD_A, "arq_dos_key_a", 0x1c },
+	{ RETRO_DEVICE_ID_JOYPAD_B, "arq_dos_key_b", 0x39 },
+	{ RETRO_DEVICE_ID_JOYPAD_X, "arq_dos_key_x", 0x1d },
+	{ RETRO_DEVICE_ID_JOYPAD_Y, "arq_dos_key_y", 0x38 },
+	{ RETRO_DEVICE_ID_JOYPAD_L, "arq_dos_key_l", 0x02 },
+	{ RETRO_DEVICE_ID_JOYPAD_R, "arq_dos_key_r", 0x03 },
+	{ RETRO_DEVICE_ID_JOYPAD_L2, "arq_dos_key_l2", 0x3b },
+	{ RETRO_DEVICE_ID_JOYPAD_R2, "arq_dos_key_r2", 0x3c },
+	{ RETRO_DEVICE_ID_JOYPAD_L3, "arq_dos_key_l3", 0x31 },
+	{ RETRO_DEVICE_ID_JOYPAD_R3, "arq_dos_key_r3", 0x44 },
+	{ RETRO_DEVICE_ID_JOYPAD_START, "arq_dos_key_start", 0x01 },
+};
+enum { BUTTONS = sizeof(buttons) / sizeof(*buttons) };
+static int buttonKeys[BUTTONS];
+
+static void giveOptions(void) {
+	keysOptions(optionDefinitions, "arq_dos_key_", keyNames);
+	environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2, &options);
+}
+
+static void readOptions(void) {
+	struct retro_variable osk = { "arq_dos_osk", NULL };
+	bool const wanted = !environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &osk) || !osk.value || strcmp(osk.value, "disabled");
+	static const struct OskPage* const pages[] = { &keyboardPage, &numberPage };
+	oskUse(pages, wanted ? 2 : 0);
+	static struct retro_input_descriptor d[BUTTONS + 2];
+	static char texts[BUTTONS][24];
+	unsigned count = 0;
+	for (unsigned n = 0; n < BUTTONS; n++) {
+		buttonKeys[n] = keysOption(environ_cb, buttons[n].option, keyNames, buttons[n].key);
+		for (const struct KeysName* k = keyNames; k->name; k++) {
+			if (k->key == buttonKeys[n]) {
+				snprintf(texts[n], sizeof(texts[n]), "Key %s", k->name);
+				d[count++] = (struct retro_input_descriptor) { 0, RETRO_DEVICE_JOYPAD, 0, buttons[n].id, texts[n] };
+				break;
+			}
+		}
+	}
+	if (wanted) {
+		d[count++] = (struct retro_input_descriptor) { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_SELECT, "On-Screen Keyboard" };
+	}
+	d[count] = (struct retro_input_descriptor) { 0 };
+	environ_cb(RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS, d);
+}
+
 static void press(int key) { pressed[key] = 1; }
+static void pressOsk(const struct OskKey* key) { pressed[key->code] = 1; }
+static bool button(unsigned id) { return input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, id) != 0; }
+
+static void readPad(void) {
+	if (oskHas()) {
+		unsigned held = button(RETRO_DEVICE_ID_JOYPAD_SELECT) ? OSK_TOGGLE | OSK_HOLDING : 0u;
+		if (oskTakesPad()) {
+			held |= (button(RETRO_DEVICE_ID_JOYPAD_UP) ? OSK_UP : 0u) | (button(RETRO_DEVICE_ID_JOYPAD_DOWN) ? OSK_DOWN : 0u) |
+				(button(RETRO_DEVICE_ID_JOYPAD_LEFT) ? OSK_LEFT : 0u) | (button(RETRO_DEVICE_ID_JOYPAD_RIGHT) ? OSK_RIGHT : 0u) |
+				(button(RETRO_DEVICE_ID_JOYPAD_A) || button(RETRO_DEVICE_ID_JOYPAD_B) ? OSK_PRESS : 0u) |
+				(button(RETRO_DEVICE_ID_JOYPAD_Y) ? OSK_LATCH : 0u) | (button(RETRO_DEVICE_ID_JOYPAD_L) ? OSK_PREVIOUS : 0u) |
+				(button(RETRO_DEVICE_ID_JOYPAD_R) ? OSK_NEXT : 0u);
+		}
+		oskUpdate(held);
+		oskForEachDown(pressOsk);
+	}
+	for (unsigned n = 0; n < BUTTONS && !oskTakesPad(); n++) {
+		if (buttonKeys[n] > 0 && button(buttons[n].id)) {
+			press(buttonKeys[n]);
+		}
+	}
+}
+
+// The keyboard is drawn in 16 bits a dot, so the picture goes there and back while it's open
+static void drawOsk(void) {
+	static uint16_t frame[PC_WIDTH * PC_HEIGHT];
+	static uint32_t shown[PC_WIDTH * PC_HEIGHT];
+	if (!oskOpen()) {
+		video_cb(pc.picture, PC_WIDTH, PC_HEIGHT, PC_WIDTH * sizeof(uint32_t));
+		return;
+	}
+	for (unsigned n = 0; n < PC_WIDTH * PC_HEIGHT; n++) {
+		uint32_t const c = pc.picture[n];
+		frame[n] = (uint16_t) ((c >> 8 & 0xf800) | (c >> 5 & 0x07e0) | (c >> 3 & 0x1f));
+	}
+	oskDraw(frame, PC_WIDTH, PC_WIDTH, PC_HEIGHT);
+	for (unsigned n = 0; n < PC_WIDTH * PC_HEIGHT; n++) {
+		uint32_t const c = frame[n], red = c >> 11, green = c >> 5 & 63, blue = c & 31;
+		shown[n] = (red << 3 | red >> 2) << 16 | (green << 2 | green >> 4) << 8 | (blue << 3 | blue >> 2);
+	}
+	video_cb(shown, PC_WIDTH, PC_HEIGHT, PC_WIDTH * sizeof(uint32_t));
+}
 
 // The machine's state has which keys are down, so a state loaded with others held is put right in the next frame
 static void readKeys(void) {
 	memset(pressed, 0, sizeof(pressed));
 	keysRead(input_state_cb, heldKeys, press);
+	readPad();
 	for (uint8_t n = 1; n < sizeof(pressed); n++) {
 		if (pressed[n] != (pc.m.keyboard.down[n >> 3] >> (n & 7) & 1)) {
 			pcKey(&pc, n, pressed[n]);
@@ -133,12 +301,15 @@ static void readKeys(void) {
 	}
 }
 
+static void giveOptions(void);
+
 // --- The frontend
 
 void retro_set_environment(retro_environment_t cb) {
 	environ_cb = cb;
 	bool noGame = true;   // (a PC starts without one)
 	cb(RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME, &noGame);
+	giveOptions();
 	arqVfsSetup(cb);
 	struct retro_log_callback log;
 	logger = cb(RETRO_ENVIRONMENT_GET_LOG_INTERFACE, &log) ? log.log : NULL;
@@ -175,11 +346,15 @@ void retro_get_system_av_info(struct retro_system_av_info* info) {
 unsigned retro_get_region(void) { return RETRO_REGION_NTSC; }
 
 void retro_run(void) {
+	bool changed = false;
+	if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE, &changed) && changed) {
+		readOptions();
+	}
 	input_poll_cb();
 	readKeys();
 	pcRunFrame(&pc);
 	audio_batch_cb(pc.sound, pc.soundCount);
-	video_cb(pc.picture, PC_WIDTH, PC_HEIGHT, PC_WIDTH * sizeof(uint32_t));
+	drawOsk();
 }
 
 void retro_reset(void) { pcPower(&pc); }
@@ -205,6 +380,7 @@ bool retro_load_game(const struct retro_game_info* game) {
 		arqLoadError(environ_cb, logger, "arqDOS", "there isn't enough memory for the PC's");
 		return false;
 	}
+	readOptions();
 	loaded = true;
 	return true;
 }
@@ -220,14 +396,15 @@ void retro_unload_game(void) {
 		closeFiles();
 	}
 	loaded = false;
+	oskUse(NULL, 0);
 }
 
 // --- Save states and memory
 
-size_t retro_serialize_size(void) { return loaded ? pcStateSize(&pc) : 0; }
+size_t retro_serialize_size(void) { return loaded ? pcStateSize(&pc) + OSK_STATE_SIZE : 0; }
 
 bool retro_serialize(void* data, size_t size) {
-	if (!loaded || size < pcStateSize(&pc)) {
+	if (!loaded || size < pcStateSize(&pc) + OSK_STATE_SIZE) {
 		return false;
 	}
 	// Run-ahead's states are only for this core as it runs, and made every frame
@@ -237,10 +414,18 @@ bool retro_serialize(void* data, size_t size) {
 	} else {
 		pcSaveState(&pc, data);
 	}
+	oskSave((uint8_t*) data + pcStateSize(&pc));
 	return true;
 }
 
-bool retro_unserialize(const void* data, size_t size) { return loaded && pcLoadState(&pc, data, size); }
+bool retro_unserialize(const void* data, size_t size) {
+	size_t const own = loaded ? pcStateSize(&pc) : 0;
+	if (!loaded || size < own + OSK_STATE_SIZE || !pcLoadState(&pc, data, size)) {
+		return false;
+	}
+	oskLoad((const uint8_t*) data + own, OSK_STATE_SIZE);
+	return true;
+}
 
 void retro_cheat_reset(void) {}
 void retro_cheat_set(unsigned index, bool enabled, const char* code) {
