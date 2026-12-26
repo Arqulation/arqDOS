@@ -331,33 +331,20 @@ static void erase(struct Pc* pc, const char* rest) {
 	pcPrint(pc, count ? "" : "File not found\n");
 }
 
-static void copyFile(struct Pc* pc, const char* rest) {
-	char from[PC_LINE], to[PC_LINE], a[PC_PATH], b[PC_PATH], some[1024];
-	struct PcInfo info, there;
-	rest = word(rest, from);
-	word(rest, to);
-	if (!*from || pcWhole(pc, from, a) || pcWhole(pc, *to ? to : ".", b) || !pcDiskInfo(pc, pcDiskFind(pc, a), &info)) {
-		pcPrint(pc, "File not found\n");
-		return;
-	}
-	if (!*b || (pcDiskInfo(pc, pcDiskFind(pc, b), &there) && there.attributes & PC_DIRECTORY)) {
-		const char* const last = strrchr(a, '\\') ? strrchr(a, '\\') + 1 : a;
-		size_t const length = strlen(b);
-		if (length + strlen(last) + 2 > PC_PATH) {
-			return;
-		}
-		snprintf(b + length, PC_PATH - length, "%s%s", length ? "\\" : "", last);
-	}
-	if (!strcmp(a, b)) {
-		pcPrint(pc, "File cannot be copied onto itself\n");
-		return;
-	}
-	int const old = pcDiskFind(pc, b), source = pcDiskFind(pc, a);
+// One file's copy, over any that is there: false without the room
+static bool copyOne(struct Pc* pc, const char* a, const char* b) {
+	char some[1024];
+	struct PcInfo info;
+	int const old = pcDiskFind(pc, b);
 	if (old >= 0) {
 		pcDiskRemove(pc, old);
 	}
-	int const made = pcDiskMake(pc, b, 0x20, info.date, info.time);
+	int const source = pcDiskFind(pc, a);
+	if (!pcDiskInfo(pc, source, &info)) {
+		return false;
+	}
 	uint32_t const size = info.size;
+	int const made = pcDiskMake(pc, b, 0x20, info.date, info.time);
 	uint32_t at = 0;
 	while (made >= 0 && at < size) {
 		uint32_t const count = pcDiskRead(pc, source, at, some, sizeof(some));
@@ -366,7 +353,105 @@ static void copyFile(struct Pc* pc, const char* rest) {
 		}
 		at += count;
 	}
-	pcPrint(pc, made >= 0 && at == size ? "        1 file(s) copied\n" : "Insufficient disk space\n");
+	return made >= 0 && at == size;
+}
+
+// A copy's name by a pattern: a ? is the letter there, and a * all from there on
+static void nameBy(const char* pattern, const char* name, char* to) {
+	const char* const dots[2] = { strchr(pattern, '.'), strchr(name, '.') };
+	for (unsigned part = 0; part < 2; part++) {
+		const char* p = part ? dots[0] ? dots[0] + 1 : "" : pattern, * n = part ? dots[1] ? dots[1] + 1 : "" : name;
+		char* const start = to;
+		for (; *p && *p != '.' && to - start < (part ? 3 : 8); p++) {
+			char const there = *n && *n != '.' ? *n++ : 0;
+			if (*p == '*') {
+				n -= there != 0;
+				while (*n && *n != '.' && to - start < (part ? 3 : 8)) {
+					*to++ = *n++;
+				}
+				break;
+			}
+			if (*p != '?') {
+				*to++ = *p;
+			} else if (there) {
+				*to++ = there;
+			}
+		}
+		if (part && to == start) {
+			to--;                    // (nothing after the dot)
+		} else if (!part) {
+			*to++ = '.';
+		}
+	}
+	*to = 0;
+}
+
+static void copyFile(struct Pc* pc, const char* rest) {
+	char names[2][PC_LINE] = { "", "" }, one[PC_LINE], a[PC_PATH], b[PC_PATH], to[PC_PATH + 16], text[40];
+	struct PcInfo info;
+	for (unsigned n = 0; *(rest = skip(rest));) {
+		rest = word(rest, one);
+		if (one[0] != '/' && n < 2) {
+			snprintf(names[n++], PC_LINE, "%s", one);
+		}
+	}
+	if (!*names[0] || pcWhole(pc, names[0], a) || pcWhole(pc, *names[1] ? names[1] : ".", b)) {
+		pcPrint(pc, "File not found\n");
+		return;
+	}
+	// A directory is all that's in it, or where the copies go
+	bool const whole = !*a || (pcDiskInfo(pc, pcDiskFind(pc, a), &info) && info.attributes & PC_DIRECTORY);
+	bool const into = !*b || (pcDiskInfo(pc, pcDiskFind(pc, b), &info) && info.attributes & PC_DIRECTORY);
+	char* const slash = whole ? NULL : strrchr(a, '\\');
+	size_t const length = whole ? strlen(a) : slash ? (size_t) (slash - a) : 0;
+	char pattern[PC_PATH] = "*.*", target[PC_PATH] = "*.*";
+	if (!whole) {
+		snprintf(pattern, sizeof(pattern), "%s", slash ? slash + 1 : a);
+	}
+	if (!into) {
+		char* const last = strrchr(b, '\\');
+		snprintf(target, sizeof(target), "%s", last ? last + 1 : b);
+		*(last ? last : b) = 0;
+	}
+	bool const several = strpbrk(pattern, "*?") != NULL;
+	unsigned count = 0, found = 0;
+	for (int n = 0, all = pcDiskCount(pc); n < all && n < pcDiskCount(pc); n++) {
+		if (!pcDiskInfo(pc, n, &info) || info.attributes & PC_DIRECTORY || strncmp(info.path, a, length) || (length && info.path[length] != '\\')) {
+			continue;
+		}
+		const char* const last = info.path + length + (length != 0);
+		if (strchr(last, '\\') || !pcMatches(last, pattern)) {
+			continue;
+		}
+		char from[PC_PATH], name[16];
+		snprintf(from, sizeof(from), "%s", info.path);
+		nameBy(target, last, name);
+		snprintf(to, sizeof(to), "%s%s%s", b, *b ? "\\" : "", name);
+		found++;
+		if (several) {
+			pcPrint(pc, from + length + (length != 0));
+			pcPrint(pc, "\n");
+		}
+		if (!strcmp(from, to)) {
+			pcPrint(pc, "File cannot be copied onto itself\n");
+			break;
+		}
+		if (strlen(to) >= PC_PATH || !copyOne(pc, from, to)) {
+			pcPrint(pc, "Insufficient disk space\n");
+			break;
+		}
+		count++;
+		n = pcDiskFind(pc, from);    // (one that was replaced can have moved it)
+	}
+	if (!found) {
+		pcPrint(pc, several ? "File not found - " : "File not found\n");
+		if (several) {
+			pcPrint(pc, pattern);
+			pcPrint(pc, "\n");
+		}
+	}
+	snprintf(text, sizeof(text), "%9u file(s) copied\n", count);
+	pcPrint(pc, text);
 }
 
 static enum Did command(struct Pc* pc, const char* line, bool called);
