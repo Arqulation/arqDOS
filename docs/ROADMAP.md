@@ -2,6 +2,25 @@
 
 What is to be done, in order. A milestone is finished when its checks pass on x86-64 and 64-bit ARM.
 
+## Scope
+
+Decided 2026-12-26: what DOS games were played on, up to a very good PC of 1997, accurate, repeatable, and at full speed on small ARM and
+x86 devices. Games over the whole DOS catalogue decide what matters, not every PC that was sold.
+
+| | |
+|---|---|
+| CPUs | 8086, 8088, 80286, 80386, 80486 (to the DX4 at 100 MHz), Pentium, Pentium MMX to 233 MHz |
+| Graphics | MDA and Hercules, CGA, Tandy and PCjr, EGA, VGA, S3 Trio64 with VESA modes, Voodoo Graphics |
+| Sound | speaker, Tandy and PCjr, AdLib and OPL3, Sound Blasters to the 16, Gravis Ultrasound, MPU-401 with General MIDI and the MT-32 |
+| System | to 64 MB, expanded and extended memory, floppies, IDE disks, CD-ROM with its audio, keyboard, mouse, joystick |
+| Other machines | PC-98, FM Towns and Marty |
+
+Left out: the Pentium II and later, later graphics accelerators, Windows 9x and newer as something to run, and every
+mainboard and card there was.
+
+**The order from here:** the rest of milestone 2 (VESA, EMS, upper memory, DPMI); the recompiler (6), because a DX2 at 66 MHz and a DX4 at 100 at
+full speed on small devices come before any Pentium; disks and CDs (4); the older cards and the rest of the sound (1, 3); then 7 and 8.
+
 ## Where it stands
 
 The skeleton: the machine's clock and memory, whole and quick save states, the libretro core, the app's
@@ -59,7 +78,7 @@ A task switch to a state segment that is too short faults in the old task, where
   DMA, and later the recompiler.
 - **The user's files are only read.** What a game writes is kept beside the saves.
 - **One CPU core for the family,** `cpu/x86` in Arqulators on its own branch, with its generation (8086, 286,
-  386, 486, Pentium) as a switch. The Pentium is the newest there will be (decided 2026-12-25). Arqulators' V30 stays as it is: it steps NEC's V30MZ prefetch clock by clock with NEC's
+  386, 486, Pentium) as a switch. The Pentium MMX is the newest there will be. Arqulators' V30 stays as it is: it steps NEC's V30MZ prefetch clock by clock with NEC's
   timings, and has no 8086 bus unit, segment caches or 32-bit registers, so most of it would have to change
   under the machines that use it. It is still useful to compare 16-bit arithmetic results with.
 - **BIOS and DOS services of our own** (decided 2026-12-25): written from public documentation, no dumped code. A real
@@ -73,7 +92,7 @@ A task switch to a state segment that is too short faults in the old task, where
 2. The 8259, 8253, 8237, 8255 and the keyboard, each with a test from its data sheet. (Done, but for the
    DMA channels that cards use.)
 3. MDA and CGA from Arqulators' 6845, then EGA. (The CGA is done, with its composite output, but for snow, memory
-   waits and border; the EGA too, but for what is said above; the MDA isn't there.) Text, graphics, and the CGA's composite colours.
+   waits and border; the EGA too, but for what is said above; the MDA and Hercules aren't there.) Text, graphics, and the CGA's composite colours.
 4. The BIOS and DOS services, a program loader for .COM and .EXE, and files straight from a zip. (Done; 54 small zips of the
    1980s tried: nearly all show their titles, menus or play; the others want an EGA, a floppy image or another program of theirs.)
 5. The keyboard, the on-screen keyboard and pad buttons as keys, from Arqulators' `keys` and `osk`. (Done.)
@@ -117,7 +136,7 @@ from Creative's programming guide, with the YMF262 of `snd/opl4`. The 80286 and 
 real card. Not there: the cards' filters and tone controls, recording (it gives silence), MIDI, commands E2h and E3h, the Game
 Blaster's chips, and the second interrupt controller. The ADPCM formats aren't in the guide and no game has shown them right yet.
 
-Still to do: Tandy (`snd/sn76489`), MPU-401, MT-32
+Still to do: Tandy (`snd/sn76489`) with its graphics and the PCjr's, MPU-401 with General MIDI, the MT-32
 (its ROMs from the system folder), Gravis Ultrasound.
 
 ## 4. Disks
@@ -152,14 +171,18 @@ by default. Our CPU stays the default and the reference, and the core builds and
 - **Order:** after milestone 2, when there is a 386 to compare it with. Our recompiler is still needed for
   32-bit ARM, x86-64 and 16-bit code, so FEX's gain is measured against it before more is built on it.
 
-## 7. SVGA and beyond
+## 7. The late DOS PC
 
-S3, Tseng and VESA modes, and the Pentium with MMX, the last CPU. Not planned unless asked for: 3dfx and Windows 95.
+1. The S3 Trio64 by its registers, behind the VESA modes, and its drawing engine.
+2. The Pentium at 60 to 200 MHz and the Pentium MMX at 166 to 233, as far as devices keep up: what a CPU can run and how fast it is
+   are two options, never one.
+3. The Voodoo Graphics (Voodoo 1), for the DOS games made for it. The Voodoo 2 may come later.
+4. Up to 64 MB. It is all in the save states, so 16 MB stays the default.
 
-## 8. The PC-98
+## 8. Other machines
 
-A later machine in arqDOS (decided 2026-12-25), started any time after milestone 4: the same CPUs and disk code, with
-its own video, sound and BIOS.
+The PC-98 (decided 2026-12-25) and the FM Towns and Marty (decided 2026-12-26), started any time after milestone 4: machines of their
+own with the same CPUs, disk code and, where they fit, sound chips.
 
 ## Before a GitHub repository
 
