@@ -306,7 +306,7 @@ int main(void) {
 		(quick ? pcSaveQuick : pcSaveState)(pc, state);
 		frames(7);
 		pcSaveState(pc, after);
-		static uint32_t seen[PC_WIDTH * PC_HEIGHT_MOST];
+		static uint32_t seen[PC_WIDTH_MOST * PC_HEIGHT_MOST];
 		memcpy(seen, pc->picture, sizeof(seen));
 		if (!quick) {
 			pc->card = PC_CARD_CGA;

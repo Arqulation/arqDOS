@@ -150,6 +150,7 @@ static void showComposite(struct Pc* pc) {
 
 static void show(struct Pc* pc) {
 	uint8_t const* const from = pc->ram + PC_DRAWN;
+	pc->width = PC_WIDTH;
 	pc->height = PC_HEIGHT;
 	if (pc->composite) {
 		showComposite(pc);

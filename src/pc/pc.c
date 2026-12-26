@@ -44,6 +44,7 @@ void pcPower(struct Pc* pc) {
 	memset(pc->touched, 0xff, stored(pc) >> PC_PAGE);
 	memset(pc->picture, 0, sizeof(pc->picture));
 	pc->soundCount = 0;
+	pc->width = PC_WIDTH;
 	pc->height = PC_HEIGHT;
 	pc->m.processor = pc->processor < PC_PROCESSORS ? pc->processor : PC_8088;
 	pc->m.card = pc->card < PC_CARDS ? pc->card : PC_CARD_CGA;
@@ -60,7 +61,8 @@ void pcRunFrame(struct Pc* pc) {
 	if (end < least) {
 		end += (least - end + period - 1) / period * period;
 	}
-	// (After a change of mode the two may be out of step: longer frames until they aren't)
+	// (After a change of mode the two may be out of step: longer frames until they aren't. The VGA's 70 pictures a second never are
+	// steady: frames of the usual length have the last whole one, as few displays could show them all)
 	m->frameEnd = !steady ? m->frameEnd + PC_FRAME_CLOCKS : end <= most ? end : most;
 	pc->soundCount = 0;
 	pcBoardRun(pc, m->frameEnd);
@@ -68,7 +70,7 @@ void pcRunFrame(struct Pc* pc) {
 
 // --- Save states: a header, struct PcState and the memory
 
-enum { STATE_MAGIC = 0x534f4441, STATE_VERSION = 12 };   // "ADOS"
+enum { STATE_MAGIC = 0x534f4441, STATE_VERSION = 13 };   // "ADOS"
 
 struct Header {
 	uint32_t magic, version, ramSize;

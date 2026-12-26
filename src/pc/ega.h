@@ -8,7 +8,7 @@
 #include <stdint.h>
 
 // IBM's Enhanced Graphics Adapter with its 256 KB and an Enhanced Color Display. The memory is in the PC's memory array where no
-// RAM shows, the four planes' bytes of an address next to each other.
+// RAM shows, the four planes' bytes of an address next to each other. The VGA is the same with more registers, and a table of colours.
 
 struct PcEga {
 	uint64_t run;                    // the crystal's clock it has been run to
@@ -26,9 +26,16 @@ struct PcEga {
 	uint8_t steady;                  // the last two syncs were about a frame apart
 	uint8_t vsync, pending;          // in the sync, and it has asked for an interrupt
 	uint8_t shown;                   // the last dot's colour, some of which the status has
-	uint8_t reserved[3];
+	uint8_t vga;                     // it is one
+	uint8_t twice;                   // the line is a doubled one's second
+	uint8_t below;                   // past the split
+	uint8_t dac[256][3];             // red, green and blue, 6 bits each
+	uint8_t dacMask, dacAt, dacPart;
+	uint8_t dacReading;              // the address was set for that
+	uint8_t dacGiven[2];             // of a colour being written
+	uint16_t changes;                // to the colours while the picture is drawn
 };
-_Static_assert(sizeof(struct PcEga) == 136, "struct PcEga has no padding");
+_Static_assert(sizeof(struct PcEga) == 912, "struct PcEga has no padding");
 
 struct Pc;
 void pcEgaPower(struct Pc* pc);

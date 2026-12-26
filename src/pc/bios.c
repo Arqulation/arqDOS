@@ -142,6 +142,10 @@ static void boot(struct Pc* pc) {
 	setBda16(pc, 0x1c, 0x1e);
 	setBda16(pc, 0x80, 0x1e);
 	setBda16(pc, 0x82, 0x3e);
+	if (pcHasVga(pc)) {
+		setBda8(pc, 0x89, 0x11);     // 400 lines for text
+		setBda8(pc, 0x8a, 0x0b);
+	}
 	pcSetMode(pc, 3);
 	pcMouseStart(pc);
 	pcDiskLoaded(pc);                // (the frontend may have put the player's changes there)

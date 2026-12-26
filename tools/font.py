@@ -145,6 +145,12 @@ def tall(c):
 	return [0, 0] + [g[y] for y in rows] + ([below, below, 0] if below and g[6] else [below, 0, 0])
 fontTall = [tall(c) for c in range(256)]
 
+# The VGA's 16, from those: a line more above the letters and one below, which lines and blocks go through
+def full(c):
+	g = fontTall[c]
+	return g[:1] + g + g[-1:] if 0xb3 <= c <= 0xdf else (font[c] * 2) if 0xb0 <= c <= 0xb2 else [0] + g + [0]
+fontFull = [full(c) for c in range(256)]
+
 if '--tall' in sys.argv:
 	# (Two by three dots each, as the display's are higher than wide)
 	print('P1\n%d %d' % (32 * 9 * 2, 8 * 15 * 3))
@@ -172,4 +178,8 @@ else:
 	print("\nuint8_t const pcFontTall[256][14] = {")
 	for c in range(256):
 		print('\t{ ' + ', '.join('0x%02x' % b for b in fontTall[c]) + ' },')
+	print('};')
+	print("\nuint8_t const pcFontFull[256][16] = {")
+	for c in range(256):
+		print('\t{ ' + ', '.join('0x%02x' % b for b in fontFull[c]) + ' },')
 	print('};')

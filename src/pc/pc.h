@@ -29,7 +29,8 @@ extern "C" {
 enum {
 	// The CGA's 262 lines of 912 clocks, 59.92 a second
 	PC_FRAME_CLOCKS = 912 * 262,
-	PC_WIDTH = 640, PC_HEIGHT = 200, PC_HEIGHT_MOST = 350,   // (the EGA has both heights)
+	PC_WIDTH = 640, PC_HEIGHT = 200,   // the CGA's picture
+	PC_WIDTH_MOST = 720, PC_HEIGHT_MOST = 480,   // the VGA's; the EGA has 350 lines at most
 	PC_SOUND_RATE = 48000,
 	PC_SAMPLES_MOST = 32768,         // more than a frame has with the longest instruction at its end
 	PC_PAGE = 12,                    // what is kept of the memory's changes: pages of 4 KB
@@ -40,13 +41,15 @@ enum {
 	PC_ROM = 0xf0000, PC_ROM_SIZE = 0x10000,
 	// In the memory array's hole between 640 KB and 1 MB: the video card's memory, and the picture it's drawing, two dots a byte
 	PC_CGA = 0xb8000, PC_CGA_SIZE = 0x4000, PC_DRAWN = 0xc0000,
-	// Or the EGA's 256 KB; its picture, a byte a dot, and latches are behind the disk's changes
-	PC_EGA = 0xa0000, PC_EGA_SIZE = 0x40000, PC_EGA_DRAWN_SIZE = 56 << 12,
+	// Or the EGA's or VGA's 256 KB; its picture, a byte a dot, and latches are behind the disk's changes
+	PC_EGA = 0xa0000, PC_EGA_SIZE = 0x40000, PC_EGA_DRAWN_SIZE = 93 << 12,
+	PC_COLORS_AT = PC_WIDTH_MOST * PC_HEIGHT_MOST,   // behind that picture, the VGA's colours at its start and their changes since
+	PC_CHANGES_AT = PC_COLORS_AT + 256 * 4, PC_CHANGES_MOST = 4096,
 	PC_EGA_SWITCHES = 9,
 	PC_CARD_ROM = 0xc0000, PC_CARD_ROM_SIZE = 0x4000,
 	PC_RAM_LEAST = 1 << 20, PC_RAM_MOST = 64 << 20,
 };
-enum PcCard { PC_CARD_CGA, PC_CARD_EGA, PC_CARDS };
+enum PcCard { PC_CARD_CGA, PC_CARD_EGA, PC_CARD_VGA, PC_CARDS };
 enum PcProcessor { PC_8088, PC_80286, PC_80386, PC_PROCESSORS };   // at 4.77 MHz, at 8 with a wait state, and at 33 with none
 // The crystal is 315/22 MHz exactly
 #define PC_CLOCK_RATE (315000000.0 / 22)
@@ -141,7 +144,7 @@ struct PcState {
 	struct PcJoystick joystick;
 	uint8_t pages[4];                // the DMA channels' address bits 16-19
 	uint8_t nmiOn;
-	uint8_t card;                    // which of the two is there
+	uint8_t card;                    // enum PcCard
 	uint8_t processor;               // enum PcProcessor
 	uint8_t reserved;
 	uint32_t fraction;               // a faster processor's time past the clock, in PC_FRACTIONS of one
@@ -168,8 +171,8 @@ struct Pc {
 	uint8_t card;                    // the one it has from the next power-on
 	uint8_t processor;               // the same
 	bool composite;                  // the CGA's picture is from its composite output
-	unsigned height;                 // the picture's
-	uint32_t picture[PC_WIDTH * PC_HEIGHT_MOST];
+	unsigned width, height;          // the picture's, its lines one behind the other
+	uint32_t picture[PC_WIDTH_MOST * PC_HEIGHT_MOST];
 	int16_t sound[PC_SAMPLES_MOST * 2];
 	unsigned soundCount;             // the last frame's
 };
@@ -189,7 +192,7 @@ void pcMouse(struct Pc* pc, int dx, int dy, uint8_t buttons);
 // The joystick, between frames; without one there's no adapter either
 void pcJoystick(struct Pc* pc, bool there, uint8_t x, uint8_t y, uint8_t buttons);
 
-extern uint8_t const pcFont[256][8], pcFontTall[256][14];
+extern uint8_t const pcFont[256][8], pcFontTall[256][14], pcFontFull[256][16];
 extern uint32_t const pcColors[16];
 
 // The board's side (board.c): the CPU run to a clock, power-on, and everything in range after a state is loaded
@@ -205,7 +208,9 @@ void pcBoardOut(struct Pc* pc, uint16_t port, uint8_t data);
 static inline void pcTouch(struct Pc* pc, uint32_t address) { pc->touched[address >> PC_PAGE] = 0xff; }
 static inline uint32_t pcDrawn(const struct Pc* pc) { return pc->ramSize + PC_DISK_SIZE; }
 static inline uint32_t pcLatch(const struct Pc* pc) { return pcDrawn(pc) + PC_EGA_DRAWN_SIZE - 16; }
-static inline bool pcHasEga(const struct Pc* pc) { return pc->m.card == PC_CARD_EGA; }
+// (The VGA is an EGA too)
+static inline bool pcHasEga(const struct Pc* pc) { return pc->m.card != PC_CARD_CGA; }
+static inline bool pcHasVga(const struct Pc* pc) { return pc->m.card == PC_CARD_VGA; }
 static inline uint8_t pcRead8(const struct Pc* pc, uint32_t address) {
 	if (address < PC_LOW_RAM || address >= 1 << 20) {
 		return address < pc->ramSize ? pc->ram[address] : 0xff;
