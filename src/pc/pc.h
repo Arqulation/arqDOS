@@ -11,6 +11,7 @@
 #include "disk.h"
 #include "dos.h"
 #include "ega.h"
+#include "floppy.h"
 #include "i8237.h"
 #include "i8253.h"
 #include "i8255.h"
@@ -169,6 +170,7 @@ struct PcState {
 	struct PcXms xms;
 	struct PcMouse mouse;
 	struct PcCd cd;
+	struct PcFloppies floppies;
 };
 
 // A sector of the CD as it was read

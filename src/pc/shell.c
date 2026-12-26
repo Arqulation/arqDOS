@@ -487,6 +487,34 @@ static void choose(struct Pc* pc, const char* rest) {
 	d->pausing = 2;
 }
 
+// BOOT and one or two images on drive C: the PC starts from the first. False if they aren't, as there can be a program of that name
+static bool startBoot(struct Pc* pc, const char* rest) {
+	char one[PC_LINE], path[PC_PATH], disks[2][PC_PATH];
+	unsigned count = 0;
+	for (rest = skip(rest); *rest && count < 2; rest = skip(rest)) {
+		rest = word(rest, one);
+		if (*one == '-' || *one == '/') {
+			rest = word(skip(rest), one);   // (which drive)
+		} else if (!pcWhole(pc, one, path) && pcIsFloppy(pc, pcDiskFind(pc, path))) {
+			memcpy(disks[count++], path, PC_PATH);
+		} else {
+			return false;
+		}
+	}
+	for (unsigned n = 0; n < count; n++) {
+		pcFloppyInsert(pc, n, disks[n]);
+		pc->m.floppies.changed[n] = 0;
+	}
+	if (!count && !pc->m.floppies.disks[0][0]) {
+		return false;
+	}
+	pc->m.floppies.boots = 1;
+	push16(pc, X86_IF | 0xf002);
+	push16(pc, PC_ROM >> 4);
+	push16(pc, PC_SERVICES + PC_BOOT * PC_SERVICE_SIZE);
+	return true;
+}
+
 static enum Did condition(struct Pc* pc, const char* rest) {
 	char one[PC_LINE], path[PC_PATH];
 	bool wanted = true, holds;
@@ -640,6 +668,8 @@ static enum Did command(struct Pc* pc, const char* line, bool called) {
 			memmove(b->arguments, b->arguments + first, PC_LINE - first);
 			memset(b->arguments + PC_LINE - first, 0, first);
 		}
+	} else if (is(name, "BOOT") && startBoot(pc, rest)) {
+		return STARTED;
 	} else if (is(name, "EXIT")) {
 		d->batch = 0;
 	} else if (is(name, "DIR")) {

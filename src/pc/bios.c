@@ -80,6 +80,7 @@ void pcServiceRom(uint8_t* rom) {
 	};
 	memcpy(rom + EMS_AT, expanded, sizeof(expanded));
 	pcCdRom(rom);
+	pcFloppyRom(rom);
 }
 
 void pcServiceAgain(struct Pc* pc, int service) {
@@ -150,9 +151,11 @@ static void boot(struct Pc* pc) {
 		put16(pc, 0, 0x67 * 4, 0);
 		put16(pc, 0, 0x67 * 4 + 2, (PC_ROM + EMS_AT) >> 4);
 	}
+	put16(pc, 0, 0x1e * 4, PC_FLOPPY_TABLE);
+	put16(pc, 0, 0x1e * 4 + 2, PC_ROM >> 4);
 	put16(pc, 0, 0x1f * 4, FONT_HIGH);
 	put16(pc, 0, 0x1f * 4 + 2, PC_ROM >> 4);
-	setBda16(pc, 0x10, pc->m.processor >= PC_80486 ? 0x002f : 0x002d);   // a disk drive, the 80486's floating-point unit, all of the board's memory, an 80-column colour display
+	setBda16(pc, 0x10, pc->m.processor >= PC_80486 ? 0x006f : 0x006d);   // two disk drives, the 80486's floating-point unit, all of the board's memory, an 80-column colour display
 	setBda16(pc, 0x13, PC_LOW_RAM >> 10);
 	setBda16(pc, 0x1a, 0x1e);
 	setBda16(pc, 0x1c, 0x1e);
@@ -165,6 +168,15 @@ static void boot(struct Pc* pc) {
 	pcSetMode(pc, 3);
 	pcMouseStart(pc);
 	pcDiskLoaded(pc);                // (the frontend may have put the player's changes there)
+	if (pc->m.floppies.boots && pcFloppyBoot(pc)) {
+		// (What is DOS's and its drivers' isn't there)
+		for (unsigned n = 0x20; n < 0x40; n++) {
+			vector(pc, n, PC_NOTHING);
+		}
+		put16(pc, 0, 0x67 * 4, 0);
+		put16(pc, 0, 0x67 * 4 + 2, 0);
+		return;
+	}
 	pcDosStart(pc);
 }
 
@@ -392,10 +404,7 @@ void pcService(struct Pc* pc, int service) {
 	case PC_EQUIPMENT: AX = (uint16_t) (bda16(pc, 0x10) | pc->m.joystick.there << 12); break;
 	case PC_MEMORY: AX = bda16(pc, 0x13); break;
 	case PC_DISKS:
-		// No drive answers yet; the DOS services don't need one
-		AH = AH == 1 ? bda8(pc, 0x41) : AH == 0 ? 0 : 0x80;
-		setBda8(pc, 0x41, AH);
-		setFlag(pc, X86_CF, AH != 0);
+		pcFloppyService(pc);
 		break;
 	case PC_SERIAL: AX = 0x8000; break;          // timed out
 	case PC_PRINTER: AH = 0x01; break;

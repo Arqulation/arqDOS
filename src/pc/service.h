@@ -121,6 +121,11 @@ void pcMouseMode(struct Pc* pc);
 void pcMouseLoaded(struct Pc* pc);
 void pcMouseMoved(struct Pc* pc);
 void pcMouseService(struct Pc* pc);                  // INT 33h
+// floppy.c
+enum { PC_FLOPPY_TABLE = 0xefc7 };                   // where IBM's BIOS has it
+void pcFloppyService(struct Pc* pc);                 // INT 13h
+bool pcFloppyBoot(struct Pc* pc);
+void pcFloppyRom(uint8_t* rom);
 // cd.c
 bool pcCdMultiplex(struct Pc* pc);                   // INT 2Fh, function 15h
 void pcCdDriver(struct Pc* pc, bool strategy);

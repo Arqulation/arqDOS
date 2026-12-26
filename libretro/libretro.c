@@ -442,7 +442,7 @@ void retro_get_system_info(struct retro_system_info* info) {
 	memset(info, 0, sizeof(*info));
 	info->library_name = "arqDOS";
 	info->library_version = "0.1";
-	info->valid_extensions = "zip|exe|com|bat|" CDS_KINDS;
+	info->valid_extensions = "zip|exe|com|bat|img|ima|" CDS_KINDS;
 	info->need_fullpath = true;    // (a zip can be a CD's size)
 	info->block_extract = true;    // (a zip's files belong together)
 }

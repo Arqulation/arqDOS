@@ -1,0 +1,240 @@
+/* Copyright (c) 2026 Magnominus
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later */
+#include "service.h"
+
+#include <string.h>
+#include <strings.h>
+
+struct Shape { uint8_t cylinders, heads, sectors, type; };
+
+// By the image's size in KB; type is the drive's for INT 13h, function 08h
+static bool shapeOf(uint32_t size, struct Shape* shape) {
+	static struct { uint16_t size; struct Shape shape; } const shapes[] = {
+		{ 160, { 40, 1, 8, 1 } }, { 180, { 40, 1, 9, 1 } }, { 320, { 40, 2, 8, 1 } }, { 360, { 40, 2, 9, 1 } }, { 720, { 80, 2, 9, 3 } },
+		{ 1200, { 80, 2, 15, 2 } }, { 1440, { 80, 2, 18, 4 } }, { 1680, { 80, 2, 21, 4 } }, { 2880, { 80, 2, 36, 6 } },
+	};
+	for (unsigned n = 0; n < sizeof(shapes) / sizeof(*shapes) && size % 1024 == 0; n++) {
+		if (shapes[n].size == size / 1024) {
+			*shape = shapes[n].shape;
+			return true;
+		}
+	}
+	return false;
+}
+
+bool pcIsFloppy(const struct Pc* pc, int file) {
+	static const char* const kinds[] = { "IMG", "IMA", "DSK", "VFD", "FLP", "360", "720", "144" };
+	struct PcInfo info;
+	struct Shape shape;
+	if (!pcDiskInfo(pc, file, &info) || pcOnCd(info.path) || !shapeOf(info.size, &shape)) {
+		return false;
+	}
+	const char* const dot = strrchr(info.path, '.');
+	for (unsigned n = 0; dot && n < sizeof(kinds) / sizeof(*kinds); n++) {
+		if (!strcmp(dot + 1, kinds[n])) {
+			return true;
+		}
+	}
+	return false;
+}
+
+void pcFloppyInsert(struct Pc* pc, unsigned drive, const char* path) {
+	struct PcFloppies* const f = &pc->m.floppies;
+	memset(f->disks[drive], 0, PC_PATH);
+	if (path) {
+		strncpy(f->disks[drive], path, PC_PATH - 1);
+	}
+	f->changed[drive] = 1;
+}
+
+// The first two of the game's, by name
+void pcFloppyPower(struct Pc* pc) {
+	struct PcFloppies* const f = &pc->m.floppies;
+	memset(f, 0, sizeof(*f));
+	const char* last = "";
+	for (unsigned drive = 0; drive < 2; drive++) {
+		const char* best = NULL;
+		for (int n = 0; n < pcDiskCount(pc); n++) {
+			struct PcInfo info;
+			if (pcIsFloppy(pc, n) && pcDiskInfo(pc, n, &info) && strcmp(info.path, last) > 0 && (!best || strcmp(info.path, best) < 0)) {
+				best = info.path;
+			}
+		}
+		if (!best) {
+			break;
+		}
+		strncpy(f->disks[drive], best, PC_PATH - 1);
+		last = f->disks[drive];
+	}
+	if (pcIsFloppy(pc, pcDiskFind(pc, pc->program))) {
+		pcFloppyInsert(pc, 0, pc->program);
+		if (!strcmp(f->disks[1], f->disks[0])) {
+			memset(f->disks[1], 0, PC_PATH);
+		}
+		f->boots = 1;
+	}
+	f->boots |= !pc->program[0] && f->disks[0][0];
+	f->changed[0] = f->changed[1] = 0;
+}
+
+void pcFloppyLoaded(struct Pc* pc) {
+	struct PcFloppies* const f = &pc->m.floppies;
+	f->disks[0][PC_PATH - 1] = f->disks[1][PC_PATH - 1] = 0;
+	f->changed[0] = f->changed[0] != 0;
+	f->changed[1] = f->changed[1] != 0;
+	f->boots = f->boots != 0;
+	memset(f->reserved, 0, sizeof(f->reserved));
+}
+
+// --- INT 13h
+
+enum { E_FUNCTION = 1, E_SECTOR = 4, E_CHANGED = 6, E_READ_ONLY = 3, E_NOT_READY = 0x80 };
+
+static int fileOf(const struct Pc* pc, unsigned drive, struct Shape* shape) {
+	struct PcInfo info;
+	int const file = drive < 2 && pc->m.floppies.disks[drive][0] ? pcDiskFind(pc, pc->m.floppies.disks[drive]) : -1;
+	return pcDiskInfo(pc, file, &info) && shapeOf(info.size, shape) ? file : -1;
+}
+
+// Reads, writes or looks at AL sectors, on to the next head when they go past a track's end: how many it did
+static uint8_t transfer(struct Pc* pc, uint8_t* did) {
+	struct Shape s;
+	uint8_t data[512];
+	int file = fileOf(pc, DL, &s);
+	*did = 0;
+	if (file < 0) {
+		return E_NOT_READY;
+	}
+	unsigned const cylinder = CH, sector = CL & 63;
+	if (cylinder >= s.cylinders || DH >= s.heads || !sector || sector > s.sectors) {
+		return E_SECTOR;
+	}
+	uint32_t const first = (cylinder * s.heads + DH) * (uint32_t) s.sectors + sector - 1, end = (cylinder + 1u) * s.heads * s.sectors;
+	for (; *did < AL; (*did)++) {
+		uint32_t const n = first + *did, to = BX + *did * 512u;
+		uint16_t const segment = (uint16_t) (SEG(X86_ES) + (to >> 16 << 12));
+		if (n >= end) {
+			return E_SECTOR;
+		}
+		if (AH == 3) {
+			for (unsigned i = 0; i < 512; i++) {
+				data[i] = get8(pc, segment, to + i);
+			}
+			file = pcDiskChange(pc, file);
+			if (file < 0 || pcDiskWrite(pc, file, n * 512, data, 512) < 512) {
+				return E_READ_ONLY;
+			}
+		} else if (AH == 2) {
+			pcDiskRead(pc, file, n * 512, data, 512);
+			for (unsigned i = 0; i < 512; i++) {
+				put8(pc, segment, to + i, data[i]);
+			}
+		}
+	}
+	return 0;
+}
+
+void pcFloppyService(struct Pc* pc) {
+	struct PcFloppies* const f = &pc->m.floppies;
+	struct Shape s = { 40, 2, 9, 1 };
+	uint8_t status = 0, did = 0;
+	switch (AH) {
+	case 0x00: status = 0; break;
+	case 0x01:
+		AH = bda8(pc, 0x41);
+		setFlag(pc, X86_CF, AH != 0);
+		return;
+	case 0x02: case 0x03: case 0x04:
+		// (An AT's drive has a line for the disk having been changed, which the next access finds)
+		if (DL < 2 && f->changed[DL] && pc->m.processor != PC_8088) {
+			f->changed[DL] = 0;
+			AL = 0;
+			status = E_CHANGED;
+			break;
+		}
+		status = transfer(pc, &did);
+		AL = did;
+		break;
+	case 0x05: {
+		// A track formatted: its sectors are filled
+		uint8_t data[512];
+		int file = fileOf(pc, DL, &s);
+		memset(data, 0xf6, sizeof(data));
+		status = file < 0 ? E_NOT_READY : CH >= s.cylinders || DH >= s.heads ? E_SECTOR : 0;
+		file = status ? -1 : pcDiskChange(pc, file);
+		for (unsigned n = 0; n < s.sectors && !status; n++) {
+			status = file < 0 || pcDiskWrite(pc, file, (((uint32_t) CH * s.heads + DH) * s.sectors + n) * 512, data, 512) < 512 ? E_READ_ONLY : 0;
+		}
+		break;
+	}
+	case 0x08:
+		if (pc->m.processor == PC_8088 || DL >= 0x80) {
+			status = DL >= 0x80 ? 7 : E_FUNCTION;
+			break;
+		}
+		if (DL < 2) {
+			fileOf(pc, DL, &s);
+			BL = s.type;
+			CH = (uint8_t) (s.cylinders - 1);
+			CL = s.sectors;
+			DH = (uint8_t) (s.heads - 1);
+			BH = AL = 0;
+		} else {
+			BX = CX = 0;
+			DH = 0;
+		}
+		DL = 2;
+		setSegment(pc, X86_ES, get16(pc, 0, 0x1e * 4 + 2));
+		DI = get16(pc, 0, 0x1e * 4);
+		break;
+	case 0x15:
+		if (pc->m.processor == PC_8088) {
+			status = E_FUNCTION;
+			break;
+		}
+		AH = DL < 2 ? 2 : 0;
+		setBda8(pc, 0x41, 0);
+		setFlag(pc, X86_CF, false);
+		return;
+	case 0x16:
+		status = pc->m.processor == PC_8088 ? E_FUNCTION : DL >= 2 || fileOf(pc, DL, &s) < 0 ? E_NOT_READY : f->changed[DL] ? E_CHANGED : 0;
+		if (DL < 2) {
+			f->changed[DL] = 0;
+		}
+		break;
+	case 0x17: case 0x18: status = fileOf(pc, DL, &s) < 0 ? E_NOT_READY : 0; break;
+	default: status = E_FUNCTION; break;
+	}
+	AH = status;
+	setBda8(pc, 0x41, status);
+	setFlag(pc, X86_CF, status != 0);
+}
+
+// The first sector of the disk in A in place of DOS: false if there is none
+bool pcFloppyBoot(struct Pc* pc) {
+	struct Shape s;
+	uint8_t data[512];
+	int const file = fileOf(pc, 0, &s);
+	if (file < 0 || pcDiskRead(pc, file, 0, data, sizeof(data)) < sizeof(data)) {
+		return false;
+	}
+	for (unsigned n = 0; n < sizeof(data); n++) {
+		put8(pc, 0, 0x7c00 + n, data[n]);
+	}
+	setSegment(pc, X86_ES, 0);
+	setSegment(pc, X86_SS, 0);
+	setSegment(pc, X86_DS, 0);
+	memset(pc->m.cpu.r, 0, sizeof(pc->m.cpu.r));
+	SP = 0x7c00;
+	push16(pc, X86_IF | 0xf002);        // (the service ends with an IRET)
+	push16(pc, 0);
+	push16(pc, 0x7c00);
+	return true;
+}
+
+void pcFloppyRom(uint8_t* rom) {
+	// The drive's times, a sector's size, the last one's number and the gaps between
+	static uint8_t const table[] = { 0xcf, 0x02, 0x25, 0x02, 0x09, 0x2a, 0xff, 0x50, 0xf6, 0x19, 0x04 };
+	memcpy(rom + PC_FLOPPY_TABLE, table, sizeof(table));
+}

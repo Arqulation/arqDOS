@@ -52,6 +52,7 @@ void pcPower(struct Pc* pc) {
 	pc->m.processor = pc->processor < PC_PROCESSORS ? pc->processor : PC_8088;
 	pc->m.card = pc->card < PC_CARDS ? pc->card : PC_CARD_CGA;
 	pcCdPower(pc);
+	pcFloppyPower(pc);
 	pcBoardPower(pc);
 }
 
@@ -152,6 +153,7 @@ static void loaded(struct Pc* pc) {
 	pcXmsLoaded(pc);
 	pcMouseLoaded(pc);
 	pcCdLoaded(pc);
+	pcFloppyLoaded(pc);
 }
 
 bool pcLoadState(struct Pc* pc, const uint8_t* in, size_t size) {
