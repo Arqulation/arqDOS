@@ -5,9 +5,12 @@ What is to be done, in order. A milestone is finished when its checks pass on x8
 ## Where it stands
 
 The skeleton: the machine's clock and memory, whole and quick save states, the libretro core, the app's
-description and a test of the machine. The 8086's instructions (`cpu/x86` in Arqulators, on its branch `x86`) match the
-measured chip in all 1,386,714 tests of the 8086 v2 core, supplemental and undefined sets, flags included. It has no bus timing and isn't in the machine
-yet, so nothing runs.
+description and a test of the machine. The 8086 and 8088 (`cpu/x86` in Arqulators, on its branch `x86`)
+match the measured chips in registers, flags, memory and in every clock of the bus and the queue: all 1,386,714 tests
+of the 8086 v2 core, supplemental and undefined sets, and all 1,356,116 of the 8088 v3 core set. In the minimal
+interrupt sets, everything matches when INTR, NMI and TF are set before the instruction. When a line rises in the middle of one,
+102 of 11,845 tests end differently on the 8086 and 208 on the 8088; `HLT` with a trap or an interrupt, 13 and 16 of 24; the 8088's
+`LOCK WAIT`, 3 of 64. The full interrupt sets haven't been run. The CPU isn't in the machine yet, so nothing runs.
 
 ## The design
 
