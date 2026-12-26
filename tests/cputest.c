@@ -31,12 +31,38 @@ static struct Clock { uint8_t cycle, t, queue; } trace[4096];
 static unsigned clocks;
 static bool wide = true;
 
+static const uint8_t* recorded;   // the test's clocks, 15 bytes each: the first has INTR, NMI and TEST in bits 4 to 6
+static unsigned recordings;
+
+// The lines as they are in a clock
+static void pins(unsigned clock) {
+	static bool last;
+	if (recorded && clock < recordings) {
+		uint8_t const now = recorded[clock * 15];
+		cpu.irq = now >> 4 & 1;
+		cpu.test = now >> 6 & 1;
+		if (now >> 5 & 1 && (!last || !clock)) {
+			cpu.nmi = 1;
+		}
+		last = now >> 5 & 1;
+	} else {
+		cpu.test = 0;   // (so that a WAIT ends with its recording)
+	}
+}
+
+// What the interrupt controller put on the bus for the acknowledge that just ended
+static uint8_t acknowledged(void) {
+	unsigned const at = clocks ? clocks - 1 : 0;
+	return recorded && at < recordings ? recorded[at * 15 + 9] : 0xff;
+}
+
 static void tick(unsigned cycle, unsigned t, unsigned queue) {
 	if (clocks < sizeof(trace) / sizeof(*trace)) {
 		// (The status pins are passive again from T3)
 		trace[clocks] = (struct Clock) { t == 1 || t == 2 ? (uint8_t) cycle : 0, (uint8_t) t, (uint8_t) queue };
 	}
 	clocks++;
+	pins(clocks);
 }
 
 #define x86 cpu
@@ -51,7 +77,7 @@ static void tick(unsigned cycle, unsigned t, unsigned queue) {
 #define X86_IN16(port) ((void) (port), 0xffff)
 #define X86_OUT8(port, data) ((void) (port), (void) (data))
 #define X86_OUT16(port, data) ((void) (port), (void) (data))
-#define X86_ACKNOWLEDGE() 0xff
+#define X86_ACKNOWLEDGE() acknowledged()
 #include "x86.inc"
 
 enum { REGS = 14 };
@@ -191,16 +217,17 @@ static void run(const char* path) {
 			cpu.t = 1;
 			cpu.cycle = X86_FETCH;
 		}
-		// (A test of several instructions has them all in its name)
+		recorded = cycles ? cycles + 4 : NULL;
+		recordings = cycles ? u32(cycles) : 0;
+		pins(0);
+		cpu.seen = (uint8_t) ((cpu.nmi << 1 | cpu.irq) * (strstr(path, "tin_cycle") ? 1 : 5));   // (the others set them a clock ahead)
+		cpu.tracing = cpu.flags >> 8 & 1;
+		// (A recording is of an instruction, or of several, and of the interrupts after it)
 		x86Instruction();
-		for (uint32_t i = 4; text && i < textSize; i++) {
-			if (text[i] == ';') {
-				x86Instruction();
-			}
-		}
-		// (A recording ends where the next instruction's first byte is read)
-		while (!cpu.queued && !cpu.halted && clocks < sizeof(trace) / sizeof(*trace)) {
-			x86Work_(1);
+		x86Ready_();
+		while (clocks < recordings) {
+			x86Instruction();
+			x86Ready_();
 		}
 		char why[512] = "";
 		size_t w = 0;
@@ -242,7 +269,7 @@ static void run(const char* path) {
 				static const uint8_t kinds[8] = { X86_ACK, X86_IN, X86_OUT, X86_HALT, X86_FETCH, X86_READ, X86_WRITE, X86_IDLE };
 				same = trace[i].cycle == kinds[c[11] & 7] && trace[i].t == c[12] && trace[i].queue == (c[13] & 3);
 			}
-			if (!same && !any) {
+			if (!same && (!any || shown > 1)) {
 				if (late++ < shown) {
 					printf("%s #%u %.*s: %u clocks, not %u\n", name, u32(p + 8), text ? (int) textSize - 4 : 0, text ? (const char*) text + 4 : "", clocks, all);
 					for (int k = 0; k < 2; k++) {
