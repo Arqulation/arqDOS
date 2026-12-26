@@ -101,7 +101,7 @@ static bool says(uint8_t processor, const char* what) {
 }
 
 int main(void) {
-	bool const has = says(PC_80486, "maths work") && says(PC_80486DX2, "maths work"), hasNot = says(PC_80386, "no maths");
+	bool const has = says(PC_80486, "maths work") && says(PC_80486DX2, "maths work") && says(PC_80486DX4, "maths work"), hasNot = says(PC_80386, "no maths");
 	printf("mathstest: the 80486 %s, the 80386 %s\n", has ? "works" : "FAILED", hasNot ? "has none" : "FAILED");
 	return !has || !hasNot;
 }

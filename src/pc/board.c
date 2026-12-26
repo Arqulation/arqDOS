@@ -88,10 +88,12 @@ static inline void out16(uint16_t port, uint16_t data) {
 // memory has one wait state as the PC AT's, and what is on the 8-bit bus has more. The memory past the first megabyte is
 // on the card, and with it what a PC AT has to reach it: ports 60h and 64h as its keyboard controller's, 70h and 71h, and 92h of the PS/2.
 // (The 80386's 33 MHz are 242 to 105; with a cache its memory has none, and an access to the bus takes as long as the 80286's. The 80486 is
-// a DX2 at 66 MHz, and its video card is on a local bus as they came to be then: four bytes at once, in about 120 ns written and 360 read.)
-enum { FAST_CLOCK = 3465, QUICK_CLOCK = 840, DOUBLE_CLOCK = 420, MEMORY_WAITS = 1, SLOW_WAITS = 4, QUICK_WAITS = 23, LOCAL_WRITE = 8, LOCAL_READ = 24 };   // clocks in PC_FRACTIONS of the crystal's
+// also a DX2 at 66 MHz and a DX4 at 100, twice and three times its bus's, and its video card is on a local bus as they came to be then: four
+// bytes at once, in about 120 ns written and 360 read.)
+enum { FAST_CLOCK = 3465, QUICK_CLOCK = 840, DOUBLE_CLOCK = 420, TRIPLE_CLOCK = 280, MEMORY_WAITS = 1, SLOW_WAITS = 4, QUICK_WAITS = 23, LOCAL_WRITE = 4, LOCAL_READ = 12 };   // clocks in PC_FRACTIONS of the crystal's
 static uint32_t fraction, clocksTo = FAST_CLOCK;
 static uint32_t lines;               // the address lines let through
+static unsigned times = 1;           // the 80486's clocks to one of its bus's
 static unsigned busWaits = QUICK_WAITS;   // the 80386's and 80486's clocks for a byte on the slow bus
 static bool local;                   // the video card is on the other one
 static uint64_t ending;              // where the CPU is to stop
@@ -167,14 +169,14 @@ static __attribute__((noinline)) uint32_t busRead(uint32_t at, unsigned n) {
 		return all;
 	}
 	if (pcSvgaAt(on, at & lines, n, &whole)) {
-		spend(LOCAL_READ >> (clocksTo == QUICK_CLOCK));
+		spend(LOCAL_READ * times);
 		uint32_t all = 0;
 		memcpy(&all, on->ram + whole, n);
 		return all;
 	}
 	uint32_t data = 0;
 	if (local && pcIsVideo(at & lines)) {
-		spend(LOCAL_READ >> (clocksTo == QUICK_CLOCK));     // (of the DX2's, twice the bus's)
+		spend(LOCAL_READ * times);
 	}
 	for (unsigned i = 0; i < n; i++) {
 		uint32_t const place = (at + i) & lines;
@@ -193,14 +195,14 @@ static __attribute__((noinline)) void busWrite(uint32_t at, unsigned n, uint32_t
 		return;
 	}
 	if (pcSvgaAt(on, at & lines, n, &whole)) {
-		spend(LOCAL_WRITE >> (clocksTo == QUICK_CLOCK));
+		spend(LOCAL_WRITE * times);
 		memcpy(on->ram + whole, &data, n);
 		pcTouch(on, whole);
 		pcTouch(on, whole + n - 1);
 		return;
 	}
 	if (local && pcIsVideo(at & lines)) {
-		spend(LOCAL_WRITE >> (clocksTo == QUICK_CLOCK));
+		spend(LOCAL_WRITE * times);
 	}
 	for (unsigned i = 0; i < n; i++) {
 		uint32_t const place = (at + i) & lines;
@@ -289,7 +291,7 @@ static inline int32_t clocksLeft(void) {
 #define X86J_IS_RAM(at) isRam(at)
 #define X86J_LINES lines
 #define X86J_LEFT() clocksLeft()
-#define X86J_SLACK (int32_t) (4 * busWaits + LOCAL_READ)
+#define X86J_SLACK (int32_t) (4 * busWaits + LOCAL_READ * times)
 #define X86J_TOUCHED(page) (on->touched[page] = 0xff)
 #define X86J_PORT(port, write) portIsPlain(port)
 // Those of the DMA, the interrupts, the timer, the speaker, the joystick, the sound cards and the graphics card. Not those that can turn an
@@ -343,6 +345,8 @@ static void fastPower(void) {
 		x86ePower(on->m.processor >= PC_80486 ? X86_486 : X86_386);
 		if (on->m.processor == PC_80486) {
 			cpu.r[X86_DX] = 0x0404;     // a DX
+		} else if (on->m.processor == PC_80486DX4) {
+			cpu.r[X86_DX] = 0x0480;
 		}
 		cpu.cr0 = X86_ET;            // (its cache on, as a BIOS leaves it)
 	} else {
@@ -785,9 +789,10 @@ void pcBoardRun(struct Pc* pc, uint64_t until) {
 	fraction = m->fraction;
 	gateLines(m);
 	ending = until;
-	clocksTo = m->processor == PC_80486DX2 ? DOUBLE_CLOCK : m->processor >= PC_80386 ? QUICK_CLOCK : FAST_CLOCK;
+	times = m->processor == PC_80486DX4 ? 3 : m->processor == PC_80486DX2 ? 2 : 1;
+	clocksTo = times == 3 ? TRIPLE_CLOCK : times == 2 ? DOUBLE_CLOCK : m->processor >= PC_80386 ? QUICK_CLOCK : FAST_CLOCK;
 	local = m->processor >= PC_80486;
-	busWaits = clocksTo == DOUBLE_CLOCK ? 2 * QUICK_WAITS : QUICK_WAITS;
+	busWaits = times * QUICK_WAITS;
 	if (m->processor >= PC_80386) {
 		if (compiles(pc)) {
 			x86jRun();
