@@ -1108,7 +1108,7 @@ static uint32_t get32(const struct Pc* pc, unsigned at) {
 
 static void fcbOpened(struct Pc* pc, unsigned at, const struct PcInfo* info) {
 	uint16_t const ds = SEG(X86_DS);
-	put8(pc, ds, at, get8(pc, ds, at) ? get8(pc, ds, at) : C + 1);
+	put8(pc, ds, at, get8(pc, ds, at) ? get8(pc, ds, at) : (uint8_t) (pc->m.dos.drive + 1));
 	put16(pc, ds, at + 0x0c, 0);
 	put16(pc, ds, at + 0x0e, 128);
 	put16(pc, ds, at + 0x10, (uint16_t) info->size);

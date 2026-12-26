@@ -59,25 +59,53 @@ void pcFloppyFolder(struct Pc* pc, unsigned drive, const char* path) {
 	pc->m.floppies.folder[drive] = 1;
 }
 
-// The first two of the game's, by name
+// Whether DOS finds something to start on a disk
+static bool hasProgram(struct Pc* pc, unsigned drive) {
+	struct PcFat const* const f = pcFat(pc, drive);
+	for (unsigned n = 0; f && n < f->count; n++) {
+		const char* const dot = strrchr(f->files[n].path, '.');
+		if (dot && (!strcmp(dot, ".EXE") || !strcmp(dot, ".COM") || !strcmp(dot, ".BAT"))) {
+			return true;
+		}
+	}
+	return false;
+}
+
+// The game's image after a name, in their order; false when there are no more
+bool pcFloppyAfter(struct Pc* pc, const char* last, char next[PC_PATH]) {
+	const char* best = NULL;
+	for (int n = 0; n < pcDiskCount(pc); n++) {
+		struct PcInfo info;
+		if (pcIsFloppy(pc, n) && pcDiskInfo(pc, n, &info) && strcmp(info.path, last) > 0 && (!best || strcmp(info.path, best) < 0)) {
+			best = info.path;
+		}
+	}
+	char name[PC_PATH] = "";
+	strncpy(name, best ? best : "", PC_PATH - 1);
+	memcpy(next, name, PC_PATH);
+	return best != NULL;
+}
+
+// The game's first image with a program on it, or its first, goes in A, and the first other one in B
 void pcFloppyPower(struct Pc* pc) {
 	struct PcFloppies* const f = &pc->m.floppies;
+	char first[PC_PATH], one[PC_PATH] = "";
 	memset(f, 0, sizeof(*f));
 	pc->fat[0].known = pc->fat[1].known = 0;
-	const char* last = "";
-	for (unsigned drive = 0; drive < 2; drive++) {
-		const char* best = NULL;
-		for (int n = 0; n < pcDiskCount(pc); n++) {
-			struct PcInfo info;
-			if (pcIsFloppy(pc, n) && pcDiskInfo(pc, n, &info) && strcmp(info.path, last) > 0 && (!best || strcmp(info.path, best) < 0)) {
-				best = info.path;
-			}
+	if (pcFloppyAfter(pc, "", first)) {
+		bool found = false;
+		for (unsigned n = 0; n < 16 && !found && pcFloppyAfter(pc, one, one); n++) {
+			memcpy(f->disks[0], one, PC_PATH);
+			pc->fat[0].known = 0;
+			found = hasProgram(pc, 0);
 		}
-		if (!best) {
-			break;
+		memcpy(f->disks[0], found ? one : first, PC_PATH);
+		pc->fat[0].known = 0;
+		if (strcmp(f->disks[0], first)) {
+			memcpy(f->disks[1], first, PC_PATH);
+		} else {
+			pcFloppyAfter(pc, first, f->disks[1]);
 		}
-		strncpy(f->disks[drive], best, PC_PATH - 1);
-		last = f->disks[drive];
 	}
 	struct PcInfo info;
 	if (!f->disks[0][0] && pcDiskInfo(pc, pcDiskFind(pc, "FLOPPY"), &info) && info.attributes & PC_DIRECTORY) {

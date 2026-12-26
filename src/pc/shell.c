@@ -227,6 +227,19 @@ static enum Did start(struct Pc* pc, const char* name, const char* tail, bool ca
 		}
 		at += length + (at[length] != 0);
 	}
+	// A program on another of the game's disks: that one goes in the drive, as the player would have put it there
+	unsigned const drive = pc->m.dos.drive;
+	if (did == UNKNOWN && drive < 2 && pc->m.floppies.disks[drive][0] && !pc->m.floppies.folder[drive]) {
+		char kept[PC_PATH], one[PC_PATH] = "";
+		memcpy(kept, pc->m.floppies.disks[drive], PC_PATH);
+		for (unsigned n = 0; n < 32 && did == UNKNOWN && pcFloppyAfter(pc, one, one); n++) {
+			pcFloppyInsert(pc, drive, one);
+			did = tryPath(pc, name, tail, called);
+		}
+		if (did == UNKNOWN) {
+			pcFloppyInsert(pc, drive, kept);
+		}
+	}
 	return did;
 }
 

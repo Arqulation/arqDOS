@@ -21,6 +21,8 @@ struct PcFloppies {
 bool pcIsFloppy(const struct Pc* pc, int file);
 // Another disk in a drive, NULL for none
 void pcFloppyInsert(struct Pc* pc, unsigned drive, const char* path);
+// The game's image after a name, in the names' order; false when there are no more
+bool pcFloppyAfter(struct Pc* pc, const char* last, char next[PC_PATH]);
 // A folder in a drive
 void pcFloppyFolder(struct Pc* pc, unsigned drive, const char* path);
 // At power-on: an image that is the player's program itself, or without one the first there is, starts
