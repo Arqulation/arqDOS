@@ -292,7 +292,8 @@ static unsigned argsOf(const struct PcSound* s, uint8_t command) {
 	}
 	switch (command) {
 	case 0x14: case 0x16: case 0x17: case 0x24: case 0x48: case 0x74: case 0x75: case 0x76: case 0x77: case 0x80: return 2;
-	case 0x41: case 0x42: return is16(s) ? 2 : 0;
+	case 0x05: case 0x0e: case 0x41: case 0x42: return is16(s) ? 2 : 0;
+	case 0x04: case 0x08: case 0x0f: return is16(s) ? 1 : 0;
 	case 0x10: case 0x38: case 0x40: case 0xe0: case 0xe2: case 0xe4: return 1;
 	default: return 0;
 	}
@@ -346,6 +347,12 @@ static void obey(struct PcSound* s, uint64_t now) {
 			s->constant = 0;
 		}
 		break;
+	// The Sound Blaster 16's place for a second signal processor (04h, 05h and 0Eh set it up) is empty: nothing drives its lines
+	case 0x08: case 0x0f:
+		if (is16(s)) {
+			say(s, 0xff);
+		}
+		break;
 	case 0x48: s->block = (uint16_t) (length - 1); break;
 	case 0x74: packed(s, 4, false, length, false, now); break;
 	case 0x75: packed(s, 4, true, length, false, now); break;
@@ -385,6 +392,15 @@ static void obey(struct PcSound* s, uint64_t now) {
 	case 0xe1:
 		say(s, is16(s) ? 4 : s->card == PC_SOUND_SBPRO ? 3 : 2);
 		say(s, is16(s) ? 5 : s->card == PC_SOUND_SBPRO ? 2 : 1);
+		break;
+	case 0xe3:
+		// (Creative's drivers ask for it to know their own card by)
+		for (const char* c = "COPYRIGHT (C) CREATIVE TECHNOLOGY LTD, 1992."; is16(s); c++) {
+			say(s, (uint8_t) *c);
+			if (!*c) {
+				break;
+			}
+		}
 		break;
 	case 0xe4: s->tested = a[0]; break;
 	case 0xe8: say(s, s->tested); break;

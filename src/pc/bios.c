@@ -393,6 +393,22 @@ static void timeOfDay(struct Pc* pc) {
 	}
 }
 
+uint32_t pcPaged(const struct Pc* pc, uint32_t linear) {
+	uint32_t at = pc->m.cpu.cr3 & ~0xfffu, entry = 0;
+	for (unsigned shift = 22; shift >= 12; shift -= 10) {
+		at |= (linear >> shift & 0x3ff) << 2;
+		if (at + 4 > pc->ramSize) {
+			return UINT32_MAX;
+		}
+		memcpy(&entry, pc->ram + at, 4);
+		if (!(entry & 1)) {
+			return UINT32_MAX;
+		}
+		at = entry & ~0xfffu;
+	}
+	return at | (linear & 0xfff);
+}
+
 // --- All of them
 
 void pcService(struct Pc* pc, int service) {

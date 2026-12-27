@@ -50,8 +50,15 @@ typedef uint16_t __attribute__((may_alias)) PcHalf;
 #define DH R8(X86_DX, 1)
 #define SEG(n) (pc->m.cpu.s[n])
 
+// Where an address is, on a processor whose pages are turned about: a memory manager has upper memory from anywhere (0xffffffff: nowhere)
+uint32_t pcPaged(const struct Pc* pc, uint32_t linear);
 static inline uint32_t pcAt(const struct Pc* pc, uint16_t segment, uint32_t offset) {
-	return (((uint32_t) segment << 4) + (offset & 0xffff)) & (pc->m.gate.a20 ? 0x1fffff : 0xfffff);
+	uint32_t at = ((uint32_t) segment << 4) + (offset & 0xffff);
+	if (__builtin_expect(pc->m.cpu.cr0 >> 31, 0)) {
+		at = pcPaged(pc, at);
+		return pc->m.gate.a20 ? at : at & ~(1u << 20);
+	}
+	return at & (pc->m.gate.a20 ? 0x1fffff : 0xfffff);
 }
 static inline uint8_t get8(const struct Pc* pc, uint16_t segment, uint32_t offset) { return pcRead8(pc, pcAt(pc, segment, offset)); }
 static inline uint16_t get16(const struct Pc* pc, uint16_t segment, uint32_t offset) {

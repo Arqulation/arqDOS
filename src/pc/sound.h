@@ -36,7 +36,7 @@ struct PcSound {
 	uint8_t input, again, stereo, isSigned, fast, ending, paused, right;
 	uint8_t speaker, resetting, uart, tested, constant;
 	uint8_t command, argCount, args[3];
-	uint8_t outCount, outs[8], last;
+	uint8_t outCount, outs[48], last;   // (the longest answer is E3h's)
 	uint8_t bits, codes, codesLeft, step, reference, value;   // ADPCM
 	uint8_t interrupts;              // bit 0 the 8-bit one, bit 1 the 16-bit one
 	uint8_t mixerAt, mixer[256];
