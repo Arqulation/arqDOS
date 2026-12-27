@@ -25,6 +25,7 @@ bool pcVoodoo(struct Pc* pc, bool wanted) {
 	if (wanted == (pc->voodooSize != 0)) {
 		return true;
 	}
+	pcVoodooSettle(pc);
 	pcBoardEnd(pc);
 	uint32_t const had = pcVoodooMemory(pc), size = had + (wanted ? SST1_MEMORY : 0);
 	uint8_t* const ram = realloc(pc->ram, size);
@@ -47,6 +48,11 @@ bool pcVoodoo(struct Pc* pc, bool wanted) {
 	pc->voodooSize = wanted ? SST1_MEMORY : 0;
 	return true;
 }
+void pcVoodooSettle(struct Pc* pc) { sst1Settle(&pc->m.voodoo.card); }
+void pcVoodooThread(struct Pc* pc, bool wanted) {
+	pcVoodooSettle(pc);
+	sst1Thread(wanted);
+}
 void pcVoodooPower(struct Pc* pc) {
 	struct PcVoodoo* const v = &pc->m.voodoo;
 	memset(v, 0, sizeof(*v));
@@ -64,7 +70,8 @@ void pcVoodooLoaded(struct Pc* pc) {
 	v->there = v->there && pc->voodooSize;
 	memset(v->reserved, 0, sizeof(v->reserved));
 	if (v->there) {
-		sst1Loaded(&v->card);
+		struct Sst1Memory const m = memoryOf(pc);
+		sst1Loaded(&v->card, &m);
 	}
 }
 void pcVoodooRun(struct Pc* pc, uint64_t now) {
@@ -92,6 +99,7 @@ uint64_t pcVoodooSynced(const struct Pc* pc) { return crystalTime(pc->m.voodoo.c
 uint32_t pcVoodooPeriod(const struct Pc* pc) { return (uint32_t) crystalTime(pc->m.voodoo.card.period); }
 void pcVoodooShow(struct Pc* pc) {
 	unsigned const width = sst1Width(&pc->m.voodoo.card), height = sst1Height(&pc->m.voodoo.card);
+	sst1Shown(&pc->m.voodoo.card);
 	pc->width = width;
 	pc->height = height;
 	for (unsigned y = 0; y < height; y++) {

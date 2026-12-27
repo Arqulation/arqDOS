@@ -581,8 +581,10 @@ void pcS3Loaded(struct Pc* pc) {
 	s->wanted &= 15;
 	s->given &= 3;
 	s->waiting &= 3;
-	s->left = s->left && s->left <= 0x1000 ? s->left : 1;
-	s->rows = s->rows && s->rows <= 0x1000 ? s->rows : 1;
+	if (s->waiting) {
+		s->left = s->left && s->left <= 0x1000 ? s->left : 1;
+		s->rows = s->rows && s->rows <= 0x1000 ? s->rows : 1;
+	}
 	s->x = position((unsigned) s->x);
 	s->y = position((unsigned) s->y);
 	for (unsigned n = 0; n < 16; n++) {

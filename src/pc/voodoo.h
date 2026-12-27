@@ -24,6 +24,10 @@ enum { PC_VOODOO_MOST = 16 << 20 };  // its addresses
 bool pcVoodoo(struct Pc* pc, bool wanted);
 void pcVoodooPower(struct Pc* pc);
 void pcVoodooLoaded(struct Pc* pc);
+// Until all it was told to draw is drawn: before its memory or state is looked at, changed or freed
+void pcVoodooSettle(struct Pc* pc);
+// Whether it draws on a thread of its own, which comes to the same
+void pcVoodooThread(struct Pc* pc, bool wanted);
 void pcVoodooRun(struct Pc* pc, uint64_t now);
 // The bus's own ports, 0CF8h to 0CFFh
 static inline bool pcPciPort(unsigned port) { return (port & 0xfff8) == 0xcf8; }

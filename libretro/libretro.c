@@ -178,13 +178,16 @@ static const struct OskPage numberPage = { "NUMBER PAD", numberKeys, sizeof(numb
 
 static struct retro_core_option_v2_category categories[] = {
 	{ "system", "System", "The PC's processor and cards." },
+	{ "system_performance", "System: Performance", "What makes the emulation faster." },
 	{ "input", "Input", "The keyboard on the screen." },
 	{ "input_keys", "Input: Keys", "The keys controller 1's buttons press, or the mouse's buttons. The right stick moves the mouse." },
 	{ NULL, NULL, NULL },
 };
 static struct retro_core_option_v2_definition optionDefinitions[] = {
-	{ "arq_dos_cpu", "Processor", NULL, "The 8088 is the first PC's, and early games are timed for it. The others are much faster, for later ones, and some games need the 80386 or 80486. The Pentium is for the 3D games of 1996 and later, and a few of 1997 want MMX. From 66 MHz on it takes a fast device: choose no more than the game needs. Applies on Restart. The 80286 also has 4 MB of memory, and those after it 16 MB, when chosen before the game is opened.", NULL,
+	{ "arq_dos_cpu", "Processor", NULL, "The 8088 is the first PC's, and early games are timed for it. The others are much faster, for later ones, and some games need the 80386 or 80486. The Pentium is for the 3D games of 1996 and later, and a few of 1997 want MMX. From 66 MHz on it takes a fast device: choose no more than the game needs. Applies on Restart.", NULL,
 		"system", { { "8088", "8088 (4.77 MHz)" }, { "80286", "80286 (8 MHz)" }, { "80386", "80386 (33 MHz)" }, { "80486", "80486 DX (33 MHz)" }, { "80486dx2", "80486 DX2 (66 MHz)" }, { "80486dx4", "80486 DX4 (100 MHz)" }, { "pentium90", "Pentium (90 MHz)" }, { "pentium133", "Pentium (133 MHz)" }, { "pentium166", "Pentium (166 MHz)" }, { "pentium200", "Pentium (200 MHz)" }, { "mmx166", "Pentium MMX (166 MHz)" }, { "mmx233", "Pentium MMX (233 MHz)" }, { NULL, NULL } }, "8088" },
+	{ "arq_dos_memory", "Memory", NULL, "Automatic gives each processor what was usual with it: 1 MB with the 8088, 4 MB with the 80286, 16 MB with the 80386 and 80486, and 32 MB with the Pentium. A few 3D games want 64 MB. More memory makes save states larger. The 8088 and 80286 can't use more. Applies when a game is opened.", NULL,
+		"system", { { "auto", "Automatic" }, { "8", "8 MB" }, { "16", "16 MB" }, { "32", "32 MB" }, { "64", "64 MB" }, { NULL, NULL } }, "auto" },
 	{ "arq_dos_ems", "Expanded Memory", NULL, "Many games from about 1988 to 1994 use it, but a few refuse to start while it is there. Turn it off for those. Not for the 8088. Applies on Restart.", NULL,
 		"system", { { "enabled", "On" }, { "disabled", "Off" }, { NULL, NULL } }, "enabled" },
 	{ "arq_dos_video", "Graphics Card", NULL, "VGA has 256 colors and up to 640x480, and shows nearly all EGA and CGA games too. EGA has 16 colors and takes less work. CGA has 4 colors, and suits a few early games better. Tandy is a Tandy 1000's, with 16 colors and three voices of sound for the games of the 1980s that know it; choose the 8088 or 80286 with it. Hercules is sharp and has one color. Applies on Restart.", NULL,
@@ -203,6 +206,8 @@ static struct retro_core_option_v2_definition optionDefinitions[] = {
 		"system", { { "disabled", "Off" }, { "soundfont", "SoundFont" }, { "mt32", "Roland MT-32" }, { "cm32l", "Roland CM-32L" }, { "output", "MIDI Output" }, { NULL, NULL } }, "disabled" },
 	{ "arq_dos_sound_irq", "Sound Card IRQ", NULL, "The interrupt the Sound Blaster uses. It has to be what the game's setup says. Applies on Restart.", NULL,
 		"system", { { "7", "7" }, { "5", "5" }, { NULL, NULL } }, "7" },
+	{ "arq_dos_voodoo_thread", "Voodoo Drawing Thread", NULL, "The 3dfx Voodoo draws on another of the device's cores, which is faster and looks the same. Turn it off if that slows other things down. Applies on Restart.", NULL,
+		"system_performance", { { "enabled", "On" }, { "disabled", "Off" }, { NULL, NULL } }, "enabled" },
 	{ "arq_dos_osk", "On-Screen Keyboard", NULL, "Select opens a keyboard on the screen. A presses a key, Y holds it down, L and R change the page.", NULL,
 		"input", { { "enabled", "On" }, { "disabled", "Off" }, { NULL, NULL } }, "enabled" },
 	{ "arq_dos_joystick", "Joystick", NULL, "Plugs in a joystick: controller 1's left stick and D-pad move it, and A and B are its buttons instead of keys. Some games ask for it to be centered at their start.", NULL,
@@ -361,11 +366,22 @@ static void midiReady(void) {
 	fontData = NULL;
 }
 
+static uint32_t chosenMemory(void) {
+	int const processor = chosenProcessor();
+	if (processor == PC_8088 || processor == PC_80286) {
+		return processor == PC_8088 ? 1 << 20 : 4 << 20;
+	}
+	struct retro_variable v = { "arq_dos_memory", NULL };
+	int const own = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &v) && v.value ? atoi(v.value) : 0;
+	return (uint32_t) (own == 8 || own == 16 || own == 32 || own == 64 ? own : processor >= PC_PENTIUM_90 ? 32 : 16) << 20;
+}
 static bool wantsVoodoo(void) {
 	struct retro_variable v = { "arq_dos_voodoo", NULL };
 	return environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &v) && v.value && !strcmp(v.value, "enabled");
 }
 static void readOptions(void) {
+	struct retro_variable thread = { "arq_dos_voodoo_thread", NULL };
+	pcVoodooThread(&pc, pc.voodooSize && !(environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &thread) && thread.value && !strcmp(thread.value, "disabled")));
 	pc.processor = chosenProcessor();
 	struct retro_variable ems = { "arq_dos_ems", NULL };
 	pc.noEms = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &ems) && ems.value && !strcmp(ems.value, "disabled");
@@ -625,7 +641,7 @@ bool retro_load_game(const struct retro_game_info* game) {
 	}
 	struct PcContent const content = { .count = memberCount, .name = memberName, .size = memberSize, .read = memberRead };
 	// (The memory is in the save states, whose size may not change while the game is open)
-	if (!pcCreate(&pc, 1u << (chosenProcessor() == PC_8088 ? 20 : chosenProcessor() == PC_80286 ? 22 : 24)) || !pcVoodoo(&pc, wantsVoodoo()) || !pcDiskGive(&pc, &content) ||
+	if (!pcCreate(&pc, chosenMemory()) || !pcVoodoo(&pc, wantsVoodoo()) || !pcDiskGive(&pc, &content) ||
 			!cdsGive(&pc, environ_cb)) {
 		pcDestroy(&pc);
 		closeFiles();
@@ -649,6 +665,7 @@ bool retro_load_game_special(unsigned type, const struct retro_game_info* info, 
 void retro_unload_game(void) {
 	if (loaded) {
 		midiQuiet();
+		pcVoodooThread(&pc, false);
 		pcDestroy(&pc);
 		closeFiles();
 		free(fontData);

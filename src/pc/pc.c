@@ -31,6 +31,7 @@ bool pcCreate(struct Pc* pc, uint32_t ramSize) {
 }
 
 void pcDestroy(struct Pc* pc) {
+	pcVoodooSettle(pc);
 	pcDiskForget(pc);
 	pcBoardEnd(pc);
 	free(pc->ram);
@@ -43,6 +44,7 @@ void pcDestroy(struct Pc* pc) {
 }
 
 void pcPower(struct Pc* pc) {
+	pcVoodooSettle(pc);
 	memset(&pc->m, 0, sizeof(pc->m));
 	pcBoardForget(pc);
 	memset(pc->ram, 0, pc->ramSize);
@@ -104,6 +106,7 @@ static void saveRest(const struct Pc* pc, uint8_t* out, uint32_t mark) {
 }
 
 void pcSaveState(struct Pc* pc, uint8_t* out) {
+	pcVoodooSettle(pc);
 	saveRest(pc, out, 0);
 	memcpy(out + MEMORY_AT, pc->ram, stored(pc));
 }
@@ -122,6 +125,7 @@ static int placeOf(const struct Pc* pc, const uint8_t* at) {
 }
 
 void pcSaveQuick(struct Pc* pc, uint8_t* out) {
+	pcVoodooSettle(pc);
 	int place = placeOf(pc, out);
 	bool const known = place >= 0;
 	if (!known) {
@@ -177,6 +181,7 @@ bool pcLoadState(struct Pc* pc, const uint8_t* in, size_t size) {
 	if (header.magic != STATE_MAGIC || header.version != STATE_VERSION || header.ramSize != sizeMark(pc)) {
 		return false;
 	}
+	pcVoodooSettle(pc);
 	memcpy(&pc->m, in + sizeof(header), sizeof(pc->m));
 	loaded(pc);
 	int const place = placeOf(pc, in);
