@@ -4,6 +4,7 @@
 // The Gravis Ultrasound with 1 MB, from Gravis's and Forte's Low Level Toolkit (revision 2.01). Where that says nothing:
 //   - A voice in the middle is 3 dB down on both sides, and the places between follow a circle.
 //   - A volume is (256 + its lower 8 bits) shifted by its upper 4, and the sum of the voices stops at 16 bits.
+//   - A voice's registers can be read by the numbers they are written to, too: there are games that do.
 //   - Writing an interrupt's bit and the one that allows it asks for that interrupt.
 //   - It starts as ULTRINIT leaves it with what ULTRASND says: DMA 3, and the interrupt the Sound Blaster hasn't.
 // Recording never gives anything. What is sent by MIDI goes nowhere but back, if asked. There is no Sound Blaster made of
@@ -394,7 +395,8 @@ bool pcGusIn(struct Pc* pc, uint16_t port, uint64_t now, uint8_t* data) {
 	}
 	pcGusTo(pc, now);
 	*data = 0xff;
-	uint8_t const at = g->select & 0x80 ? g->select & 0x7f : g->select;
+	uint8_t const at = g->select & 0x7f;
+	bool const isVoice = at < 0x10;
 	switch (adlib ? 0x248 + (port & 1) : port) {
 	case 0x246: *data = status(g); break;
 	case 0x248: *data = timerStatus(g); break;
@@ -406,8 +408,8 @@ bool pcGusIn(struct Pc* pc, uint16_t port, uint64_t now, uint8_t* data) {
 		break;
 	case 0x342: *data = g->page; break;
 	case 0x343: *data = g->select; break;
-	case 0x344: *data = g->select & 0x80 && isWide(at) ? (uint8_t) wideRegister(g, at) : 0; break;
-	case 0x345: *data = g->select & 0x80 && isWide(at) ? (uint8_t) (wideRegister(g, at) >> 8) : byteRegister(g, g->select); break;
+	case 0x344: *data = isVoice && isWide(at) ? (uint8_t) wideRegister(g, at) : 0; break;
+	case 0x345: *data = isVoice && isWide(at) ? (uint8_t) (wideRegister(g, at) >> 8) : byteRegister(g, isVoice ? at | 0x80 : at); break;
 	case 0x347: *data = memory(pc)[g->peekAt & MEMORY]; break;
 	default: break;
 	}

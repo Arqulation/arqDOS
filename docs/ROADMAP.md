@@ -144,13 +144,17 @@ Blaster's chips, and the second interrupt controller. The ADPCM formats aren't i
 The Tandy 1000 is a choice of graphics card: the CGA with the PCjr's palette, 16-colour modes and pages (`src/pc/cga.c`), the picture in
 the top 16 KB of the RAM, which leaves programs 624 KB, and its SN76496 at port C0h (`src/pc/speaker.c`), where a PC AT has its second
 DMA controller; so the Sound Blaster 16's 16-bit channel isn't there with it. The modes, palette and sound are from the PCjr's
-Technical Reference; where the Tandy has them (3D8h, 3DAh, 3DEh, 3DFh) is from what is widely known, not checked against
-Tandy's own manual. `tests/cardtest.c` checks both cards' pictures dot by dot. Not there: the PCjr itself (its registers are elsewhere,
+Technical Reference, checked against Tandy's own for the 1000 HX and SX. `tests/cardtest.c` checks both cards' pictures dot by dot. Not there: the PCjr itself (its registers are elsewhere,
 and its keyboard and cartridges are its own), the later Tandys' 640 dots of 16 colours and their digital sound, and the
 vertical sync's interrupt.
 
-Still to do: MPU-401 with General MIDI, the MT-32
-(its ROMs from the system folder), Gravis Ultrasound.
+The Gravis Ultrasound (`src/pc/gus.c`) is an option of its own, beside the other card: port 240h, DMA 3, IRQ 5 or 7, with 1 MB, for the
+80386 and 80486. It is from Gravis's Low Level Toolkit; `tests/gustest.c` checks its voices' pitch and loudness, ramps, DMA, timers and
+interrupts. How a voice's place between left and right is spread, and how loud it is beside the other cards, isn't in there and wasn't
+compared with a card. Not there: recording, and what only later cards have. Six of fourteen games that mention it play with it; of the
+others most have to be told by their setup, one loads its sounds and never starts them, and one leaves its output off.
+
+Still to do: MPU-401 with General MIDI, the MT-32 (its ROMs from the system folder).
 
 ## 4. Disks
 

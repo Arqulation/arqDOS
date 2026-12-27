@@ -164,6 +164,7 @@ static void ends(void) {
 	set8(0x0d, 0x07);
 	run(1);
 	CHECK(where() > 0x1200 && !(get8(0x80) & 1) && in(0x246) & 0x20);
+	CHECK(get8(0x00) == get8(0x80) && get16(0x04) == get16(0x84));   // (by the number they are written to)
 	// Backwards to its start
 	voice(3, 0x1000, 0x1100, 1 << 10, 0, 0x40);
 	run(1);
