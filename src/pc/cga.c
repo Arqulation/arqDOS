@@ -4,6 +4,9 @@
 // The Color/Graphics Monitor Adapter, from IBM's Technical Reference, a 6845 character at a time: 8 dots of the 14.318 MHz clock
 // with 80 columns, 16 with 40 and in the graphics modes.
 //
+// The Tandy 1000's is the IBM PCjr's (in its Technical Reference: the palette, the modes of 16 colours and of 640 dots with four, and the
+// pages) made to have the CGA's registers too; where those of its own are is widely known.
+//
 // Not here yet: the snow and the waits when the processor and the picture want the memory at once,
 // the light pen, and the border around the picture.
 
@@ -14,6 +17,7 @@
 enum {
 	MODE_80 = 0x01, MODE_GRAPHICS = 0x02, MODE_GRAY = 0x04, MODE_ON = 0x08, MODE_640 = 0x10, MODE_BLINK = 0x20,
 	COLOR_BRIGHT = 0x10, COLOR_CYAN = 0x20,
+	MORE_BORDER = 0x04, MORE_FOUR = 0x08, MORE_SIXTEEN = 0x10,
 	// Where the 640 by 200 are, by the syncs: IBM's settings put them there
 	LEFT = 192, TOP = 38, LINE_BYTES = PC_WIDTH / 2,
 	// The monitor starts a line or a picture by itself when no sync comes
@@ -43,8 +47,9 @@ static inline void wide(uint32_t* out, uint8_t bits, unsigned front, unsigned ba
 	out[1] = dots(twice[bits & 15], front, back);
 }
 
-static void character(const struct Pc* pc, const struct PcCga* c, uint32_t* out) {
-	uint8_t const* const memory = pc->ram + PC_CGA;
+static void cgaCharacter(const struct Pc* pc, const struct PcCga* c, uint32_t* out) {
+	// (The Tandy's is one of eight 16 KB, or 32 KB with an even number)
+	uint8_t const* const memory = pc->ram + (pcHasTandy(pc) ? PC_TANDY + ((c->page & 7u) << 14) : PC_CGA);
 	uint8_t const color = c->color & 15;
 	if (!(c->mode & MODE_ON) || (!c->crtc.de && c->mode & MODE_640)) {
 		out[0] = out[1] = 0;
@@ -91,6 +96,49 @@ static void character(const struct Pc* pc, const struct PcCga* c, uint32_t* out)
 			some |= shown * 0x11u << 8 * dot;
 		}
 		out[n] = some;
+	}
+}
+
+static uint32_t through(const struct PcCga* c, uint32_t dots) {
+	uint32_t out = 0;
+	for (unsigned n = 0; n < 32; n += 4) {
+		out |= (uint32_t) c->palette[dots >> n & c->mask] << n;
+	}
+	return out;
+}
+
+static void tandyCharacter(const struct Pc* pc, const struct PcCga* c, uint32_t* out) {
+	bool const graphics = c->mode & MODE_GRAPHICS;
+	if (!(c->mode & MODE_ON) || !c->crtc.de) {
+		out[0] = out[1] = (c->more & MORE_BORDER ? c->border : graphics && c->mode & MODE_640 ? 0 : c->color & 15) * 0x11111111u;
+		return;
+	}
+	if (!graphics || !(c->more & (MORE_FOUR | MORE_SIXTEEN))) {
+		cgaCharacter(pc, c, out);
+	} else {
+		// (With both of the page register's bits it's four lines' in turn, not two)
+		unsigned const banks = (c->page >> 6 & 3) == 3 ? 3 : 1, page = c->page & (banks == 3 ? 6u : 7u);
+		uint8_t const* const at = pc->ram + PC_TANDY + (page << 14) + ((c->crtc.line & banks) << 13 | (c->crtc.ma << 1 & 0x1ffe));
+		if (!(c->more & MORE_SIXTEEN)) {
+			out[0] = dots(at[0], 1, 0) | dots(at[1], 2, 0);
+			out[1] = 0;
+		} else if (c->mode & MODE_80) {
+			out[0] = (at[0] >> 4) * 0x11u | (at[0] & 15) * 0x1100u | (at[1] >> 4) * 0x110000u | (at[1] & 15) * 0x11000000u;
+			out[1] = 0;
+		} else {
+			out[0] = (at[0] >> 4) * 0x1111u | (at[0] & 15) * 0x11110000u;
+			out[1] = (at[1] >> 4) * 0x1111u | (at[1] & 15) * 0x11110000u;
+		}
+	}
+	out[0] = through(c, out[0]);
+	out[1] = c->mode & MODE_80 ? 0 : through(c, out[1]);
+}
+
+static void character(const struct Pc* pc, const struct PcCga* c, uint32_t* out) {
+	if (pcHasTandy(pc)) {
+		tandyCharacter(pc, c, out);
+	} else {
+		cgaCharacter(pc, c, out);
 	}
 }
 
@@ -152,7 +200,7 @@ static void show(struct Pc* pc) {
 	uint8_t const* const from = pc->ram + PC_DRAWN;
 	pc->width = PC_WIDTH;
 	pc->height = PC_HEIGHT;
-	if (pc->composite) {
+	if (pc->composite && !pcHasTandy(pc)) {
 		showComposite(pc);
 		return;
 	}
@@ -213,11 +261,32 @@ void pcCgaOut(struct Pc* pc, unsigned port, uint8_t data) {
 	case 1: case 3: case 5: case 7: mc6845Write(&c->crtc, data); break;
 	case 8: c->mode = data & 0x3f; break;
 	case 9: c->color = data & 0x3f; break;
+	case 10: c->at = data & 31; break;
+	case 14:
+		if (c->at >= 16) {
+			c->palette[c->at & 15] = data & 15;
+		} else if (c->at == 1) {
+			c->mask = data & 15;
+		} else if (c->at == 2) {
+			c->border = data & 15;
+		} else if (c->at == 3) {
+			c->more = data & 0x1f;
+		}
+		break;
+	case 15: c->page = data; break;
 	default: break;
 	}
 }
 
-void pcCgaPower(struct Pc* pc) { mc6845Power(&pc->m.cga.crtc, MC6845_MC6845); }
+void pcCgaPower(struct Pc* pc) {
+	struct PcCga* const c = &pc->m.cga;
+	mc6845Power(&c->crtc, MC6845_MC6845);
+	c->mask = 15;
+	c->page = 0x3f;
+	for (uint8_t n = 0; n < 16; n++) {
+		c->palette[n] = n;
+	}
+}
 
 void pcCgaLoaded(struct Pc* pc) {
 	struct PcCga* const c = &pc->m.cga;
@@ -226,6 +295,13 @@ void pcCgaLoaded(struct Pc* pc) {
 	c->mode &= 0x3f;
 	c->color &= 0x3f;
 	memset(c->reserved, 0, sizeof(c->reserved));
+	c->at &= 31;
+	c->mask &= 15;
+	c->border &= 15;
+	c->more &= 0x1f;
+	for (unsigned n = 0; n < 16; n++) {
+		c->palette[n] &= 15;
+	}
 	if (c->run > pc->m.clock || pc->m.clock - c->run >= 16) {
 		c->run = pc->m.clock;
 	}

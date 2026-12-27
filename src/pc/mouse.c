@@ -24,7 +24,7 @@ static struct Screen screenOf(const struct Pc* pc) {
 		unsigned const rows = pcHasEga(pc) ? bda8(pc, 0x84) + 1u : 25;
 		return (struct Screen) { .width = 640, .height = (int) rows * 8, .across = wide == 40 ? 16 : 8, .down = 8, .dot = 1, .text = true };
 	}
-	unsigned const dot = mode == 4 || mode == 5 || mode == 13 || mode == 19 ? 2 : 1;
+	unsigned const dot = mode == 4 || mode == 5 || mode == 9 || mode == 13 || mode == 19 ? 2 : mode == 8 ? 4 : 1;
 	return (struct Screen) { .width = 640, .height = mode == 16 ? 350 : mode == 17 || mode == 18 ? 480 : 200, .across = dot, .down = 1, .dot = dot };
 }
 

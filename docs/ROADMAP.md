@@ -92,7 +92,7 @@ A task switch to a state segment that is too short faults in the old task, where
 2. The 8259, 8253, 8237, 8255 and the keyboard, each with a test from its data sheet. (Done, but for the
    DMA channels that cards use.)
 3. MDA and CGA from Arqulators' 6845, then EGA. (The CGA is done, with its composite output, but for snow, memory
-   waits and border; the EGA too, but for what is said above; the MDA and Hercules aren't there.) Text, graphics, and the CGA's composite colours.
+   waits and border; the EGA too, but for what is said above. The Hercules, with the MDA's text, is `src/pc/herc.c`.) Text, graphics, and the CGA's composite colours.
 4. The BIOS and DOS services, a program loader for .COM and .EXE, and files straight from a zip. (Done; 54 small zips of the
    1980s tried: nearly all show their titles, menus or play; the others want an EGA, a floppy image or another program of theirs.)
 5. The keyboard, the on-screen keyboard and pad buttons as keys, from Arqulators' `keys` and `osk`. (Done.)
@@ -141,7 +141,15 @@ from Creative's programming guide, with the YMF262 of `snd/opl4`. The 80286 and 
 real card. Not there: the cards' filters and tone controls, recording (it gives silence), MIDI, commands E2h and E3h, the Game
 Blaster's chips, and the second interrupt controller. The ADPCM formats aren't in the guide and no game has shown them right yet.
 
-Still to do: Tandy (`snd/sn76489`) with its graphics and the PCjr's, MPU-401 with General MIDI, the MT-32
+The Tandy 1000 is a choice of graphics card: the CGA with the PCjr's palette, 16-colour modes and pages (`src/pc/cga.c`), the picture in
+the top 16 KB of the RAM, which leaves programs 624 KB, and its SN76496 at port C0h (`src/pc/speaker.c`), where a PC AT has its second
+DMA controller; so the Sound Blaster 16's 16-bit channel isn't there with it. The modes, palette and sound are from the PCjr's
+Technical Reference; where the Tandy has them (3D8h, 3DAh, 3DEh, 3DFh) is from what is widely known, not checked against
+Tandy's own manual. `tests/cardtest.c` checks both cards' pictures dot by dot. Not there: the PCjr itself (its registers are elsewhere,
+and its keyboard and cartridges are its own), the later Tandys' 640 dots of 16 colours and their digital sound, and the
+vertical sync's interrupt.
+
+Still to do: MPU-401 with General MIDI, the MT-32
 (its ROMs from the system folder), Gravis Ultrasound.
 
 ## 4. Disks

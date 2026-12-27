@@ -1,7 +1,8 @@
 /* Copyright (c) 2026 Magnominus
  *
  * SPDX-License-Identifier: GPL-2.0-or-later */
-// INT 10h, the BIOS's video services, for the CGA's modes, the EGA's with an Enhanced Color Display, and the VGA's
+// INT 10h, the BIOS's video services, for the CGA's modes, the EGA's with an Enhanced Color Display, the VGA's, the Tandy 1000's
+// and the monochrome text
 
 #include "service.h"
 
@@ -27,13 +28,16 @@ void pcCardRom(uint8_t* rom) {
 static bool isText(uint8_t mode) { return mode < 4 || mode == 7; }
 static bool isLinear(uint8_t mode) { return mode == 19; }
 static bool isPlanar(uint8_t mode) { return mode >= 13 && !isLinear(mode); }
+// The Tandy's own, 8 to 10: 160 and 320 dots of 16 colours, and 640 of four
+static bool isTandy(uint8_t mode) { return mode >= 8 && mode <= 10; }
 static unsigned columns(const struct Pc* pc) { return bda16(pc, 0x4a); }
 static unsigned lastRow(const struct Pc* pc) { return pcHasEga(pc) ? bda8(pc, 0x84) : 24; }
 static unsigned tall(const struct Pc* pc) { return pcHasEga(pc) ? bda16(pc, 0x85) & 31 : 8; }
 
 static void crtc(struct Pc* pc, uint8_t reg, uint8_t data) {
-	pcBoardOut(pc, 0x3d4, reg);
-	pcBoardOut(pc, 0x3d5, data);
+	unsigned const port = pcHasHerc(pc) ? 0x3b4 : 0x3d4;
+	pcBoardOut(pc, (uint16_t) port, reg);
+	pcBoardOut(pc, (uint16_t) (port + 1), data);
 }
 static void crtc16(struct Pc* pc, uint8_t reg, unsigned data) {
 	crtc(pc, reg, (uint8_t) (data >> 8));
@@ -47,6 +51,11 @@ static void setCursor(struct Pc* pc, unsigned page, uint16_t at) {
 	if ((page & 7) == bda8(pc, 0x62) && isText(bda8(pc, 0x49))) {
 		crtc16(pc, 14, bda16(pc, 0x4e) / 2u + (at >> 8) * columns(pc) + (at & 0xff));
 	}
+}
+
+static void tandy(struct Pc* pc, uint8_t reg, uint8_t value) {
+	pcBoardOut(pc, 0x3da, reg);
+	pcBoardOut(pc, 0x3de, value);
 }
 
 static void setPalette(struct Pc* pc, uint8_t reg, uint8_t value) {
@@ -71,6 +80,10 @@ static void setColor(struct Pc* pc, uint8_t color) {
 			}
 		}
 		return;
+	}
+	if (pcHasTandy(pc) && isTandy(bda8(pc, 0x49))) {
+		tandy(pc, 16, color & 15);
+		tandy(pc, 2, color & 15);
 	}
 	pcBoardOut(pc, 0x3d9, color);
 }
@@ -318,13 +331,40 @@ static void setEgaMode(struct Pc* pc, uint8_t mode, bool keep) {
 	}
 }
 
+// The monochrome text, which is all the Hercules's BIOS has; programs set its graphics themselves
+static void setMonochrome(struct Pc* pc, bool keep) {
+	static uint8_t const timing[12] = { 0x61, 0x50, 0x52, 0x0f, 0x19, 0x06, 0x19, 0x19, 0x02, 0x0d, 0x0b, 0x0c };
+	pcBoardOut(pc, 0x3b8, 0x01);
+	for (uint8_t n = 0; n < 12; n++) {
+		crtc(pc, n, timing[n]);
+	}
+	crtc16(pc, 12, 0);
+	crtc16(pc, 14, 0);
+	for (unsigned n = 0; n < 80 * 25 * 2 && !keep; n++) {
+		pcWrite8(pc, PC_HERC + n, n & 1 ? 7 : ' ');
+	}
+	setBda8(pc, 0x49, 7);
+	setBda16(pc, 0x4a, 80);
+	setBda16(pc, 0x4c, 0x1000);
+	setBda16(pc, 0x4e, 0);
+	for (unsigned n = 0; n < 8; n++) {
+		setBda16(pc, 0x50 + n * 2, 0);
+	}
+	setBda16(pc, 0x60, 0x0b0c);
+	setBda8(pc, 0x62, 0);
+	setBda16(pc, 0x63, 0x3b4);
+	setBda8(pc, 0x65, 0x29);
+	pcBoardOut(pc, 0x3b8, 0x29);
+}
+
 void pcSetMode(struct Pc* pc, uint8_t mode) {
-	static uint8_t const timings[3][12] = {
+	static uint8_t const timings[4][12] = {
 		{ 0x38, 0x28, 0x2d, 0x0a, 0x1f, 6, 0x19, 0x1c, 2, 7, 6, 7 },
 		{ 0x71, 0x50, 0x5a, 0x0a, 0x1f, 6, 0x19, 0x1c, 2, 7, 6, 7 },
 		{ 0x38, 0x28, 0x2d, 0x0a, 0x7f, 6, 0x64, 0x70, 2, 1, 6, 7 },
+		{ 0x71, 0x50, 0x5a, 0x0a, 0x3f, 6, 0x32, 0x38, 2, 3, 6, 7 },
 	};
-	static uint8_t const controls[7] = { 0x2c, 0x28, 0x2d, 0x29, 0x2a, 0x2e, 0x1e };
+	static uint8_t const controls[11] = { 0x2c, 0x28, 0x2d, 0x29, 0x2a, 0x2e, 0x1e, 0, 0x0a, 0x0b, 0x0b };
 	bool const keep = mode & 0x80;
 	mode &= 0x7f;
 	if (pcHasEga(pc)) {
@@ -333,21 +373,40 @@ void pcSetMode(struct Pc* pc, uint8_t mode) {
 		}
 		return;
 	}
-	if (mode > 6) {
+	if (pcHasHerc(pc)) {
+		if (mode == 7 || mode == 2 || mode == 3) {
+			setMonochrome(pc, keep);
+		}
+		return;
+	}
+	bool const own = pcHasTandy(pc) && isTandy(mode), large = own && mode > 8;
+	if (mode > 6 && !own) {
 		return;                      // (this card hasn't got it)
 	}
 	pcBoardOut(pc, 0x3d8, controls[mode] & ~8);
 	for (uint8_t n = 0; n < 12; n++) {
-		crtc(pc, n, timings[mode < 2 ? 0 : mode < 4 ? 1 : 2][n]);
+		crtc(pc, n, timings[mode < 2 ? 0 : mode < 4 ? 1 : large ? 3 : 2][n]);
 	}
 	crtc16(pc, 12, 0);
 	crtc16(pc, 14, 0);
-	for (unsigned n = 0; n < PC_CGA_SIZE && !keep; n++) {
+	if (pcHasTandy(pc)) {
+		// Its last 16 KB, or 32 before those, seen and written
+		pcBoardOut(pc, 0x3df, mode < 4 ? 0x3f : large ? 0xf6 : 0x7f);
+		tandy(pc, 1, 15);
+		tandy(pc, 2, 0);
+		tandy(pc, 3, mode == 10 ? 0x08 : own ? 0x10 : 0);
+		static uint8_t const four[4] = { 0, 3, 5, 15 };
+		for (uint8_t n = 0; n < 16; n++) {
+			tandy(pc, n | 16, mode == 10 && n < 4 ? four[n] : n);
+		}
+		pcBoardOut(pc, 0x3da, 0);
+	}
+	for (unsigned n = 0; n < (large ? 2u : 1u) * PC_CGA_SIZE && !keep; n++) {
 		pcWrite8(pc, PC_CGA + n, mode < 4 && n & 1 ? 7 : mode < 4 ? ' ' : 0);
 	}
 	setBda8(pc, 0x49, mode);
-	setBda16(pc, 0x4a, mode == 2 || mode == 3 || mode == 6 ? 80 : 40);
-	setBda16(pc, 0x4c, mode < 2 ? 0x800 : mode < 4 ? 0x1000 : 0x4000);
+	setBda16(pc, 0x4a, mode == 2 || mode == 3 || mode == 6 || mode == 10 ? 80 : mode == 8 ? 20 : 40);
+	setBda16(pc, 0x4c, mode < 2 ? 0x800 : mode < 4 ? 0x1000 : large ? 0x8000 : 0x4000);
 	setBda16(pc, 0x4e, 0);
 	for (unsigned n = 0; n < 8; n++) {
 		setBda16(pc, 0x50 + n * 2, 0);
@@ -356,13 +415,19 @@ void pcSetMode(struct Pc* pc, uint8_t mode) {
 	setBda8(pc, 0x62, 0);
 	setBda16(pc, 0x63, 0x3d4);
 	setBda8(pc, 0x65, controls[mode]);
-	setColor(pc, mode == 6 ? 0x3f : 0x30);
+	setColor(pc, own ? 0 : mode == 6 ? 0x3f : 0x30);
 	pcBoardOut(pc, 0x3d8, controls[mode]);
 }
 
 // Where a character is in the card's memory: its two bytes, or its first row of dots. (With the planes, the address in each)
 uint32_t pcCell(const struct Pc* pc, unsigned page, unsigned row, unsigned column) {
 	uint8_t const mode = bda8(pc, 0x49);
+	if (isTandy(mode)) {
+		return (row * 8) << 16 | column * 8;      // (its first dot: they're drawn one by one)
+	}
+	if (isText(mode) && pcHasHerc(pc)) {
+		return PC_HERC + ((row * columns(pc) + column) * 2 & 0xfff);
+	}
 	if (isText(mode)) {
 		unsigned const size = pcHasEga(pc) ? 2 * PC_CGA_SIZE : PC_CGA_SIZE;
 		return PC_CGA + (((page & 7) * bda16(pc, 0x4c) + (row * columns(pc) + column) * 2) & (size - 1));
@@ -408,6 +473,15 @@ static uint16_t widen(uint8_t bits) {
 }
 
 static void draw(struct Pc* pc, uint32_t at, uint8_t character, uint8_t color, uint8_t back) {
+	if (isTandy(bda8(pc, 0x49))) {
+		for (unsigned n = 0; n < 64; n++) {
+			bool const set = glyph(pc, character, n / 8) << (n % 8) & 0x80;
+			if (set || !(color & 0x80)) {
+				pcDot(pc, 0, (at & 0xffff) + n % 8, (at >> 16) + n / 8, set ? color : 0);
+			}
+		}
+		return;
+	}
 	if (isLinear(bda8(pc, 0x49))) {
 		for (unsigned n = 0; n < tall(pc) * 8; n++) {
 			*linear(pc, at + n / 8 * 320 + n % 8) = glyph(pc, character, n / 8) << (n % 8) & 0x80 ? color : back;
@@ -447,7 +521,11 @@ static uint8_t recognize(struct Pc* pc, uint32_t at) {
 		uint32_t const all = planes(pc, at + line * columns(pc));
 		bits[line] = (uint8_t) (all | all >> 8 | all >> 16 | all >> 24);
 	}
-	for (unsigned line = 0; line < 8 && !planar && !flat; line++) {
+	bool const own = isTandy(bda8(pc, 0x49));
+	for (unsigned n = 0; n < 64 && own; n++) {
+		bits[n / 8] |= (uint8_t) ((pcDot(pc, 0, (at & 0xffff) + n % 8, (at >> 16) + n / 8, -1) != 0) << (7 - n % 8));
+	}
+	for (unsigned line = 0; line < 8 && !planar && !flat && !own; line++) {
 		uint32_t const from = dots(at, line);
 		bits[line] = pcRead8(pc, from);
 		if (bda8(pc, 0x49) != 6) {
@@ -471,6 +549,12 @@ static uint8_t recognize(struct Pc* pc, uint32_t at) {
 }
 
 static void blank(struct Pc* pc, uint32_t at, uint8_t fill) {
+	for (unsigned n = 0; n < 64 && isTandy(bda8(pc, 0x49)); n++) {
+		pcDot(pc, 0, (at & 0xffff) + n % 8, (at >> 16) + n / 8, fill & 15);
+	}
+	if (isTandy(bda8(pc, 0x49))) {
+		return;
+	}
 	if (isText(bda8(pc, 0x49))) {
 		pcWrite8(pc, at, ' ');
 		pcWrite8(pc, at + 1, fill);
@@ -497,6 +581,12 @@ static void blank(struct Pc* pc, uint32_t at, uint8_t fill) {
 }
 
 static void copy(struct Pc* pc, uint32_t to, uint32_t from) {
+	for (unsigned n = 0; n < 64 && isTandy(bda8(pc, 0x49)); n++) {
+		pcDot(pc, 0, (to & 0xffff) + n % 8, (to >> 16) + n / 8, pcDot(pc, 0, (from & 0xffff) + n % 8, (from >> 16) + n / 8, -1));
+	}
+	if (isTandy(bda8(pc, 0x49))) {
+		return;
+	}
 	if (isLinear(bda8(pc, 0x49))) {
 		for (unsigned n = 0; n < tall(pc) * 8; n++) {
 			*linear(pc, to + n / 8 * 320 + n % 8) = *linear(pc, from + n / 8 * 320 + n % 8);
@@ -592,7 +682,28 @@ uint8_t pcDot(struct Pc* pc, unsigned page, unsigned x, unsigned y, int color) {
 		uint32_t const seen = was >> (7 - (x & 7)) & 0x01010101u;
 		return (uint8_t) ((seen | seen >> 7 | seen >> 14 | seen >> 21) & 15);
 	}
-	bool const fine = bda8(pc, 0x49) == 6;
+	uint8_t const mode = bda8(pc, 0x49);
+	if (mode == 10) {
+		uint32_t const at = PC_CGA + (((y >> 2) * 160 + (x >> 3) * 2) & 0x1fff) + (y & 3) * 0x2000, bit = 0x80 >> (x & 7);
+		uint8_t const low = pcRead8(pc, at), high = pcRead8(pc, at + 1), was = (uint8_t) (!!(low & bit) | !!(high & bit) << 1);
+		if (color >= 0) {
+			unsigned const value = ((unsigned) color ^ (color & 0x80 ? was : 0)) & 3;
+			pcWrite8(pc, at, (uint8_t) ((low & ~bit) | (value & 1 ? bit : 0)));
+			pcWrite8(pc, at + 1, (uint8_t) ((high & ~bit) | (value & 2 ? bit : 0)));
+		}
+		return was;
+	}
+	if (isTandy(mode)) {
+		uint32_t const at = PC_CGA + (mode == 8 ? (((y >> 1) * 80 + (x >> 1)) & 0x1fff) + (y & 1) * 0x2000 : (((y >> 2) * 160 + (x >> 1)) & 0x1fff) + (y & 3) * 0x2000);
+		unsigned const shift = x & 1 ? 0 : 4;
+		uint8_t const all = pcRead8(pc, at), was = all >> shift & 15;
+		if (color >= 0) {
+			unsigned const value = ((unsigned) color ^ (color & 0x80 ? was : 0)) & 15;
+			pcWrite8(pc, at, (uint8_t) ((all & ~(15u << shift)) | value << shift));
+		}
+		return was;
+	}
+	bool const fine = mode == 6;
 	uint32_t const at = PC_CGA + (((y >> 1) * 80 + (x >> (fine ? 3 : 2))) & 0x1fff) + (y & 1) * 0x2000;
 	unsigned const shift = fine ? 7 - (x & 7) : (3 - (x & 3)) * 2, mask = fine ? 1 : 3;
 	uint8_t const was = pcRead8(pc, at);
@@ -719,6 +830,25 @@ static void vgaPalette(struct Pc* pc) {
 	}
 }
 
+// The Tandy's, as the PCjr's BIOS has it
+static void tandyPalette(struct Pc* pc) {
+	switch (AL) {
+	case 0: tandy(pc, (BL & 15) | 16, BH & 15); break;
+	case 1: tandy(pc, 2, BH & 15); break;
+	case 2:
+		for (uint8_t n = 0; n < 17; n++) {
+			tandy(pc, n < 16 ? n | 16 : 2, get8(pc, SEG(X86_ES), DX + n) & 15);
+		}
+		break;
+	case 3:
+		setBda8(pc, 0x65, (uint8_t) ((bda8(pc, 0x65) & ~0x20) | (BL & 1) << 5));
+		pcBoardOut(pc, 0x3d8, bda8(pc, 0x65));
+		break;
+	default: break;
+	}
+	pcBoardOut(pc, 0x3da, 0);
+}
+
 static void palette(struct Pc* pc) {
 	switch (AL) {
 	case 0: setPalette(pc, BL & 31, BH); break;
@@ -806,7 +936,16 @@ void pcVideo(struct Pc* pc) {
 		break;
 	case 0x04: AH = 0; break;        // no light pen
 	case 0x05:
-		if (isText(mode)) {
+		if (AL >= 0x80) {
+			if (pcHasTandy(pc)) {
+				// Which 16 KB are shown, and which written
+				unsigned page = pc->m.cga.page;
+				page = AL & 2 ? (page & ~7u) | (BH & 7) : page;
+				page = AL & 1 ? (page & ~0x38u) | (BL & 7) << 3 : page;
+				pcBoardOut(pc, 0x3df, (uint8_t) page);
+				BX = (uint16_t) ((page & 7) << 8 | (page >> 3 & 7));
+			}
+		} else if (isText(mode)) {
 			setBda8(pc, 0x62, AL & 7);
 			setBda16(pc, 0x4e, (uint16_t) ((AL & 7) * bda16(pc, 0x4c)));
 			crtc16(pc, 12, bda16(pc, 0x4e) / 2u);
@@ -867,6 +1006,8 @@ void pcVideo(struct Pc* pc) {
 		// (Without the card they're left as they were, by which programs tell)
 		if (pcHasEga(pc) && AH == 0x10) {
 			palette(pc);
+		} else if (pcHasTandy(pc) && AH == 0x10) {
+			tandyPalette(pc);
 		} else if (pcHasEga(pc) && AH == 0x11) {
 			fonts(pc);
 		} else if (pcHasEga(pc) && BL == 0x10) {

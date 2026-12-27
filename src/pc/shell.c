@@ -906,7 +906,7 @@ void pcShell(struct Pc* pc) {
 			if (!d->prompted) {
 				d->prompted = d->echo = 1;
 				uint8_t const mode = bda8(pc, 0x49);
-				if (mode != 2 && mode != 3) {
+				if (pcHasHerc(pc) ? mode != 7 || pc->m.herc.mode & 2 : mode != 2 && mode != 3) {
 					pcSetMode(pc, 3);    // (a program left its own)
 				}
 				pcPrint(pc, bda16(pc, 0x50) & 0xff ? "\n" : "");

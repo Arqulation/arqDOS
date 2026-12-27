@@ -22,14 +22,15 @@ static bool readFile(void* from, unsigned n, uint32_t at, void* to, uint32_t cou
 	return (void) from, (void) n, true;
 }
 
+static uint32_t text(void) { return pcHasHerc(&pc) ? PC_HERC : PC_CGA; }
 static const char* look(void) {
 	static char screen[25 * 81 + 1];
 	for (unsigned n = 0; n < 25 * 81; n++) {
-		screen[n] = n % 81 == 80 ? '\n' : (char) pcRead8(&pc, PC_CGA + (n / 81 * 80 + n % 81) * 2);
+		screen[n] = n % 81 == 80 ? '\n' : (char) pcRead8(&pc, text() + (n / 81 * 80 + n % 81) * 2);
 	}
 	return screen;
 }
-static uint8_t attribute(unsigned row, unsigned column) { return pcRead8(&pc, PC_CGA + (row * 80 + column) * 2 + 1); }
+static uint8_t attribute(unsigned row, unsigned column) { return pcRead8(&pc, text() + (row * 80 + column) * 2 + 1); }
 
 static uint8_t* state;
 static void frames(unsigned count, bool replaced) {

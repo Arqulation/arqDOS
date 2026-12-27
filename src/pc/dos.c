@@ -14,7 +14,7 @@ enum {
 	LIST = 0x26, CRITICAL_FLAG = 3, IN_DOS = 4, MEDIA = 6, STACK = 0x200,
 	// The 8088's DOS takes about the room a real one did, and the first program's image goes at 1000h; with memory to go high into it is
 	// smaller, and programs packed by EXEPACK, which fail in the first 64 KB, are loaded past them
-	FIRST_FREE = 0xfee, FIRST_HIGH_FREE = 0x500, PACKED_FROM = 0xff0, MEMORY_END = PC_LOW_RAM >> 4,
+	FIRST_FREE = 0xfee, FIRST_HIGH_FREE = 0x500, PACKED_FROM = 0xff0,
 	SYSTEM = 8,                      // the owner of DOS's own block
 	C = 2, D = 3,                    // the drives, from 0
 };
@@ -51,8 +51,9 @@ void pcPrint(struct Pc* pc, const char* text) {
 static uint8_t mark(const struct Pc* pc, uint16_t at) { return get8(pc, at, 0); }
 static uint16_t owner(const struct Pc* pc, uint16_t at) { return get16(pc, at, 1); }
 static uint16_t size(const struct Pc* pc, uint16_t at) { return get16(pc, at, 3); }
+static uint16_t memoryEnd(const struct Pc* pc) { return (uint16_t) ((pcHasTandy(pc) ? PC_TANDY_LOW_RAM : PC_LOW_RAM) >> 4); }
 static bool isBlock(const struct Pc* pc, uint16_t at) {
-	return at < MEMORY_END && (mark(pc, at) == 'M' || mark(pc, at) == 'Z') && at + 1 + size(pc, at) <= MEMORY_END;
+	return at < memoryEnd(pc) && (mark(pc, at) == 'M' || mark(pc, at) == 'Z') && at + 1 + size(pc, at) <= memoryEnd(pc);
 }
 static void block(struct Pc* pc, uint16_t at, uint8_t sign, uint16_t who, uint16_t paragraphs) {
 	put8(pc, at, 0, sign);
@@ -2130,8 +2131,8 @@ void pcDosStart(struct Pc* pc) {
 	put16(pc, DOS_DATA, LIST + 0x20, 0x0503);
 	uint16_t const first = pcHasDrivers(pc) ? FIRST_HIGH_FREE : FIRST_FREE;
 	block(pc, FIRST_BLOCK, 'M', SYSTEM, (uint16_t) (first - FIRST_BLOCK - 1));
-	block(pc, first, 'Z', 0, (uint16_t) (MEMORY_END - first - 1));
-	prefix(pc, ROOT_PSP, MEMORY_END, ROOT_PSP, PC_MASTER_ENV);
+	block(pc, first, 'Z', 0, (uint16_t) (memoryEnd(pc) - first - 1));
+	prefix(pc, ROOT_PSP, memoryEnd(pc), ROOT_PSP, PC_MASTER_ENV);
 	for (unsigned n = 0; n < 5; n++) {
 		put8(pc, ROOT_PSP, 0x18 + n, n < 3 ? 0 : (uint8_t) (n - 2));
 	}

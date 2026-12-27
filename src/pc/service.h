@@ -21,6 +21,7 @@ enum PcServices {
 };
 
 void pcServiceRom(uint8_t* rom);
+void pcModelRom(struct Pc* pc);                      // what in it depends on the card: a Tandy 1000 says it is one
 // The service whose routine has an instruction ending here, or -1
 static inline int pcServiceAt(uint32_t ip) {
 	uint32_t const n = (ip - PC_SERVICES) / PC_SERVICE_SIZE;

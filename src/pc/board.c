@@ -26,6 +26,8 @@ static void catchUp(void);
 static inline void videoRun(struct Pc* pc, uint64_t to) {
 	if (pcHasEga(pc)) {
 		pcEgaRun(pc, to);
+	} else if (pcHasHerc(pc)) {
+		pcHercRun(pc, to);
 	} else {
 		pcCgaRun(pc, to);
 	}
@@ -639,9 +641,9 @@ static uint8_t acknowledge(void) {
 // --- The ports. The board looks at bits 5 to 9 of the address, so each chip is there more than once; the CGA is at 3D0h,
 // the EGA there or at 3B0h and at 3C0h.
 
-// Port C: the switches (no 8087, all four banks of memory, an 80-column colour display, one drive), and the timer's third output
+// Port C: the switches (no 8087, all four banks of memory, an 80-column display in colour or not, one drive), and the timer's third output
 static uint8_t portC(const struct PcState* m) {
-	unsigned const switches = i8255Output(&m->ppi, 1) & 0x08 ? 0x02 : 0x0d;
+	unsigned const switches = i8255Output(&m->ppi, 1) & 0x08 ? m->card == PC_CARD_HERC ? 0x03 : 0x02 : 0x0d;
 	return (uint8_t) (switches | (unsigned) m->pit.counters[2].out << 5);
 }
 
@@ -667,12 +669,17 @@ static uint8_t in(uint16_t port) {
 		}
 		break;
 	case 4: data = m->processor != PC_8088 ? m->pages[port & 15] : 0xff; break;
-	case 6: data = m->processor != PC_8088 ? i8237Read(&m->dma2, port >> 1 & 15) : 0xff; break;
+	case 6: data = m->processor != PC_8088 && !pcHasTandy(on) ? i8237Read(&m->dma2, port >> 1 & 15) : 0xff; break;
 	case 16: data = (port & 0x3ff) == 0x201 ? joystickIn(&m->joystick) : 0xff; break;
 	case 29: case 30:
 		if (pcHasEga(on)) {
 			pcEgaRun(on, now);
 			data = pcEgaIn(on, port & 0x3ff);
+		} else if (pcHasHerc(on)) {
+			if ((port & 0x3f0) == 0x3b0) {
+				pcHercRun(on, now);
+				data = pcHercIn(on, port);
+			}
 		} else if ((port & 0x3f0) == 0x3d0) {
 			pcCgaRun(on, now);
 			data = pcCgaIn(on, port);
@@ -718,7 +725,13 @@ static void out(uint16_t port, uint8_t data) {
 		}
 		break;
 	case 6:
-		if (m->processor != PC_8088) {
+		// (The Tandy 1000's sound chip is where a PC AT has the second DMA controller)
+		if (pcHasTandy(on)) {
+			if ((port & 0x1f) < 8) {
+				pcSpeakerRun(on, now);
+				pcSpeakerOut(on, data);
+			}
+		} else if (m->processor != PC_8088) {
 			i8237Write(&m->dma2, port >> 1 & 15, data);
 		}
 		break;
@@ -748,6 +761,11 @@ static void out(uint16_t port, uint8_t data) {
 		if (pcHasEga(on)) {
 			pcEgaRun(on, now);
 			pcEgaOut(on, port & 0x3ff, data);
+		} else if (pcHasHerc(on)) {
+			if ((port & 0x3f0) == 0x3b0) {
+				pcHercRun(on, now);
+				pcHercOut(on, port, data);
+			}
 		} else if ((port & 0x3f0) == 0x3d0) {
 			pcCgaRun(on, now);
 			pcCgaOut(on, port, data);
@@ -781,6 +799,8 @@ void pcBoardPower(struct Pc* pc) {
 	i8255Power(&m->ppi);
 	pcCgaPower(pc);
 	pcEgaPower(pc);
+	pcHercPower(pc);
+	pcSpeakerPower(pc);
 	i8253Gate(&m->pit, 2, true);     // (its lines are inputs, and high)
 }
 
@@ -853,6 +873,8 @@ void pcBoardLoaded(struct Pc* pc) {
 	// (The card that isn't there stands still)
 	if (pcHasEga(pc)) {
 		pcEgaLoaded(pc);
+	} else if (pcHasHerc(pc)) {
+		pcHercLoaded(pc);
 	} else {
 		pcCgaLoaded(pc);
 	}

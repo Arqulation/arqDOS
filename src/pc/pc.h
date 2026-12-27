@@ -11,6 +11,7 @@
 #include "disk.h"
 #include "dos.h"
 #include "ega.h"
+#include "herc.h"
 #include "fat.h"
 #include "floppy.h"
 #include "i8237.h"
@@ -48,6 +49,8 @@ enum {
 	PC_ROM = 0xf0000, PC_ROM_SIZE = 0x10000,
 	// In the memory array's hole between 640 KB and 1 MB: the video card's memory, and the picture it's drawing, two dots a byte
 	PC_CGA = 0xb8000, PC_CGA_SIZE = 0x4000, PC_DRAWN = 0xc0000,
+	PC_HERC = 0xb0000,               // the Hercules's 64 KB
+	PC_TANDY = 0x80000, PC_TANDY_LOW_RAM = 624 << 10,   // the 128 KB of the RAM that the Tandy 1000's picture is in, and what it leaves programs
 	// Or the EGA's or VGA's 256 KB; its picture, a byte a dot, and latches are behind the disk's changes
 	PC_EGA = 0xa0000, PC_EGA_SIZE = 0x40000, PC_EGA_DRAWN_SIZE = 93 << 12,
 	PC_COLORS_AT = PC_WIDTH_MOST * PC_HEIGHT_MOST,   // behind that picture, the VGA's colours at its start and their changes since
@@ -57,7 +60,8 @@ enum {
 	PC_CARD_ROM = 0xc0000, PC_CARD_ROM_SIZE = 0x4000,
 	PC_RAM_LEAST = 1 << 20, PC_RAM_MOST = 64 << 20,
 };
-enum PcCard { PC_CARD_CGA, PC_CARD_EGA, PC_CARD_VGA, PC_CARDS };
+enum PcCard { PC_CARD_CGA, PC_CARD_EGA, PC_CARD_VGA, PC_CARD_TANDY, PC_CARD_HERC, PC_CARDS };
+enum PcPhosphor { PC_GREEN, PC_AMBER, PC_WHITE, PC_PHOSPHORS };   // the monochrome display's
 enum PcProcessor { PC_8088, PC_80286, PC_80386, PC_80486, PC_80486DX2, PC_80486DX4, PC_PROCESSORS };   // at 4.77 MHz, at 8 with a wait state, and at 33, 33, 66 and 100 with none
 #define PC_LINEAR 0xe0000000u        // where that memory shows whole
 // The crystal is 315/22 MHz exactly
@@ -155,6 +159,7 @@ struct PcState {
 	struct I8255 ppi;
 	struct PcCga cga;
 	struct PcEga ega;
+	struct PcHerc herc;
 	struct PcDos dos;
 	struct PcSpeaker speaker;
 	struct PcSound sound;
@@ -204,6 +209,7 @@ struct Pc {
 	bool noEms;
 	uint8_t soundCard, soundIrq;     // and these: enum PcSoundCard, 5 or 7
 	bool composite;                  // the CGA's picture is from its composite output
+	uint8_t phosphor;                // enum PcPhosphor
 	unsigned width, height;          // the picture's, its lines one behind the other
 	uint32_t picture[PC_PICTURE_WIDTH * PC_PICTURE_HEIGHT];
 	int16_t sound[PC_SAMPLES_MOST * 2];
@@ -259,7 +265,9 @@ static inline void pcTouch(struct Pc* pc, uint32_t address) {
 static inline uint32_t pcDrawn(const struct Pc* pc) { return pc->ramSize + PC_DISK_SIZE; }
 static inline uint32_t pcLatch(const struct Pc* pc) { return pcDrawn(pc) + PC_EGA_DRAWN_SIZE - 16; }
 // (The VGA is an EGA too)
-static inline bool pcHasEga(const struct Pc* pc) { return pc->m.card != PC_CARD_CGA; }
+static inline bool pcHasEga(const struct Pc* pc) { return pc->m.card == PC_CARD_EGA || pc->m.card == PC_CARD_VGA; }
+static inline bool pcHasTandy(const struct Pc* pc) { return pc->m.card == PC_CARD_TANDY; }
+static inline bool pcHasHerc(const struct Pc* pc) { return pc->m.card == PC_CARD_HERC; }
 static inline bool pcHasVga(const struct Pc* pc) { return pc->m.card == PC_CARD_VGA; }
 static inline uint32_t pcVram(const struct Pc* pc) { return pcDrawn(pc) + PC_EGA_DRAWN_SIZE; }
 static inline uint32_t pcVramSize(const struct Pc* pc) { return pc->ramSize >= PC_SVGA_RAM ? PC_VRAM_SIZE : 0; }
@@ -274,6 +282,16 @@ static inline bool pcUpperAt(const struct Pc* pc, uint32_t address, uint32_t* at
 	uint32_t const page = address < PC_UPPER ? pc->m.xms.frame[(address - PC_EMS_FRAME) >> 14] : address >> 14;
 	*at = page << 14 | (address & 0x3fff);
 	return page;
+}
+// Where the other cards' memory for an address is in the array, 0 nowhere
+static inline uint32_t pcCardAt(const struct Pc* pc, uint32_t address) {
+	if (pcHasHerc(pc)) {
+		return address >= PC_HERC && address < PC_HERC + (pc->m.herc.allowed & 2 ? 0x10000u : 0x8000u) ? address : 0;
+	}
+	if (address < PC_CGA || address >= PC_CGA + 2 * PC_CGA_SIZE) {
+		return 0;
+	}
+	return pcHasTandy(pc) ? PC_TANDY | (pc->m.cga.page >> 3 & 7u) << 14 | (address & 0x7fff) : PC_CGA | (address & (PC_CGA_SIZE - 1));
 }
 static inline uint8_t pcRead8(const struct Pc* pc, uint32_t address) {
 	if (address < PC_LOW_RAM || address >= 1 << 20) {
@@ -290,7 +308,8 @@ static inline uint8_t pcRead8(const struct Pc* pc, uint32_t address) {
 		return address < PC_CARD_ROM ? pcEgaRead(pc, address) :
 			address < PC_CARD_ROM + PC_CARD_ROM_SIZE ? pc->cardRom[address - PC_CARD_ROM] : 0xff;
 	}
-	return address >= PC_CGA && address < PC_CGA + 2 * PC_CGA_SIZE ? pc->ram[PC_CGA | (address & (PC_CGA_SIZE - 1))] : 0xff;
+	at = pcCardAt(pc, address);
+	return at ? pc->ram[at] : 0xff;
 }
 static inline bool pcIsVideo(uint32_t address) { return address >= PC_LOW_RAM && address < PC_CARD_ROM; }
 static inline void pcWrite8(struct Pc* pc, uint32_t address, uint8_t data) {
@@ -299,10 +318,10 @@ static inline void pcWrite8(struct Pc* pc, uint32_t address, uint8_t data) {
 			pcEgaWrite(pc, address, data);
 			return;
 		}
-		if (address < PC_CGA) {
+		address = pcCardAt(pc, address);
+		if (!address) {
 			return;
 		}
-		address = PC_CGA | (address & (PC_CGA_SIZE - 1));
 		pc->ram[address] = data;
 		pcTouch(pc, address);
 		return;

@@ -1,7 +1,7 @@
 # arqDOS
 
 A libretro core, with its own standalone app, for DOS PCs, for ARM and x86 handhelds. It has
-an 8088, 80286, 80386 or 80486, CGA, EGA and VGA, AdLib and Sound Blaster, and starts many games straight from a zip.
+an 8088, 80286, 80386 or 80486, CGA, EGA, VGA, Tandy and Hercules graphics, AdLib, Sound Blaster and Tandy sound, and starts many games straight from a zip.
 docs/ROADMAP.md has the scope, what works and the plan.
 
 ## Legal

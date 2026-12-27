@@ -83,6 +83,13 @@ void pcServiceRom(uint8_t* rom) {
 	pcFloppyRom(rom);
 }
 
+void pcModelRom(struct Pc* pc) {
+	bool const tandy = pcHasTandy(pc);
+	pc->rom[0xfffe] = tandy ? 0xff : 0xfe;
+	pc->rom[0xc000] = tandy ? 0x21 : 0xff;
+	memcpy(pc->rom + 0xc010, tandy ? "Tandy" : "\xff\xff\xff\xff\xff", 5);
+}
+
 void pcServiceAgain(struct Pc* pc, int service) {
 	push16(pc, get16(pc, SEG(X86_SS), SP + 4u) | X86_IF);
 	push16(pc, PC_ROM >> 4);
@@ -156,7 +163,10 @@ static void boot(struct Pc* pc) {
 	put16(pc, 0, 0x1f * 4, FONT_HIGH);
 	put16(pc, 0, 0x1f * 4 + 2, PC_ROM >> 4);
 	setBda16(pc, 0x10, pc->m.processor >= PC_80486 ? 0x006f : 0x006d);   // two disk drives, the 80486's floating-point unit, all of the board's memory, an 80-column colour display
-	setBda16(pc, 0x13, PC_LOW_RAM >> 10);
+	if (pcHasHerc(pc)) {
+		setBda16(pc, 0x10, bda16(pc, 0x10) | 0x30);   // a monochrome one
+	}
+	setBda16(pc, 0x13, (pcHasTandy(pc) ? PC_TANDY_LOW_RAM : PC_LOW_RAM) >> 10);
 	setBda16(pc, 0x1a, 0x1e);
 	setBda16(pc, 0x1c, 0x1e);
 	setBda16(pc, 0x80, 0x1e);
@@ -165,7 +175,7 @@ static void boot(struct Pc* pc) {
 		setBda8(pc, 0x89, 0x11);     // 400 lines for text
 		setBda8(pc, 0x8a, 0x0b);
 	}
-	pcSetMode(pc, 3);
+	pcSetMode(pc, pcHasHerc(pc) ? 7 : 3);
 	pcMouseStart(pc);
 	pcDiskLoaded(pc);                // (the frontend may have put the player's changes there)
 	pcHardStart(pc);

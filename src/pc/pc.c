@@ -51,6 +51,7 @@ void pcPower(struct Pc* pc) {
 	pc->height = PC_HEIGHT;
 	pc->m.processor = pc->processor < PC_PROCESSORS ? pc->processor : PC_8088;
 	pc->m.card = pc->card < PC_CARDS ? pc->card : PC_CARD_CGA;
+	pcModelRom(pc);
 	pcCdPower(pc);
 	pcFloppyPower(pc);
 	pcBoardPower(pc);
@@ -60,7 +61,8 @@ void pcRunFrame(struct Pc* pc) {
 	struct PcState* const m = &pc->m;
 	// A frame ends a line after the card's vertical sync, while those come steadily, so that each has a whole picture
 	uint64_t const least = m->frameEnd + PC_FRAME_CLOCKS * 3 / 4, most = m->frameEnd + PC_FRAME_CLOCKS * 5 / 4;
-	bool const ega = pcHasEga(pc), steady = ega ? m->ega.steady : m->cga.steady;
+	// (The Hercules's 50 pictures a second never are, either)
+	bool const ega = pcHasEga(pc), steady = ega ? m->ega.steady : !pcHasHerc(pc) && m->cga.steady;
 	uint32_t const period = ega ? m->ega.period : PC_FRAME_CLOCKS;
 	uint64_t end = (ega ? m->ega.synced : m->cga.synced) + 912;
 	if (end < least) {
@@ -76,7 +78,7 @@ void pcRunFrame(struct Pc* pc) {
 
 // --- Save states: a header, struct PcState and the memory
 
-enum { STATE_MAGIC = 0x534f4441, STATE_VERSION = 21 };   // "ADOS"
+enum { STATE_MAGIC = 0x534f4441, STATE_VERSION = 22 };   // "ADOS"
 
 struct Header {
 	uint32_t magic, version, ramSize;
@@ -145,6 +147,7 @@ static void loaded(struct Pc* pc) {
 	}
 	m->card = m->card < PC_CARDS ? m->card : PC_CARD_CGA;
 	m->processor = m->processor < PC_PROCESSORS ? m->processor : PC_8088;
+	pcModelRom(pc);
 	m->fraction %= PC_FRACTIONS;
 	m->reserved = 0;
 	m->reserved2 = 0;

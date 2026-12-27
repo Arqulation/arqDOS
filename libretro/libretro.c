@@ -187,8 +187,10 @@ static struct retro_core_option_v2_definition optionDefinitions[] = {
 		"system", { { "8088", "8088 (4.77 MHz)" }, { "80286", "80286 (8 MHz)" }, { "80386", "80386 (33 MHz)" }, { "80486", "80486 DX (33 MHz)" }, { "80486dx2", "80486 DX2 (66 MHz)" }, { "80486dx4", "80486 DX4 (100 MHz)" }, { NULL, NULL } }, "8088" },
 	{ "arq_dos_ems", "Expanded Memory", NULL, "Many games from about 1988 to 1994 use it, but a few refuse to start while it is there. Turn it off for those. Not for the 8088. Applies on Restart.", NULL,
 		"system", { { "enabled", "On" }, { "disabled", "Off" }, { NULL, NULL } }, "enabled" },
-	{ "arq_dos_video", "Graphics Card", NULL, "VGA has 256 colors and up to 640x480, and shows nearly all EGA and CGA games too. EGA has 16 colors and takes less work. CGA has 4 colors, and suits a few early games better. Applies on Restart.", NULL,
-		"system", { { "vga", "VGA" }, { "ega", "EGA" }, { "cga", "CGA" }, { NULL, NULL } }, "vga" },
+	{ "arq_dos_video", "Graphics Card", NULL, "VGA has 256 colors and up to 640x480, and shows nearly all EGA and CGA games too. EGA has 16 colors and takes less work. CGA has 4 colors, and suits a few early games better. Tandy is a Tandy 1000's, with 16 colors and three voices of sound for the games of the 1980s that know it; choose the 8088 or 80286 with it. Hercules is sharp and has one color. Applies on Restart.", NULL,
+		"system", { { "vga", "VGA" }, { "ega", "EGA" }, { "cga", "CGA" }, { "tandy", "Tandy" }, { "hercules", "Hercules" }, { NULL, NULL } }, "vga" },
+	{ "arq_dos_mono_display", "Hercules Display", NULL, "The color of the monochrome display. Only for the Hercules Graphics Card.", NULL,
+		"system", { { "green", "Green" }, { "amber", "Amber" }, { "white", "White" }, { NULL, NULL } }, "green" },
 	{ "arq_dos_cga_display", "CGA Display", NULL, "Composite shows the CGA as a television did. Some early games are made for its extra colors. Only for the CGA Graphics Card.", NULL,
 		"system", { { "rgb", "RGB" }, { "composite", "Composite" }, { NULL, NULL } }, "rgb" },
 	{ "arq_dos_sound", "Sound Card", NULL, "The Sound Blaster 16 plays what most games have for any of these. A few older games want one of the others. Games often have to be told which card there is in their own setup: port 220, DMA 1 and, for the 16, high DMA 5. Applies on Restart.", NULL,
@@ -257,7 +259,10 @@ static void readOptions(void) {
 	pc.noEms = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &ems) && ems.value && !strcmp(ems.value, "disabled");
 	struct retro_variable video = { "arq_dos_video", NULL };
 	bool const given = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &video) && video.value;
-	pc.card = given && !strcmp(video.value, "cga") ? PC_CARD_CGA : given && !strcmp(video.value, "ega") ? PC_CARD_EGA : PC_CARD_VGA;
+	struct retro_variable mono = { "arq_dos_mono_display", NULL };
+	bool const colored = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &mono) && mono.value;
+	pc.phosphor = colored && !strcmp(mono.value, "amber") ? PC_AMBER : colored && !strcmp(mono.value, "white") ? PC_WHITE : PC_GREEN;
+	pc.card = given && !strcmp(video.value, "tandy") ? PC_CARD_TANDY : given && !strcmp(video.value, "hercules") ? PC_CARD_HERC : given && !strcmp(video.value, "cga") ? PC_CARD_CGA : given && !strcmp(video.value, "ega") ? PC_CARD_EGA : PC_CARD_VGA;
 	static char const* const cards[] = { "none", "adlib", "sb2", "sbpro", "sb16" };
 	struct retro_variable sound = { "arq_dos_sound", NULL };
 	bool const chosen = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &sound) && sound.value;
