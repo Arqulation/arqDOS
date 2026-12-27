@@ -154,7 +154,17 @@ interrupts. How a voice's place between left and right is spread, and how loud i
 compared with a card. Not there: recording, and what only later cards have. Six of fourteen games that mention it play with it; of the
 others most have to be told by their setup, one loads its sounds and never starts them, and one leaves its output off.
 
-Still to do: MPU-401 with General MIDI, the MT-32 (its ROMs from the system folder).
+The MPU-401 (`src/pc/mpu.c`) is an option too: port 330h, IRQ 2, with its simple mode and the one in which it keeps the time of eight
+tracks and a conductor. It is from Roland's Technical Reference, which doesn't say how long it takes over a byte: that is a guess.
+`tests/mputest.c` checks its answers, the cable's speed, the tracks' timing and save states. What goes down its cable is played by
+Arqulators' own General MIDI synthesizer (`snd/gm`) with a SoundFont from the system folder, `arqDOS.sf2`, or is sent to the
+frontend's MIDI output. Not there: MIDI IN, the holding back of overlapping notes, gradual changes of tempo, the metronome, and the Sound
+Blasters' own MIDI port. Five of six games with a Sound Canvas in their menu play with it (the sixth has a driver that writes to its own
+code segment, which a real 80386 doesn't allow either).
+
+Still to do: the MT-32, with its ROMs from the system folder. About 580 games of the collection tried here offer it in their menu. Those
+find the MPU-401 already, but choose sounds by the MT-32's own numbers, and send it sounds of their own, so with General MIDI the
+instruments are wrong.
 
 ## 4. Disks
 

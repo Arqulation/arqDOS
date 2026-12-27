@@ -421,11 +421,14 @@ void pcMpuOut(struct Pc* pc, uint16_t port, uint8_t data, uint64_t now) {
 	m->busy = now + TAKE_CLOCKS;
 	if (port & 1) {
 		if (data == 0xff) {
+			// (An answer on its way still comes when it would have: some programs reset it over and over until one does)
 			bool const quiet = m->uart;
+			uint64_t const coming = m->shown;
 			notesOff(m, now);
 			settle(m);
 			if (!quiet) {
 				toPc(m, 0xfe, now);
+				m->shown = coming ? coming : m->shown;
 			}
 		} else if (!m->uart) {
 			command(m, data, false, now);

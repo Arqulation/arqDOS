@@ -45,7 +45,46 @@ static void start(void) {
 static bool was(unsigned n, const uint8_t* bytes) { bool const same = count == n && !memcmp(sent, bytes, n); count = 0; return same; }
 #define WAS(...) was(sizeof((uint8_t[]) { __VA_ARGS__ }), (uint8_t[]) { __VA_ARGS__ })
 
-int main(void) {
+// With a real SoundFont: a state taken while notes sound goes on as it did, to the sample
+static void plays(const char* path) {
+	static struct GmFont font;
+	static int16_t first[8][PC_SAMPLES_MOST * 2];
+	FILE* const in = fopen(path, "rb");
+	CHECK(in && !fseek(in, 0, SEEK_END));
+	size_t const length = (size_t) ftell(in), size = pcStateSize(pc);
+	uint8_t* const bytes = malloc(length), * const kept = malloc(size), * const one = malloc(size), * const two = malloc(size);
+	rewind(in);
+	CHECK(fread(bytes, 1, length, in) == length && gmOpen(&font, bytes, length));
+	fclose(in);
+	start();
+	pc->font = &font, pc->midi = PC_MIDI_SYNTH;
+	pcPower(pc);
+	pcRunFrame(pc);
+	now = pc->m.clock;
+	command(0x3f);
+	static uint8_t const song[] = { 0xc0, 48, 0x90, 60, 100, 64, 100, 67, 100, 0x99, 38, 120, 0xe0, 0, 80 };
+	for (unsigned n = 0; n < sizeof(song); n++) { data(song[n]); }
+	for (unsigned n = 0; n < 5; n++) { pcRunFrame(pc); }
+	pcSaveState(pc, kept);
+	int most = 0;
+	for (unsigned round = 0; round < 2; round++) {
+		CHECK(!round || pcLoadState(pc, kept, size));
+		for (unsigned n = 0; n < 8; n++) {
+			pcRunFrame(pc);
+			for (unsigned k = 0; k < pc->soundCount * 2; k++) { most = abs(pc->sound[k]) > most ? abs(pc->sound[k]) : most; }
+			CHECK(pc->midiHeard.count == pc->soundCount && pc->midiHeard.mixed == pc->soundCount);
+			CHECK(!round || !memcmp(first[n], pc->sound, pc->soundCount * 4));
+			memcpy(first[n], pc->sound, pc->soundCount * 4);
+		}
+		pcSaveState(pc, round ? two : one);
+	}
+	CHECK(!memcmp(one, two, size) && most > 1000);
+	printf("the font plays, loudest %d\n", most);
+	pc->font = NULL;
+	free(bytes), free(kept), free(one), free(two);
+}
+
+int main(int given, char** paths) {
 	CHECK(pcCreate(pc, 16u << 20));
 	// Without it there is nothing at its ports
 	pcPower(pc);
@@ -63,6 +102,8 @@ int main(void) {
 	tell(0xff);
 	CHECK(get(SECOND / 100) == -1);
 	command(0xff);
+	for (unsigned n = 0; n < 20 && !there(); n++) { pcMpuOut(pc, 0x331, 0xff, now), to(100); }
+	CHECK(there() && in(0) == 0xfe && get(10000) == -1);
 	command(0xac); CHECK(get(10000) == 0x15);
 	command(0xaf); CHECK(get(10000) == 100);
 	command(0xe0), data(150);
@@ -142,6 +183,9 @@ int main(void) {
 		}
 	}
 	free(kept), free(one), free(two);
+	if (given > 1) {
+		plays(paths[1]);
+	}
 	pcDestroy(pc);
 	puts(failed ? "FAILED" : "all right");
 	return failed;
