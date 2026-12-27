@@ -381,7 +381,7 @@ static bool gateIn(struct PcState* m, uint16_t port, uint8_t* data) {
 		case 0x16: *data = PC_LOW_RAM >> 18; break;
 		case 0x17: case 0x30: *data = (uint8_t) more; break;
 		case 0x18: case 0x31: *data = (uint8_t) (more >> 8); break;
-		default: *data = 0; break;   // (there's no clock)
+		default: *data = pcClockRead(on, g->index); break;
 		}
 		return true;
 	}

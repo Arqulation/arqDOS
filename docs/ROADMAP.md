@@ -156,7 +156,11 @@ Still to do: Tandy (`snd/sn76489`) with its graphics and the PCjr's, MPU-401 wit
 - **Swapping** from the frontend's disk menu, for CDs, or for drive A when a game has several floppies.
 - Not there: a copy protection on a disk that an image of sectors can't hold, and programs that drive the floppy controller themselves.
 
-Next: hard disk images, a real DOS started from the player's own, and the floppy controller (`floppy/`'s uPD765).
+- **Hard disks:** an image of a whole disk with a DOS on it starts the PC with that DOS, by the BIOS (INT 13h, drive 80h), when the
+  player picked nothing else and the zip has no starter of its own; or a starter's `imgmount c` and `boot -l c`. MS-DOS 6 runs so with
+  HIMEM, EMM386, upper memory and SMARTDRV. Our own DOS doesn't read such an image's files.
+
+Next: a CD for a DOS that isn't ours (its drivers want an ATAPI drive), and the floppy controller (`floppy/`'s uPD765).
 
 ## 5. A game just starts
 

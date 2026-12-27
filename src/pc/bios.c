@@ -376,6 +376,33 @@ static void timer(struct Pc* pc) {
 	}
 }
 
+// The clock's registers, in BCD. The PC is always switched on at the same time, the start of 1990, so that all goes the same way again
+uint8_t pcClockRead(const struct Pc* pc, uint8_t at) {
+	uint32_t const seconds = (uint32_t) (pc->m.clock * 22 / 315000000), of = seconds % 86400;
+	unsigned day = seconds / 86400, month = 0, value;
+	static uint8_t const days[12] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
+	unsigned const week = (day + 1) % 7 + 1;      // (it was a Monday)
+	while (day >= days[month]) {
+		day -= days[month];
+		month = (month + 1) % 12;
+	}
+	switch (at) {
+	case 0x00: value = of % 60; break;
+	case 0x02: value = of / 60 % 60; break;
+	case 0x04: value = of / 3600; break;
+	case 0x06: value = week; break;
+	case 0x07: value = day + 1; break;
+	case 0x08: value = month + 1; break;
+	case 0x09: value = 90; break;
+	case 0x32: value = 19; break;
+	case 0x0a: return 0x26;
+	case 0x0b: return 0x02;
+	case 0x0d: return 0x80;
+	default: return 0;
+	}
+	return (uint8_t) (value / 10 << 4 | value % 10);
+}
+
 static void timeOfDay(struct Pc* pc) {
 	switch (AH) {
 	case 0:
@@ -389,7 +416,20 @@ static void timeOfDay(struct Pc* pc) {
 		setBda16(pc, 0x6c, DX);
 		setBda8(pc, 0x70, 0);
 		break;
-	default: setFlag(pc, X86_CF, true); break;   // (an XT has no clock that runs while it's off)
+	// An AT's clock that runs while it's off, which an XT doesn't have
+	case 2: case 4:
+		if (pc->m.processor == PC_8088) {
+			setFlag(pc, X86_CF, true);
+			break;
+		}
+		CH = pcClockRead(pc, AH == 2 ? 0x04 : 0x32);
+		CL = pcClockRead(pc, AH == 2 ? 0x02 : 0x09);
+		DH = pcClockRead(pc, AH == 2 ? 0x00 : 0x08);
+		DL = AH == 2 ? 0 : pcClockRead(pc, 0x07);
+		AH = 0;
+		setFlag(pc, X86_CF, false);
+		break;
+	default: setFlag(pc, X86_CF, pc->m.processor == PC_8088 || AH > 7); break;   // (it can't be set, nor its alarm)
 	}
 }
 

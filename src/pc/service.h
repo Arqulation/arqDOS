@@ -97,6 +97,7 @@ static inline void setBda8(struct Pc* pc, unsigned at, uint8_t data) { put8(pc, 
 static inline void setBda16(struct Pc* pc, unsigned at, uint16_t data) { put16(pc, 0x40, at, data); }
 
 // bios.c
+uint8_t pcClockRead(const struct Pc* pc, uint8_t at);   // the AT's clock and calendar, by its registers
 void pcType(struct Pc* pc, uint8_t character);       // as a teletype, on the page shown
 void pcSetMode(struct Pc* pc, uint8_t mode);
 bool pcKeyWaiting(const struct Pc* pc, uint16_t* key);   // the next one, still in the buffer

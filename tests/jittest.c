@@ -112,7 +112,7 @@ static void put(uint32_t data, unsigned n) {
 	memcpy(start + at, &data, n);
 	at += n;
 }
-static bool wide, later, paged;
+static bool wide, later, paged, virtual;
 
 static uint32_t number(void) {
 	static uint32_t const some[] = { 0, 1, 0xffffffff, 0x7fffffff, 0x80000000, 0x7f, 0x80, 0xff, 0x7fff, 0x8000, 0xffff, 2, 0xfffffffe, 0x10000 };
@@ -300,6 +300,7 @@ static void program(unsigned which) {
 	wide = which & 1;
 	later = which & 2;
 	paged = wide && which & 16;
+	virtual = !wide && which & 16;       // virtual-8086 mode, with 32 its I/O privilege level is 3
 	at = CODE;
 	uint32_t const top = at;
 	uint32_t patched = 0;
@@ -413,6 +414,26 @@ static void program(unsigned which) {
 		memcpy(start + 4 * 0xe0, &back, 4);
 		start[CODE + 0x7e00] = 0xcf;
 	}
+	if (virtual) {
+		// There every one comes to a supervisor that goes on at the top as well, and the ports have a map
+		uint32_t const handler = CODE + 0x7e40, gate[2] = { 0x00080000 | (handler & 0xffff), (handler & 0xffff0000) | 0xee00 };
+		for (unsigned v = 0; v < 256; v++) {
+			memcpy(start + 0x1000 + 8 * v, gate, 8);
+		}
+		at = handler;
+		uint32_t const frame[] = { DATA >> 4, DATA >> 4, DATA >> 4, DATA >> 4, (STACK - 0x8000) >> 4, 0x7ff0, X86_VM | 2 | (which & 32 ? 3 << 12 : 0) | (any(2) ? X86_IF : 0), CODE >> 4, 0 };
+		for (unsigned n = 0; n < sizeof(frame) / sizeof(*frame); n++) {
+			put(0x68, 1); put(frame[n], 4);
+		}
+		put(0xcf, 1);
+		uint32_t const stack[2] = { STACK + 0x4000, 16 };
+		memset(start + 0x900, 0, 0x700);
+		memcpy(start + 0x904, stack, 8);
+		start[0x966] = 104;
+		for (unsigned n = 104; n < 0x700; n++) {
+			start[0x900 + n] = any(8) ? 0 : (uint8_t) any(256);
+		}
+	}
 }
 static void set(unsigned which) {
 	memcpy(memory, start, SIZE);
@@ -438,7 +459,7 @@ static void set(unsigned which) {
 	cpu.cr0 = which & 1 ? cpu.cr0 | X86_PE : cpu.cr0;
 	cpu.gdt = 0x800;
 	cpu.gdtLimit = sizeof(gdt) - 1;
-	cpu.idt = which & 1 ? 0x1000 : 0;
+	cpu.idt = which & 17 ? 0x1000 : 0;
 	cpu.idtLimit = 0x7ff;
 	cpu.ip = which & 1 ? CODE : 0;
 	cpu.flags = 2 | (interrupts ? X86_IF : 0);
@@ -457,6 +478,15 @@ static void set(unsigned which) {
 			cpu.s[X86_SS] = 19;
 		}
 	}
+	if (virtual) {
+		cpu.cr0 |= X86_PE | X86_PG;
+		cpu.cr3 = PAGES;
+		cpu.flags |= X86_VM | (which & 32 ? 3 << 12 : 0);
+		cpu.cpl = 3;
+		cpu.tss = 0x900;
+		cpu.tssLimit = 0x6ff;
+		cpu.taskWide = 1;
+	}
 	x86eForgetPages_();
 	x86eCare_();
 	for (unsigned r = 0; r < 8; r++) {
@@ -470,7 +500,7 @@ static void set(unsigned which) {
 int main(int argc, char** argv) {
 	uint32_t const from = argc > 1 ? (uint32_t) strtoul(argv[1], NULL, 0) : 1, count = argc > 2 ? (uint32_t) strtoul(argv[2], NULL, 0) : 300;
 	unsigned long bad = 0;
-	uint64_t all[2] = { 0 }, compiled[2] = { 0 };   // the clocks, without pages and with them
+	uint64_t all[3] = { 0 }, compiled[3] = { 0 };   // the clocks, without pages, with them, and of virtual-8086 mode
 	for (uint32_t s = from; s < from + count && bad < 5; s++) {
 		seed = s * 2654435761u | 1;
 		unsigned const which = any(64);
@@ -524,13 +554,13 @@ int main(int argc, char** argv) {
 			}
 		}
 	next:;
-		all[paged] += now;
+		all[virtual ? 2 : paged] += now;
 #if X86J_HERE
-		compiled[paged] += x86j_.done;
+		compiled[virtual ? 2 : paged] += x86j_.done;
 		x86j_.done = 0;
 #endif
 	}
-	printf("%u programs, %lu differ; %.0f%% of the clocks were compiled code's, %.0f%% with pages\n", count, bad, 100.0 * (double) compiled[0] / (double) (all[0] + 1), 100.0 * (double) compiled[1] / (double) (all[1] + 1));
+	printf("%u programs, %lu differ; %.0f%% of the clocks were compiled code's, %.0f%% with pages, %.0f%% in virtual-8086 mode\n", count, bad, 100.0 * (double) compiled[0] / (double) (all[0] + 1), 100.0 * (double) compiled[1] / (double) (all[1] + 1), 100.0 * (double) compiled[2] / (double) (all[2] + 1));
 	x86jEnd();
 	return bad != 0;
 }
