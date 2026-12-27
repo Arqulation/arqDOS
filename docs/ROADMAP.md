@@ -248,7 +248,8 @@ by default. Our CPU stays the default and the reference, and the core builds and
    Our VESA BIOS sets modes by the same registers, so a program that knows an S3 can take over from it. `tests/s3test.c` draws each
    command with random settings in 8, 16 and 32 bits a dot, and compares every byte of the memory with sums done another way. A VESA driver
    that sets the registers itself passes its own conformance test on it. The engine takes no time, and which edges of a polygon are drawn
-   is a choice where the data book says nothing. Not there: the video overlay's stream, and memory of more than 2 MB.)
+   is a choice where the data book says nothing. Not there: the video overlay's stream, and memory of more than 2 MB.
+   A stress test of the VESA functions passes on our BIOS in all but the 320x200 modes, where it wants a line longer than the card can have.)
 2. The Pentium at 60 to 200 MHz and the Pentium MMX at 166 to 233, as far as devices keep up: what a CPU can run and how fast it is
    are two options, never one.
 3. The Voodoo Graphics (Voodoo 1), for the DOS games made for it. The Voodoo 2 may come later.
