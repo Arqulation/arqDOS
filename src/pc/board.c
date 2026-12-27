@@ -621,6 +621,10 @@ static void catchUp(void) {
 		pcGusTo(on, now);
 		up |= pcGusLines(on);
 	}
+	if (m->mpu.there) {
+		pcMpuTo(on, now);
+		up |= pcMpuLine(on) ? 1u << 2 : 0;
+	}
 	for (unsigned n = 2; n < 8; n++) {
 		if (0xac >> n & 1) {
 			i8259Line(&m->pic, n, up >> n & 1);
@@ -639,6 +643,10 @@ static void catchUp(void) {
 	due = s->due && s->due < due ? s->due : due;
 	if (m->gus.there) {
 		uint64_t const next = pcGusNext(on);
+		due = next < due ? next : due;
+	}
+	if (m->mpu.there) {
+		uint64_t const next = pcMpuNext(on);
 		due = next < due ? next : due;
 	}
 }
@@ -672,6 +680,10 @@ static uint8_t in(uint16_t port) {
 		return data;
 	}
 	if (m->gus.there && pcGusIn(on, port, now, &data)) {
+		catchUp();
+		return data;
+	}
+	if (m->mpu.there && pcMpuIn(on, port, now, &data)) {
 		catchUp();
 		return data;
 	}
@@ -769,6 +781,7 @@ static void out(uint16_t port, uint8_t data) {
 		break;
 	case 17: pcSoundOut(on, port, data, now); break;
 	case 18: case 26: pcGusOut(on, port, data, now); break;
+	case 25: pcMpuOut(on, port, data, now); break;
 	case 28:
 		pcSoundOut(on, port, data, now);
 		pcGusOut(on, port, data, now);
@@ -818,6 +831,7 @@ void pcBoardPower(struct Pc* pc) {
 	i8237Power(&m->dma2);
 	pcSoundPower(pc);
 	pcGusPower(pc);
+	pcMpuPower(pc);
 	i8259Power(&m->pic);
 	i8255Power(&m->ppi);
 	pcCgaPower(pc);
@@ -870,6 +884,7 @@ void pcBoardRun(struct Pc* pc, uint64_t until) {
 	pcSpeakerRun(pc, now);
 	pcSoundEnd(pc, now);
 	pcGusEnd(pc, now);
+	pcMpuEnd(pc, now);
 	m->cpu = cpu;
 	m->clock = now;
 	m->fraction = fraction;
@@ -905,6 +920,7 @@ void pcBoardLoaded(struct Pc* pc) {
 	pcSpeakerLoaded(pc);
 	pcSoundLoaded(pc);
 	pcGusLoaded(pc);
+	pcMpuLoaded(pc);
 	struct PcJoystick* const j = &m->joystick;
 	j->there = j->there != 0;
 	j->asked = j->asked != 0;

@@ -197,6 +197,8 @@ static struct retro_core_option_v2_definition optionDefinitions[] = {
 		"system", { { "sb16", "Sound Blaster 16" }, { "sbpro", "Sound Blaster Pro" }, { "sb2", "Sound Blaster 2.0" }, { "adlib", "AdLib" }, { "none", "None" }, { NULL, NULL } }, "sb16" },
 	{ "arq_dos_ultrasound", "Gravis Ultrasound", NULL, "A second sound card beside the other, with its own memory for instruments: port 240, DMA 3, and IRQ 5, or 7 when the other card has 5. Some games and most demos of the early 1990s sound best with it. Many games also need Gravis's own files in a ULTRASND folder. Only for the 80386 and 80486. Applies on Restart.", NULL,
 		"system", { { "disabled", "Off" }, { "enabled", "On" }, { NULL, NULL } }, "disabled" },
+	{ "arq_dos_midi", "MIDI Music", NULL, "An MPU-401 at port 330 with IRQ 2, for games that have General MIDI, Roland or Sound Canvas in their setup. SoundFont plays it here, with a file you put in the system folder: arqDOS.sf2. MIDI Output sends it to the synthesizer chosen in the frontend's own settings. Applies on Restart.", NULL,
+		"system", { { "disabled", "Off" }, { "soundfont", "SoundFont" }, { "output", "MIDI Output" }, { NULL, NULL } }, "disabled" },
 	{ "arq_dos_sound_irq", "Sound Card IRQ", NULL, "The interrupt the Sound Blaster uses. It has to be what the game's setup says. Applies on Restart.", NULL,
 		"system", { { "7", "7" }, { "5", "5" }, { NULL, NULL } }, "7" },
 	{ "arq_dos_osk", "On-Screen Keyboard", NULL, "Select opens a keyboard on the screen. A presses a key, Y holds it down, L and R change the page.", NULL,
@@ -255,6 +257,51 @@ static uint8_t chosenProcessor(void) {
 	}
 	return !strcmp(processor.value, "80486dx4") ? PC_80486DX4 : !strcmp(processor.value, "80486dx2") ? PC_80486DX2 : !strcmp(processor.value, "80486") ? PC_80486 : !strcmp(processor.value, "80386") ? PC_80386 : !strcmp(processor.value, "80286") ? PC_80286 : PC_8088;
 }
+// --- MIDI: the SoundFont from the system folder, or the frontend's output
+
+static uint8_t* fontData;
+static struct GmFont font;
+static bool fontTried, midiSent;
+static struct retro_midi_interface midiOut;
+
+static void midiByte(uint8_t data) {
+	if (midiOut.write && midiOut.output_enabled && midiOut.output_enabled()) {
+		midiSent |= midiOut.write(data, 0);
+	}
+}
+
+// (Notes that are on would sound for ever)
+static void midiQuiet(void) {
+	for (uint8_t n = 0; pc.m.mpu.there == PC_MIDI_HOST && n < 16; n++) {
+		midiByte((uint8_t) (0xb0 | n)), midiByte(0x7b), midiByte(0);
+	}
+	if (midiSent && midiOut.flush) {
+		midiOut.flush();
+	}
+	midiSent = false;
+}
+
+static void midiReady(void) {
+	if (pc.midi == PC_MIDI_HOST && !midiOut.write && environ_cb(RETRO_ENVIRONMENT_GET_MIDI_INTERFACE, &midiOut)) {
+		pc.midiSend = midiByte;
+	}
+	if (pc.midi != PC_MIDI_SYNTH || fontTried) {
+		return;
+	}
+	fontTried = true;
+	size_t size = 0;
+	fontData = arqSystemFile(environ_cb, "arqDOS.sf2", &size);
+	if (fontData && gmOpen(&font, fontData, size)) {
+		pc.font = &font;
+		return;
+	}
+	struct retro_message const message = { fontData ? "arqDOS.sf2 in the system folder isn't a SoundFont 2 file: no MIDI music" :
+		"MIDI music needs a SoundFont named arqDOS.sf2 in the system folder", 360 };
+	environ_cb(RETRO_ENVIRONMENT_SET_MESSAGE, (void*) &message);
+	free(fontData);
+	fontData = NULL;
+}
+
 static void readOptions(void) {
 	pc.processor = chosenProcessor();
 	struct retro_variable ems = { "arq_dos_ems", NULL };
@@ -276,6 +323,10 @@ static void readOptions(void) {
 	pc.soundIrq = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &irq) && irq.value && !strcmp(irq.value, "5") ? 5 : 7;
 	struct retro_variable gravis = { "arq_dos_ultrasound", NULL };
 	pc.gus = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &gravis) && gravis.value && !strcmp(gravis.value, "enabled");
+	struct retro_variable midi = { "arq_dos_midi", NULL };
+	bool const asked = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &midi) && midi.value;
+	pc.midi = !asked ? PC_MIDI_NONE : !strcmp(midi.value, "soundfont") ? PC_MIDI_SYNTH : !strcmp(midi.value, "output") ? PC_MIDI_HOST : PC_MIDI_NONE;
+	midiReady();
 	struct retro_variable osk = { "arq_dos_osk", NULL };
 	bool const wanted = !environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &osk) || !osk.value || strcmp(osk.value, "disabled");
 	struct retro_variable display = { "arq_dos_cga_display", NULL };
@@ -479,11 +530,18 @@ void retro_run(void) {
 	readMouse();
 	readJoystick();
 	pcRunFrame(&pc);
+	if (midiSent && midiOut.flush) {
+		midiOut.flush();
+		midiSent = false;
+	}
 	audio_batch_cb(pc.sound, pc.soundCount);
 	drawOsk();
 }
 
-void retro_reset(void) { pcPower(&pc); }
+void retro_reset(void) {
+	midiQuiet();
+	pcPower(&pc);
+}
 
 // --- Games
 
@@ -523,8 +581,13 @@ bool retro_load_game_special(unsigned type, const struct retro_game_info* info, 
 
 void retro_unload_game(void) {
 	if (loaded) {
+		midiQuiet();
 		pcDestroy(&pc);
 		closeFiles();
+		free(fontData);
+		fontData = NULL;
+		pc.font = NULL;
+		fontTried = false;
 	}
 	loaded = false;
 	oskUse(NULL, 0);
