@@ -829,6 +829,53 @@ void pcEgaOut(struct Pc* pc, unsigned port, uint8_t data) {
 	}
 }
 
+void pcEgaKeep(const struct Pc* pc, uint8_t* to) {
+	struct PcEga const* const e = &pc->m.ega;
+	memset(to, 0, PC_EGA_KEPT);
+	memcpy(to, e->crtc, 32);
+	memcpy(to + 32, e->sequencer, 8);
+	memcpy(to + 40, e->graphics, 16);
+	memcpy(to + 56, e->attribute, 32);
+	uint8_t const more[14] = {
+		e->crtcAt, e->sequencerAt, e->graphicsAt, e->attributeAt, e->misc, e->feature, e->dacMask, e->fine, (uint8_t) e->s3.advanced, (uint8_t) (e->s3.advanced >> 8),
+		e->s3.dots, e->s3.divider, e->s3.stacked, 0,
+	};
+	memcpy(to + 88, more, sizeof(more));
+	memcpy(to + 102, e->s3.crtc, S3_REGS);
+	memcpy(to + 166, e->s3.sequencer, S3_CLOCK_REGS);
+}
+void pcEgaBack(struct Pc* pc, const uint8_t* from) {
+	struct PcEga* const e = &pc->m.ega;
+	uint32_t const was = rate(e).dots;
+	uint8_t const* const more = from + 88;
+	pcEgaColorBits(pc, more[7] & 1);
+	memcpy(e->crtc, from, 32);
+	memcpy(e->sequencer, from + 32, 8);
+	memcpy(e->graphics, from + 40, 16);
+	memcpy(e->attribute, from + 56, 32);
+	e->attributeAt = more[3] & 0x3f;
+	e->attributeData = 0;
+	e->misc = more[4];
+	e->feature = more[5];
+	e->dacMask = more[6];
+	if (pcHasSvga(pc)) {
+		e->s3.advanced = (uint16_t) (more[8] | more[9] << 8);
+		e->s3.dots = more[10];
+		e->s3.divider = more[11];
+		e->s3.stacked = more[12];
+		memcpy(e->s3.crtc, from + 102, S3_REGS);
+		memcpy(e->s3.sequencer, from + 166, S3_CLOCK_REGS);
+		pcS3Loaded(pc);
+	}
+	e->crtcAt = more[0] & (pcHasSvga(pc) ? 0x7f : 31);
+	e->sequencerAt = more[1] & (pcHasSvga(pc) ? 31 : 15);
+	e->graphicsAt = more[2] & 15;
+	e->part = (uint32_t) ((uint64_t) e->part * rate(e).dots / was);
+	if (pcHasSvga(pc)) {
+		look(pc);
+	}
+}
+
 static bool isAsked(const struct PcEga* e) { return more(e, 0x32) & 0x10 && e->s3.wanted & 1; }
 bool pcEgaInterrupts(const struct Pc* pc) { return (pc->m.ega.crtc[V_SYNC_END] & 0x30) == 0x10 || isAsked(&pc->m.ega); }
 bool pcEgaLine(const struct Pc* pc) {

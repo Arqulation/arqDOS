@@ -128,8 +128,8 @@ it works. The DX2 takes a fast device: about real speed on a Retroid Pocket Clas
    play on it, others stop for a sound card.)
 5. VESA modes. (Done, `src/pc/vesa.c`: version 2.0 of its BIOS, with the window, all of the memory at E0000000h, and the code for protected mode.
    17 modes from 320x200 to 1280x1024 in 256, 32K, 64K or 16M colours, in 2 MB of memory that a PC with 8 MB or more has. A test program
-   draws in each of them both ways and every dot is compared. A picture is taken whole as its sync begins. Not there: the 16-colour and large
-   text modes, and saving the card's state. The S3's own registers are for 7.)
+   draws in each of them both ways and every dot is compared. A picture is taken whole as its sync begins. Since the S3 (7.1) the
+   16-colour modes 102h, 104h and 106h are there too, and the card's state can be kept. Not there: large text modes.)
 
 Check: a protected-mode CPU test program, then games that use DOS extenders.
 
@@ -242,7 +242,13 @@ by default. Our CPU stays the default and the reference, and the core builds and
 
 ## 7. The late DOS PC
 
-1. The S3 Trio64 by its registers, behind the VESA modes, and its drawing engine.
+1. The S3 Trio64 by its registers, behind the VESA modes, and its drawing engine. (Done, `src/pc/s3.c` and `ega.c`, from S3's data book
+   DB014-B: a Trio64 on the local bus with 2 MB, which the VGA's planes are now a part of. Its locks, clocks, windows, whole memory,
+   cursor, and an engine that draws lines, rectangles, copies, patterns, polygons and what the processor gives, by ports or in memory.
+   Our VESA BIOS sets modes by the same registers, so a program that knows an S3 can take over from it. `tests/s3test.c` draws each
+   command with random settings in 8, 16 and 32 bits a dot, and compares every byte of the memory with sums done another way. A VESA driver
+   that sets the registers itself passes its own conformance test on it. The engine takes no time, and which edges of a polygon are drawn
+   is a choice where the data book says nothing. Not there: the video overlay's stream, and memory of more than 2 MB.)
 2. The Pentium at 60 to 200 MHz and the Pentium MMX at 166 to 233, as far as devices keep up: what a CPU can run and how fast it is
    are two options, never one.
 3. The Voodoo Graphics (Voodoo 1), for the DOS games made for it. The Voodoo 2 may come later.

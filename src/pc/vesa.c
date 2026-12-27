@@ -323,9 +323,60 @@ static bool colors(struct Pc* pc) {
 	return true;
 }
 
+// The card's state in a program's memory at ES:BX: with bits of CX its registers, the BIOS's data and the colours, each in 64 bytes' steps.
+// (The S3's registers go with the VGA's)
+enum { REGISTERS = 192, DATA = 64, COLORS = 832 };
+unsigned pcVideoStateSize(unsigned parts) {
+	return (parts & 9 ? REGISTERS : 0) + (parts & 2 ? DATA : 0) + (parts & 4 ? COLORS : 0);
+}
+void pcVideoState(struct Pc* pc, unsigned parts, bool back) {
+	static struct { uint8_t from, count; } const places[] = { { 0x49, 30 }, { 0x84, 7 }, { 0xa8, 4 }, { 0x10, 2 } };
+	uint8_t regs[PC_EGA_KEPT];
+	unsigned at = BX;
+	if (parts & 9) {
+		pcEgaKeep(pc, regs);
+		for (unsigned n = 0; n < sizeof(regs); n++) {
+			if (back) {
+				regs[n] = get8(pc, SEG(X86_ES), at + n);
+			} else {
+				put8(pc, SEG(X86_ES), at + n, regs[n]);
+			}
+		}
+		if (back) {
+			pcEgaBack(pc, regs);
+		}
+		at += REGISTERS;
+	}
+	if (parts & 2) {
+		unsigned past = at;
+		for (unsigned n = 0; n < sizeof(places) / sizeof(*places); n++) {
+			for (unsigned byte = 0; byte < places[n].count; byte++, past++) {
+				if (back) {
+					setBda8(pc, places[n].from + byte, get8(pc, SEG(X86_ES), past));
+				} else {
+					put8(pc, SEG(X86_ES), past, bda8(pc, places[n].from + byte));
+				}
+			}
+		}
+		at += DATA;
+	}
+	if (parts & 4) {
+		if (back) {
+			pcBoardOut(pc, 0x3c8, 0);
+		}
+		for (unsigned n = 0; n < 768; n++) {
+			if (back) {
+				pcBoardOut(pc, 0x3c9, get8(pc, SEG(X86_ES), at + n));
+			} else {
+				put8(pc, SEG(X86_ES), at + n, pc->m.ega.dac[n / 3][n % 3]);
+			}
+		}
+	}
+}
+
 void pcVesa(struct Pc* pc) {
 	unsigned const is = pcSvgaMode(pc);
-	if (!pcHasSvga(pc) || AL > 10 || AL == 4) {
+	if (!pcHasSvga(pc) || AL > 10) {
 		if (pcHasSvga(pc)) {
 			AX = 0x014f;
 		}
@@ -337,12 +388,20 @@ void pcVesa(struct Pc* pc) {
 	case 1: done = describeMode(pc); break;
 	case 2: done = setMode(pc); break;
 	case 3: BX = is ? (uint16_t) (pcSvgaModes[is].number | (get(pc, 0x58) & 0x10 ? 0x4000 : 0)) : bda8(pc, 0x49); break;
+	case 4:
+		done = DL < 3;
+		if (!DL) {
+			BX = (uint16_t) (pcVideoStateSize(CX) / 64);
+		} else if (done) {
+			pcVideoState(pc, CX, DL == 2);
+		}
+		break;
 	case 5:
 		done = is && !BL && BH < 2;
 		if (done && BH) {
 			DX = get(pc, 0x6a) & 0x3f;
 		} else if (done) {
-			done = DX < PC_VRAM_SIZE >> 16;
+			done = DL < PC_VRAM_SIZE >> 16;    // (programs leave anything in DH)
 			if (done) {
 				crtc(pc, 0x6a, DL);
 			}

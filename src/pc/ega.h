@@ -54,6 +54,10 @@ unsigned pcSvgaMode(const struct Pc* pc);   // which it is in, 0 none
 void pcVesaLeave(struct Pc* pc);         // for one of the VGA's
 
 void pcEgaColorBits(struct Pc* pc, bool fine);
+// The registers for a program to keep, all but the colours
+enum { PC_EGA_KEPT = 192 };
+void pcEgaKeep(const struct Pc* pc, uint8_t* to);
+void pcEgaBack(struct Pc* pc, const uint8_t* from);
 // Where the processor finds that memory, if all of that is there: the index in the PC's memory array
 bool pcSvgaAt(const struct Pc* pc, uint32_t address, unsigned size, uint32_t* at);
 void pcEgaPower(struct Pc* pc);

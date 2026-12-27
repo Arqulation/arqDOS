@@ -433,6 +433,39 @@ int main(void) {
 		}
 		CHECK(!wrong);
 	}
+	// The card's state, kept by the BIOS and given back: the picture is the same
+	for (unsigned way = 0; way < 2; way++) {
+		static uint32_t was[640 * 480];
+		static uint8_t dots[640 * 480];
+		video(0x4f02, 0x101, 0, 0);
+		for (unsigned at = 0; at < 640 * 480; at++) {
+			memory()[at] = dots[at] = (uint8_t) rnd();
+		}
+		for (unsigned n = 0; n < 256; n++) {
+			pcBoardOut(pc, 0x3c8, (uint8_t) n);
+			pcBoardOut(pc, 0x3c9, rnd() & 63), pcBoardOut(pc, 0x3c9, rnd() & 63), pcBoardOut(pc, 0x3c9, rnd() & 63);
+		}
+		video(0x4f05, 0, 0, 0xf107);
+		pcRunFrame(pc), pcRunFrame(pc);
+		memcpy(was, pc->picture, sizeof(was));
+		pc->m.cpu.s[X86_ES] = 0x6000, pc->m.cpu.base[X86_ES] = 0x60000;
+		way ? video(0x1c00, 0, 7, 0) : video(0x4f04, 0, 15, 0);
+		CHECK(way ? AL == 0x1c : AX == 0x4f);
+		CHECK(BX == 17);
+		way ? video(0x1c01, 0x100, 7, 0) : video(0x4f04, 0x100, 15, 1);
+		video(3, 0, 0, 0);
+		pcRunFrame(pc);
+		CHECK(!pcSvgaMode(pc));
+		way ? video(0x1c02, 0x100, 7, 0) : video(0x4f04, 0x100, 15, 2);
+		video(0x4f05, 0x100, 0, 0);
+		CHECK(DX == 7 && crtcIs(0x31) & 1);
+		pcRunFrame(pc), pcRunFrame(pc), pcRunFrame(pc);
+		CHECK(pc->width == 640 && pc->height == 480);
+		// (Mode 3 wrote its text and font over some of the memory, as on the card)
+		memcpy(memory(), dots, sizeof(dots));
+		pcRunFrame(pc), pcRunFrame(pc);
+		CHECK(!memcmp(pc->picture, was, sizeof(was)));
+	}
 	// The sync's own flag, and its interrupt
 	out(0x42e8, 0x000f);
 	CHECK(!(in(0x42e8) & 1));

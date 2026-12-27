@@ -109,6 +109,8 @@ void pcCardRom(uint8_t* rom);                        // the EGA's: its fonts, an
 // vesa.c
 void pcVesa(struct Pc* pc);                         // INT 10h, function 4Fh
 void pcVesaRom(uint8_t* rom);
+unsigned pcVideoStateSize(unsigned parts);
+void pcVideoState(struct Pc* pc, unsigned parts, bool back);
 // xms.c
 void pcXmsStart(struct Pc* pc);
 void pcXmsLoaded(struct Pc* pc);

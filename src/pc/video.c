@@ -1030,6 +1030,16 @@ void pcVideo(struct Pc* pc) {
 		}
 		break;
 	case 0x13: writeString(pc); break;
+	case 0x1c:
+		if (pcHasVga(pc) && AL < 3 && CX & 7) {
+			if (!AL) {
+				BX = (uint16_t) (pcVideoStateSize(CX & 7) / 64);
+			} else {
+				pcVideoState(pc, CX & 7, AL == 2);
+			}
+			AL = 0x1c;
+		}
+		break;
 	case 0x4f: pcVesa(pc); break;
 	default: break;
 	}
