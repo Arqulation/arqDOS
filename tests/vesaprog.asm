@@ -49,11 +49,15 @@ next:	mov cx, [gs:si]
 	jz near over
 	dec cx
 	add si, 2
+	push ds
+	pop es
 	mov ax, 4f01h
 	mov di, mode
 	int 10h
 	cmp ax, 4fh
 	jne bad
+	cmp byte [mode + 25], 4		; planes
+	je next
 	; through the window
 	mov bx, cx
 	mov ax, 4f02h

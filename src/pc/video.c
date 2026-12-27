@@ -90,18 +90,18 @@ static void setColor(struct Pc* pc, uint8_t color) {
 
 // Mode 13h's bytes, four planes' in turn
 static uint8_t* linear(struct Pc* pc, uint32_t offset) {
-	uint32_t const at = PC_EGA + (offset & 0xfffc) * 4 + (offset & 3);
+	uint32_t const at = pcPlanesAt(pc) + (offset & 0xfffc) * 4 + (offset & 3);
 	pcTouch(pc, at);
 	return pc->ram + at;
 }
 
-static uint32_t inEga(uint32_t offset) { return PC_EGA + (offset & 0xffff) * 4; }
+static uint32_t inEga(const struct Pc* pc, uint32_t offset) { return pcPlanesAt(pc) + (offset & 0xffff) * 4; }
 
 // Characters' dots put in the second plane, where each has room for 32 lines
 static void loadFont(struct Pc* pc, uint16_t segment, uint16_t offset, unsigned first, unsigned count, unsigned high, unsigned block) {
 	for (unsigned n = 0; n < count && first + n < 256; n++) {
 		for (unsigned line = 0; line < high && line < 32; line++) {
-			uint32_t const at = inEga((block & 3) << 14 | (pcHasVga(pc) ? block >> 2 & 1 : 0) << 13 | (first + n) << 5 | line) + 2;
+			uint32_t const at = inEga(pc, (block & 3) << 14 | (pcHasVga(pc) ? block >> 2 & 1 : 0) << 13 | (first + n) << 5 | line) + 2;
 			pc->ram[at] = get8(pc, segment, offset + n * high + line);
 			pcTouch(pc, at);
 		}
@@ -266,7 +266,7 @@ static void setEgaMode(struct Pc* pc, uint8_t mode, bool keep) {
 	uint16_t const font = tall == 16 ? FULL_AT : tall == 14 ? TALL_AT : LOW_AT;
 	pc->m.ega.attributeData = 0;
 	pcBoardOut(pc, 0x3c0, 0);
-	pcEgaSvga(pc, 0, false);
+	pcVesaLeave(pc);
 	pcBoardOut(pc, 0x3c4, 0);
 	pcBoardOut(pc, 0x3c5, 1);
 	for (uint8_t n = 0; n < 4; n++) {
@@ -302,7 +302,7 @@ static void setEgaMode(struct Pc* pc, uint8_t mode, bool keep) {
 	}
 	if (!keep) {
 		uint32_t const blank = text ? 0x0720 : 0;
-		for (uint32_t at = PC_EGA; at < PC_EGA + PC_EGA_SIZE; at += 4) {
+		for (uint32_t at = pcPlanesAt(pc), end = at + PC_EGA_SIZE; at < end; at += 4) {
 			memcpy(pc->ram + at, &blank, 4);
 			pcTouch(pc, at);
 		}
@@ -445,12 +445,12 @@ static uint32_t dots(uint32_t cell, unsigned line) { return cell + (line >> 1) *
 // The four planes at once, without the registers a program may have changed
 static uint32_t planes(const struct Pc* pc, uint32_t offset) {
 	uint32_t data;
-	memcpy(&data, pc->ram + inEga(offset), 4);
+	memcpy(&data, pc->ram + inEga(pc, offset), 4);
 	return data;
 }
 static void setPlanes(struct Pc* pc, uint32_t offset, uint32_t data) {
-	memcpy(pc->ram + inEga(offset), &data, 4);
-	pcTouch(pc, inEga(offset));
+	memcpy(pc->ram + inEga(pc, offset), &data, 4);
+	pcTouch(pc, inEga(pc, offset));
 }
 
 static uint8_t glyph(const struct Pc* pc, uint8_t character, unsigned line) {

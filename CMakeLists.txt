@@ -29,7 +29,7 @@ if(NOT EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/arqulators/CMakeLists.txt)
 endif()
 add_subdirectory(arqulators)
 
-add_library(arq_dos STATIC src/pc/pc.c src/pc/board.c src/pc/cga.c src/pc/ega.c src/pc/herc.c src/pc/font.c src/pc/speaker.c src/pc/sound.c src/pc/level.c src/pc/gus.c src/pc/mpu.c
+add_library(arq_dos STATIC src/pc/pc.c src/pc/board.c src/pc/cga.c src/pc/ega.c src/pc/s3.c src/pc/herc.c src/pc/font.c src/pc/speaker.c src/pc/sound.c src/pc/level.c src/pc/gus.c src/pc/mpu.c
 	src/pc/bios.c src/pc/video.c src/pc/vesa.c src/pc/dos.c src/pc/disk.c src/pc/shell.c src/pc/xms.c src/pc/ems.c src/pc/mouse.c src/pc/cd.c src/pc/fat.c src/pc/floppy.c)
 target_link_libraries(arq_dos PUBLIC arqulators-x86 arqulators-emit arqulators-intelio arqulators-mc6845 arqulators-sn76489 arqulators-opl4 arqulators-gm arqulators-mt32 arqulators-disc)
 target_include_directories(arq_dos PUBLIC src)
@@ -123,6 +123,9 @@ add_test(NAME hard COMMAND hardtest)
 add_executable(vesatest tests/vesatest.c)
 target_link_libraries(vesatest arq_dos)
 add_test(NAME vesa COMMAND vesatest)
+add_executable(s3test tests/s3test.c)
+target_link_libraries(s3test arq_dos)
+add_test(NAME s3 COMMAND s3test)
 add_executable(emstest tests/emstest.c)
 target_link_libraries(emstest arq_dos)
 add_test(NAME ems COMMAND emstest)

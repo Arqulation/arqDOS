@@ -95,7 +95,7 @@ static void memory(void) {
 		}
 	}
 	for (unsigned n = 0; n < 256; n++) {
-		CHECK(pc->ram[PC_EGA + n] == planes[n & 3][n >> 2]);
+		CHECK(pc->ram[pcPlanesAt(pc) + n] == planes[n & 3][n >> 2]);
 	}
 	// In text the even bytes are the first plane's and the odd the second's, 32 KB of them
 	video(0x0003, 0, 0, 0);
@@ -104,7 +104,7 @@ static void memory(void) {
 	}
 	for (unsigned n = 0; n < 0x8000; n++) {
 		CHECK(pcRead8(pc, 0xb8000 + n) == (uint8_t) (n * 7 >> 3));
-		CHECK(pc->ram[PC_EGA + (n & ~1u) * 4 + (n & 1)] == (uint8_t) (n * 7 >> 3));
+		CHECK(pc->ram[pcPlanesAt(pc) + (n & ~1u) * 4 + (n & 1)] == (uint8_t) (n * 7 >> 3));
 	}
 	CHECK(pcRead8(pc, 0xa0000) == 0xff && pcRead8(pc, 0xb0000) == 0xff);
 	set(0x3c4, 0, 3);
@@ -133,7 +133,7 @@ static uint32_t planar(unsigned x, unsigned y) {
 	x = (x >> shift) + pan;
 	unsigned color = 0;
 	for (unsigned p = 0; p < 4; p++) {
-		color |= (unsigned) (pc->ram[PC_EGA + ((at + (x >> 3)) & 0xffff) * 4 + p] >> (7 - (x & 7)) & 1) << p;
+		color |= (unsigned) (pc->ram[pcPlanesAt(pc) + ((at + (x >> 3)) & 0xffff) * 4 + p] >> (7 - (x & 7)) & 1) << p;
 	}
 	return colors16[color];
 }
@@ -164,8 +164,8 @@ static void pictures(void) {
 		video(modes[n], 0, 0, 0);
 		CHECK(bda8(pc, 0x49) == modes[n]);
 		for (unsigned at = 0; at < PC_EGA_SIZE; at++) {
-			pc->ram[PC_EGA + at] = (uint8_t) rnd();
-			pcTouch(pc, PC_EGA + at);
+			pc->ram[pcPlanesAt(pc) + at] = (uint8_t) rnd();
+			pcTouch(pc, pcPlanesAt(pc) + at);
 		}
 		stride = n ? 80 : 40, shift = !n, startAt = pan = 0, split = 511;
 		unsigned const height = n == 2 ? 350 : 200;

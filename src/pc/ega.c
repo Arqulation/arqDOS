@@ -1,7 +1,8 @@
 /* Copyright (c) 2026 Magnominus
  *
  * SPDX-License-Identifier: GPL-2.0-or-later */
-// The Enhanced Graphics Adapter and the VGA, from IBM's Technical References, a character at a time. Where the picture lies on the screen isn't
+// The Enhanced Graphics Adapter and the VGA, from IBM's Technical References, a character at a time, and the pictures of the S3 Trio64
+// (s3.c), whole. Where the picture lies on the screen isn't
 // followed: what is displayed is in its middle, with the border's colour around it.
 //
 // Where the manual contradicts itself or the values IBM gives for its modes, those values decide: the page bit of 3C2h, the
@@ -19,62 +20,58 @@
 enum {
 	TOTAL = 0, DISPLAYED = 1, V_TOTAL = 6, OVERFLOW = 7, PRESET = 8, ROW_LINES = 9, CURSOR_START = 10, CURSOR_END = 11, START = 12,
 	CURSOR = 14, V_SYNC = 16, V_SYNC_END = 17, V_DISPLAYED = 18, OFFSET = 19, UNDERLINE = 20, MODE = 23, COMPARE = 24,
-	START_HIGH = 0x69, BANK = 0x6a,
 	PALETTE = 16, OVERSCAN = 17, PLANES = 18, PAN = 19, SELECT = 20,
 	LINES_LOW = 200,
 };
 
-// The VESA modes', at 60 pictures a second or, with up to 400 lines, 70. (153h, 320x200 with a memory all in one, is a number of our own)
-struct PcSvgaMode const pcSvgaModes[PC_SVGA_MODES + 1] = {
-	{ 0 },
-	{ 0x100, 640, 400, 8, 0, 11077, 6300, 800, 449, 412 },
-	{ 0x101, 640, 480, 8, 0, 11077, 6300, 800, 525, 490 },
-	{ 0x103, 800, 600, 8, 0, 176, 63, 1056, 628, 601 },
-	{ 0x105, 1024, 768, 8, 0, 286, 63, 1344, 806, 771 },
-	{ 0x107, 1280, 1024, 8, 0, 264, 35, 1688, 1066, 1025 },
-	{ 0x10d, 320, 200, 15, 1, 11077, 6300, 800, 449, 412 },
-	{ 0x10e, 320, 200, 16, 1, 11077, 6300, 800, 449, 412 },
-	{ 0x10f, 320, 200, 32, 1, 11077, 6300, 800, 449, 412 },
-	{ 0x110, 640, 480, 15, 0, 11077, 6300, 800, 525, 490 },
-	{ 0x111, 640, 480, 16, 0, 11077, 6300, 800, 525, 490 },
-	{ 0x112, 640, 480, 32, 0, 11077, 6300, 800, 525, 490 },
-	{ 0x113, 800, 600, 15, 0, 176, 63, 1056, 628, 601 },
-	{ 0x114, 800, 600, 16, 0, 176, 63, 1056, 628, 601 },
-	{ 0x115, 800, 600, 32, 0, 176, 63, 1056, 628, 601 },
-	{ 0x116, 1024, 768, 15, 0, 286, 63, 1344, 806, 771 },
-	{ 0x117, 1024, 768, 16, 0, 286, 63, 1344, 806, 771 },
-	{ 0x153, 320, 200, 8, 1, 11077, 6300, 800, 449, 412 },
-};
-static inline struct PcSvgaMode const* modeOf(const struct PcEga* e) { return &pcSvgaModes[e->svga]; }
+static inline unsigned more(const struct PcEga* e, unsigned reg) { return e->s3.crtc[reg - S3_VGA]; }
+static inline bool isDoubled(const struct PcEga* e) { return more(e, 0x67) >> 4 == 1; }   // two dots to a clock
+// The bits of a dot that is in one place, 0 with planes
+static inline unsigned bits(const struct PcEga* e) {
+	switch (more(e, 0x67) >> 4) {
+	case 3: return 15;
+	case 5: return 16;
+	case 13: return 32;
+	default: return more(e, 0x3a) & 0x10 ? 8 : 0;
+	}
+}
 
 // The clocks a dot can have, as fractions of the crystal's: that itself, the EGA's 16.257 MHz, and the VGA's 25.175 and 28.322
 struct Rate { uint32_t dots, clocks; };
 static inline struct Rate rate(const struct PcEga* e) {
-	if (e->svga) {
-		return (struct Rate) { modeOf(e)->dots, modeOf(e)->clocks };
+	if (e->s3.dots && (e->misc & 12) == 12) {
+		unsigned const half = e->s3.sequencer[0x15 - S3_CLOCKS] & 0x10 && !isDoubled(e);
+		return (struct Rate) { e->s3.dots, (e->s3.divider & 0x3fu) << (e->s3.divider >> 6) << half };
 	}
 	static struct Rate const rates[4] = { { 1, 1 }, { 59609, 52500 }, { 11077, 6300 }, { 155771, 78750 } };
 	return rates[e->vga << 1 | ((e->misc >> 2 & 3) == 1)];
 }
 
 static inline unsigned pair(const uint8_t* regs, unsigned at) { return (unsigned) regs[at] << 8 | regs[at + 1]; }
-// The counts of lines have their ninth bits in one register, and the VGA's their tenth
-static inline unsigned count(const struct PcEga* e, unsigned reg, unsigned bit, unsigned tenth) {
+// The counts of lines have their ninth bits in one register, and the VGA's their tenth, and the S3's an eleventh
+static inline unsigned count(const struct PcEga* e, unsigned reg, unsigned bit, unsigned tenth, unsigned last) {
 	unsigned const over = e->crtc[OVERFLOW];
-	return e->crtc[reg] | (over >> bit & 1) << 8 | (e->vga ? over >> tenth & 1 : 0) << 9;
+	return e->crtc[reg] | (over >> bit & 1) << 8 | (e->vga ? over >> tenth & 1 : 0) << 9 | (more(e, 0x5e) >> last & 1) << 10;
 }
-static inline unsigned halved(const struct PcEga* e) { return !e->svga && e->crtc[MODE] >> 2 & 1; }
-static inline unsigned lines(const struct PcEga* e) { return e->svga ? modeOf(e)->down : (count(e, V_TOTAL, 0, 5) + 2) << halved(e); }
-static inline unsigned displayed(const struct PcEga* e) { return e->svga ? (unsigned) modeOf(e)->height << modeOf(e)->twice : (count(e, V_DISPLAYED, 1, 6) + 1) << halved(e); }
-static inline unsigned syncLine(const struct PcEga* e) { return e->svga ? modeOf(e)->sync : count(e, V_SYNC, 2, 7) << halved(e); }
+static inline unsigned halved(const struct PcEga* e) { return e->crtc[MODE] >> 2 & 1; }
+static inline unsigned lines(const struct PcEga* e) { return (count(e, V_TOTAL, 0, 5, 0) + 2) << halved(e); }
+static inline unsigned displayed(const struct PcEga* e) { return (count(e, V_DISPLAYED, 1, 6, 1) + 1) << halved(e); }
+static inline unsigned syncLine(const struct PcEga* e) { return count(e, V_SYNC, 2, 7, 4) << halved(e); }
 static inline unsigned splitLine(const struct PcEga* e) {
-	return e->crtc[COMPARE] | (e->crtc[OVERFLOW] >> 4 & 1u) << 8 | (e->vga ? e->crtc[ROW_LINES] >> 6 & 1u : 0) << 9;
+	return e->crtc[COMPARE] | (e->crtc[OVERFLOW] >> 4 & 1u) << 8 | (e->vga ? e->crtc[ROW_LINES] >> 6 & 1u : 0) << 9 | (more(e, 0x5e) >> 6 & 1) << 10;
 }
-static inline unsigned across(const struct PcEga* e) { return e->svga ? modeOf(e)->across / 8u : e->crtc[TOTAL] + (e->vga ? 5u : 2u); }   // the characters of a whole line
+static inline unsigned counts(const struct PcEga* e) { return more(e, 0x43) >> 7; }   // twice the characters
+static inline unsigned across(const struct PcEga* e) {   // the characters of a whole line
+	return ((e->crtc[TOTAL] | (more(e, 0x5d) & 1) << 8) + (e->vga ? 5u : 2u)) << counts(e);
+}
 static inline unsigned wide(const struct PcEga* e) { return 1u + (e->sequencer[1] >> 3 & 1); }         // a dot is
-static inline unsigned characterDots(const struct PcEga* e) { return e->svga ? 8 : (e->sequencer[1] & 1 ? 8 : 9) * wide(e); }
+// (With 15 or 16 bits a dot, a character is what it is with 8: eight bytes)
+static inline unsigned characterDots(const struct PcEga* e) {
+	unsigned const each = bits(e);
+	return (each == 15 || each == 16 ? 4 : each || e->sequencer[1] & 1 ? 8 : 9) * wide(e);
+}
 // The characters displayed in a line, less one
-static inline unsigned lastShown(const struct PcEga* e) { return e->svga ? ((unsigned) modeOf(e)->width << modeOf(e)->twice) / 8 - 1 : e->crtc[DISPLAYED]; }
+static inline unsigned lastShown(const struct PcEga* e) { return ((e->crtc[DISPLAYED] | (more(e, 0x5d) >> 1 & 1) << 8) + 1u) * (1 + counts(e)) - 1; }
 // A character's dots on the screen. (The EGA's ninth is only a monochrome display's)
 static inline unsigned width(const struct PcEga* e) { return e->vga ? characterDots(e) : 8 * wide(e); }
 // The display tells its sizes apart by the syncs' polarities
@@ -135,7 +132,7 @@ static inline uint8_t colorOf(const struct PcEga* e, unsigned dot) {
 
 // Some characters of a line, all with the registers as they are
 static void characters(struct Pc* pc, struct PcEga* e, unsigned y, unsigned column, unsigned past) {
-	uint8_t const* const memory = pc->ram + PC_EGA;
+	uint8_t const* const memory = pc->ram + pcPlanesAt(pc);
 	uint8_t const mode = e->crtc[MODE], under = e->vga ? e->crtc[UNDERLINE] : 0, control = e->attribute[PALETTE];
 	unsigned const reach = e->sequencer[4] & 2 ? 0xffff : 0x3fff, slow = under & 0x20 ? 2 : mode >> 3 & 1;
 	unsigned const base = e->row + (e->vga && !isPinned(e) ? e->crtc[PRESET] >> 5 & 3 : 0), cursor = pair(e->crtc, CURSOR);
@@ -315,45 +312,95 @@ static void setColor(struct Pc* pc, const uint8_t* rgb) {
 	pcTouch(pc, to + sizeof(change) - 1);
 }
 
-// A picture of the modes of more, whole as its sync begins: a program that changes it before then isn't seen at it
+static uint32_t highColor(unsigned c, unsigned bits) {
+	unsigned const more = bits == 16;
+	uint32_t const red = c >> (10 + more) & 31, green = more ? c >> 5 & 63 : (c >> 5 & 31) << 1 | (c >> 9 & 1), blue = c & 31;
+	return (red << 3 | red >> 2) << 16 | (green << 2 | green >> 4) << 8 | (blue << 3 | blue >> 2);
+}
+
+// From a line to the next, in bytes of all the planes
+static uint32_t pitchOf(const struct PcEga* e) {
+	unsigned const high = more(e, 0x51) >> 4 & 3, offset = e->crtc[OFFSET] | (high ? high : more(e, 0x43) >> 2 & 1) << 8;
+	return bits(e) || more(e, 0x31) & 8 || e->crtc[UNDERLINE] & 0x40 ? offset * 8 : offset * (e->crtc[MODE] & 0x40 ? 8 : 16);
+}
+
+// The S3's own cursor: 64 dots of 64 rows, by the words two bits for each. (Without a colour of its own, a dot can be the screen's turned over)
+static void showCursor(const struct Pc* pc, const struct PcEga* e, unsigned y, unsigned wide, unsigned bits, const uint32_t* colors, uint32_t* line) {
+	int const top = (int) ((more(e, 0x48) & 7) << 8 | more(e, 0x49)), left = (int) ((more(e, 0x46) & 7) << 8 | more(e, 0x47));
+	unsigned const row = y - (unsigned) top + (more(e, 0x4f) & 63), first = more(e, 0x4e) & 63;
+	if (!(more(e, 0x45) & 1) || !(e->s3.advanced & 1) || (int) y < top || row > 63) {
+		return;
+	}
+	uint8_t const* const from = pc->ram + pcVram(pc) + ((((more(e, 0x4c) & 15) << 8 | more(e, 0x4d)) << 10 | row << 4) & (PC_VRAM_SIZE - 1));
+	uint32_t shown[2];
+	for (unsigned n = 0; n < 2; n++) {
+		uint8_t const* const c = e->s3.stack[n];
+		shown[n] = bits == 32 ? c[0] | (uint32_t) c[1] << 8 | (uint32_t) c[2] << 16 : bits > 8 ? highColor(c[0] | (unsigned) c[1] << 8, bits) : colors[c[0]];
+	}
+	for (unsigned n = first; n < 64 && (unsigned) left + n - first < wide; n++) {
+		unsigned const at = (n >> 4) * 4 + (n >> 3 & 1), bit = 7 - (n & 7);
+		bool const keep = from[at] >> bit & 1, other = from[at + 2] >> bit & 1;
+		uint32_t* const dot = line + left + n - first;
+		if (more(e, 0x55) & 0x10) {
+			*dot = keep ? shown[!other] : *dot;
+		} else {
+			*dot = !keep ? shown[!other] : other ? *dot ^ 0xffffff : *dot;
+		}
+	}
+}
+
+// A picture of more than a VGA's, whole as its sync begins: a program that changes it before then isn't seen at it
 static void showSvga(struct Pc* pc) {
 	struct PcEga* const e = &pc->m.ega;
-	struct PcSvgaMode const* const mode = modeOf(e);
-	unsigned const wide = mode->width, twice = mode->twice, each = (mode->bits + 7u) / 8;
+	unsigned const each = bits(e), bytes = (each + 7) / 8, characters = lastShown(e) + 1;
+	unsigned const dots = characters * (each == 15 || each == 16 ? 4 : 8), twice = wide(e) - 1, all = displayed(e);
+	unsigned const across = dots << twice < PC_PICTURE_WIDTH ? dots : (unsigned) PC_PICTURE_WIDTH >> twice, down = all < PC_PICTURE_HEIGHT ? all : PC_PICTURE_HEIGHT;
+	unsigned const rowLines = ((e->crtc[ROW_LINES] & 31) + 1u) << (e->crtc[ROW_LINES] >> 7) << halved(e), split = splitLine(e) << halved(e);
+	bool const off = !(e->attributeAt & 0x20) || e->sequencer[1] & 0x20;
+	uint32_t const pitch = pitchOf(e);
 	uint8_t const* const from = pc->ram + pcVram(pc);
 	uint32_t colors[256];
-	for (unsigned n = 0; n < 256 && each == 1; n++) {
-		uint8_t const* const c = e->dac[n & e->dacMask];
+	for (unsigned n = 0; n < 256 && each <= 8; n++) {
+		uint8_t const* const c = e->dac[(each ? n : colorOf(e, n & 15)) & e->dacMask];
 		colors[n] = e->fine ? (uint32_t) c[0] << 16 | (uint32_t) c[1] << 8 | c[2] : eightBits(c);
 	}
-	pc->width = wide << twice;
-	pc->height = (unsigned) mode->height << twice;
+	pc->width = across << twice;
+	pc->height = down;
 	uint32_t line[PC_PICTURE_WIDTH];
-	for (unsigned y = 0; y < mode->height; y++) {
-		uint32_t at = (e->start + y * (uint32_t) e->pitch) & (PC_VRAM_SIZE - 1);
-		for (unsigned x = 0; x < wide; x++, at = (at + each) & (PC_VRAM_SIZE - 1)) {
-			if (each == 1) {
-				line[x] = colors[from[at]];
-				continue;
-			}
-			uint32_t const c = from[at] | (uint32_t) from[(at + 1) & (PC_VRAM_SIZE - 1)] << 8;
-			if (each == 4) {
-				line[x] = c | (uint32_t) from[(at + 2) & (PC_VRAM_SIZE - 1)] << 16;
-			} else {
-				unsigned const more = mode->bits == 16;
-				uint32_t const red = c >> (10 + more) & 31, green = more ? c >> 5 & 63 : (c >> 5 & 31) << 1 | (c >> 9 & 1), blue = c & 31;
-				line[x] = (red << 3 | red >> 2) << 16 | (green << 2 | green >> 4) << 8 | (blue << 3 | blue >> 2);
-			}
-		}
-		uint32_t* const to = pc->picture + (y << twice) * pc->width;
-		if (!twice) {
-			memcpy(to, line, wide * sizeof(*line));
+	for (unsigned y = 0; y < down; y++) {
+		uint32_t* const to = pc->picture + y * pc->width;
+		bool const below = y > split;
+		unsigned const row = (below ? y - split - 1 : y) / rowLines;
+		if (y && !more(e, 0x45) && below == (y - 1 > split) && (below ? y - split - 2 : y - 1) / rowLines == row) {
+			memcpy(to, to - pc->width, pc->width * sizeof(*to));
 			continue;
 		}
-		for (unsigned x = 0; x < wide; x++) {
+		uint32_t at = ((below ? 0 : e->start) + row * pitch) & (PC_VRAM_SIZE - 1);
+		if (off) {
+			memset(line, 0, sizeof(line));
+		} else if (!each) {
+			for (unsigned x = 0; x < across; x += 8, at = (at + 4) & (PC_VRAM_SIZE - 1)) {
+				uint64_t const eight = spread(from[at]) | spread(from[at + 1]) << 1 | spread(from[at + 2]) << 2 | spread(from[at + 3]) << 3;
+				for (unsigned n = 0; n < 8; n++) {
+					line[x + n] = colors[eight >> 8 * n & e->attribute[PLANES] & 15];
+				}
+			}
+		} else {
+			for (unsigned x = 0; x < across; x++, at = (at + bytes) & (PC_VRAM_SIZE - 1)) {
+				line[x] = bytes == 1 ? colors[from[at]] : bytes == 2 ? highColor(from[at] | (unsigned) from[at + 1] << 8, each) :
+					from[at] | (uint32_t) from[at + 1] << 8 | (uint32_t) from[at + 2] << 16;
+			}
+		}
+		if (each && !off) {
+			showCursor(pc, e, y, across, each, colors, line);
+		}
+		if (!twice) {
+			memcpy(to, line, across * sizeof(*line));
+			continue;
+		}
+		for (unsigned x = 0; x < across; x++) {
 			to[2 * x] = to[2 * x + 1] = line[x];
 		}
-		memcpy(to + pc->width, to, pc->width * sizeof(*to));
 	}
 }
 
@@ -420,7 +467,9 @@ static void sync(struct Pc* pc, bool real) {
 	e->period = e->steady ? (uint32_t) apart : PC_FRAME_CLOCKS;
 	e->synced = e->run;
 	e->next = (uint16_t) pair(e->crtc, START);
-	e->start = ((uint32_t) e->startHigh << 16 | e->next) * 4 & (PC_VRAM_SIZE - 1);
+	unsigned const high = more(e, 0x69) & 15;
+	e->start = ((high ? high : (more(e, 0x31) >> 4 & 3) | (more(e, 0x51) & 3) << 2) << 16 | e->next) * 4 & (PC_VRAM_SIZE - 1);
+	e->s3.events |= 1;
 	e->frames++;
 	e->below = 0;
 	e->pending |= e->crtc[V_SYNC_END] >> 4 & 1;
@@ -457,7 +506,7 @@ static void nextLine(struct Pc* pc) {
 	if (e->line == at) {
 		e->vsync = 1;
 		sync(pc, true);
-	} else if (e->vsync && (e->svga ? e->line - at > 2 : (e->line >> half & 15) == (e->crtc[V_SYNC_END] & 15))) {
+	} else if (e->vsync && (e->line >> half & 15) == (e->crtc[V_SYNC_END] & 15)) {
 		e->vsync = 0;
 	}
 }
@@ -495,23 +544,21 @@ void pcEgaRun(struct Pc* pc, uint64_t to) {
 static inline bool isChained(const struct PcEga* e) { return e->vga && e->sequencer[4] & 8; }
 
 bool pcSvgaAt(const struct Pc* pc, uint32_t address, unsigned size, uint32_t* at) {
-	struct PcEga const* const e = &pc->m.ega;
+	struct PcS3 const* const s = &pc->m.ega.s3;
 	uint32_t place;
-	if (!e->svga) {
-		return false;
-	}
-	if (address - 0xa0000 <= 0x10000 - size) {
-		place = (uint32_t) e->bank << 16 | (address & 0xffff);
-	} else if (e->linear && address - PC_LINEAR <= PC_VRAM_SIZE - size) {
-		place = address - PC_LINEAR;
+	if (s->linearSize && address - s->linear <= s->linearSize - size) {
+		place = s->linearFirst + (address - s->linear);
+	} else if (s->windowed && !s->mapped && address - 0xa0000 <= 0x10000 - size) {
+		place = s->window + (address & 0xffff);
 	} else {
 		return false;
 	}
-	*at = pcVram(pc) + place;
+	*at = pcVram(pc) + (place & (PC_VRAM_SIZE - 1));
 	return true;
 }
 
-static bool decode(const struct PcEga* e, uint32_t address, uint32_t* at) {
+static bool decode(const struct Pc* pc, uint32_t address, uint32_t* at) {
+	struct PcEga const* const e = &pc->m.ega;
 	static struct { uint32_t base, size; } const places[4] = { { 0xa0000, 0x20000 }, { 0xa0000, 0x10000 }, { 0xb0000, 0x8000 }, { 0xb8000, 0x8000 } };
 	unsigned const place = e->graphics[6] >> 2 & 3;
 	uint32_t offset = address - places[place].base;
@@ -524,7 +571,8 @@ static bool decode(const struct PcEga* e, uint32_t address, uint32_t* at) {
 		// (The odd bytes are other planes', and the lowest bit comes from above)
 		offset = (offset & ~1u) | (place ? !(e->misc & 0x20) : offset >> 16);
 	}
-	*at = PC_EGA + (offset & (e->sequencer[4] & 2 ? 0xffff : 0x3fff)) * 4;
+	offset = (offset & (e->sequencer[4] & 2 ? 0xffff : 0x3fff)) * 4;
+	*at = pcPlanesAt(pc) + (e->s3.window ? (offset + e->s3.window) & (PC_VRAM_SIZE - 1) : offset);
 	return true;
 }
 
@@ -541,10 +589,13 @@ static inline void put(const struct Pc* pc, uint32_t at, uint32_t data) {
 uint8_t pcEgaRead(const struct Pc* pc, uint32_t address) {
 	struct PcEga const* const e = &pc->m.ega;
 	uint32_t at;
+	if (e->s3.mapped && address - 0xa0000 < 0x10000) {
+		return pcS3Read((struct Pc*) (uintptr_t) pc, address & 0xffff);
+	}
 	if (pcSvgaAt(pc, address, 1, &at)) {
 		return pc->ram[at];
 	}
-	if (!decode(e, address, &at)) {
+	if (!decode(pc, address, &at)) {
 		return 0xff;
 	}
 	uint32_t const data = get(pc, at);
@@ -560,12 +611,16 @@ uint8_t pcEgaRead(const struct Pc* pc, uint32_t address) {
 void pcEgaWrite(struct Pc* pc, uint32_t address, uint8_t data) {
 	struct PcEga const* const e = &pc->m.ega;
 	uint32_t at;
+	if (e->s3.mapped && address - 0xa0000 < 0x10000) {
+		pcS3Write(pc, address & 0xffff, 1, data);
+		return;
+	}
 	if (pcSvgaAt(pc, address, 1, &at)) {
 		pc->ram[at] = data;
 		pcTouch(pc, at);
 		return;
 	}
-	if (!decode(e, address, &at)) {
+	if (!decode(pc, address, &at)) {
 		return;
 	}
 	uint32_t const latch = get(pc, pcLatch(pc));
@@ -601,17 +656,26 @@ void pcEgaWrite(struct Pc* pc, uint32_t address, uint8_t data) {
 
 // --- The ports: 3C0h to 3CFh, and 3D0h to 3DFh or 3B0h to 3BFh as the card is set
 
+// The S3 can lock some of the VGA's registers, or some of their bits
+static uint8_t locked(const struct PcEga* e, unsigned reg, uint8_t data) {
+	static uint8_t const down[25] = { [V_TOTAL] = 0xff, [OVERFLOW] = 0xad, [ROW_LINES] = 0x20, [V_SYNC] = 0xff, [V_SYNC_END] = 15, [21] = 0xff, [22] = 0xff };
+	static uint8_t const over[25] = { 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, [MODE] = 4 };
+	unsigned const locks = more(e, 0x35), kept = reg > COMPARE ? 0 : (locks & 0x10 ? down[reg] : 0) | (locks & 0x20 ? over[reg] : 0);
+	return (uint8_t) ((e->crtc[reg] & kept) | (data & ~kept));
+}
+
 static bool answers(const struct PcEga* e, unsigned port) { return (port & 0x3f0) == 0x3c0 || (port & 0x3f0) == (e->misc & 1 ? 0x3d0 : 0x3b0); }
 
 // What only the VGA tells
-static uint8_t vgaIn(struct PcEga* e, unsigned port) {
+static uint8_t vgaIn(struct Pc* pc, unsigned port) {
+	struct PcEga* const e = &pc->m.ega;
 	switch (port) {
 	case 0: return e->attributeAt;
 	case 1: return (e->attributeAt & 31) <= SELECT ? e->attribute[e->attributeAt & 31] : 0;
 	case 2: return (uint8_t) (e->pending << 7 | 0x10);
 	case 3: return 1;
 	case 4: return e->sequencerAt;
-	case 5: return e->sequencerAt < 5 ? e->sequencer[e->sequencerAt] : 0;
+	case 5: return e->sequencerAt < 5 ? e->sequencer[e->sequencerAt] : e->sequencerAt >= S3_CLOCKS && pcHasSvga(pc) ? pcS3Sequencer(pc, e->sequencerAt) : 0;
 	case 6: return e->dacMask;
 	case 7: return e->dacReading ? 3 : 0;
 	case 8: return e->dacAt;
@@ -637,7 +701,7 @@ uint8_t pcEgaIn(struct Pc* pc, unsigned port) {
 		return 0xff;
 	}
 	if (e->vga && (port & 0x3f0) == 0x3c0) {
-		return vgaIn(e, port & 15);
+		return vgaIn(pc, port & 15);
 	}
 	if ((port & 0x3f0) == 0x3c0) {
 		// (The switches: an Enhanced Color Display with its 350 lines)
@@ -647,7 +711,7 @@ uint8_t pcEgaIn(struct Pc* pc, unsigned port) {
 	case 4: return e->vga ? e->crtcAt : 0xff;
 	case 5:
 		if (e->vga) {
-			return e->crtcAt <= COMPARE ? e->crtc[e->crtcAt] : e->crtcAt == START_HIGH ? e->startHigh : e->crtcAt == BANK ? e->bank : 0xff;
+			return e->crtcAt <= COMPARE ? e->crtc[e->crtcAt] : pcHasSvga(pc) ? pcS3Crtc(pc, e->crtcAt) : 0xff;
 		}
 		return e->crtcAt >= START && e->crtcAt < V_SYNC ? e->crtc[e->crtcAt] : e->crtcAt < V_SYNC || e->crtcAt > V_SYNC_END ? 0xff : 0;
 	case 10: {
@@ -661,26 +725,25 @@ uint8_t pcEgaIn(struct Pc* pc, unsigned port) {
 	}
 }
 
-void pcEgaOut(struct Pc* pc, unsigned port, uint8_t data) {
+static void write(struct Pc* pc, unsigned port, uint8_t data) {
 	struct PcEga* const e = &pc->m.ega;
-	if (!answers(e, port)) {
+	if (!answers(e, port) || (more(e, 0x33) & 0x10 && port >= 0x3c6 && port <= 0x3c9)) {
 		return;
 	}
 	if ((port & 0x3f0) != 0x3c0) {
 		if ((port & 15) == 4) {
 			e->crtcAt = data & (pcHasSvga(pc) ? 0x7f : 31);
 		} else if (e->crtcAt > 31) {
-			// (Where an S3 card has them, but for its locks)
-			if ((port & 15) == 5 && e->crtcAt == START_HIGH) {
-				e->startHigh = data & 7;
-			} else if ((port & 15) == 5 && e->crtcAt == BANK) {
-				e->bank = data & ((PC_VRAM_SIZE >> 16) - 1);
+			if ((port & 15) == 5) {
+				pcS3SetCrtc(pc, e->crtcAt, data);
 			}
 		} else if ((port & 15) == 5) {
 			if (e->vga && e->crtcAt <= OVERFLOW && e->crtc[V_SYNC_END] & 0x80) {
 				// (Protected, but for the split's bit)
-				data = e->crtcAt == OVERFLOW ? (uint8_t) ((e->crtc[OVERFLOW] & ~0x10) | (data & 0x10)) : e->crtc[e->crtcAt];
+				uint8_t const free = more(e, 0x33) & 2 ? 0x52 : 0x10;
+				data = e->crtcAt == OVERFLOW ? (uint8_t) ((e->crtc[OVERFLOW] & ~free) | (data & free)) : e->crtc[e->crtcAt];
 			}
+			data = locked(e, e->crtcAt, data);
 			e->crtc[e->crtcAt] = data;
 			e->pending = e->crtcAt == V_SYNC_END && !(data & 0x10) ? 0 : e->pending;
 		} else if ((port & 15) == 10) {
@@ -693,7 +756,7 @@ void pcEgaOut(struct Pc* pc, unsigned port, uint8_t data) {
 		if (e->attributeData) {
 			unsigned const reg = e->attributeAt & 31;
 			// (The VGA's palette can only be changed while it isn't looked at)
-			if (!e->vga || reg >= PALETTE || !(e->attributeAt & 0x20)) {
+			if (!e->vga || (reg >= PALETTE ? reg != OVERSCAN || !(more(e, 0x33) & 0x40) : !(e->attributeAt & 0x20) && !(more(e, 0x33) & 0x40))) {
 				e->attribute[reg] = data & (e->vga && (reg == PALETTE || reg == OVERSCAN) ? 0xff : 0x3f);
 			}
 		} else {
@@ -701,17 +764,18 @@ void pcEgaOut(struct Pc* pc, unsigned port, uint8_t data) {
 		}
 		e->attributeData ^= 1;
 		break;
-	case 2: {
-		// (The part of a clock it is ahead is counted by the dots' own rate)
-		uint32_t const was = rate(e).dots;
+	case 2:
 		e->misc = data;
-		e->part = (uint32_t) ((uint64_t) e->part * rate(e).dots / was);
+		if (pcHasSvga(pc) && (data & 12) == 12 && e->s3.sequencer[0x15 - S3_CLOCKS] & 2) {
+			pcS3Clock(&e->s3);
+		}
 		break;
-	}
-	case 4: e->sequencerAt = data & 15; break;
+	case 4: e->sequencerAt = data & (pcHasSvga(pc) ? 31 : 15); break;
 	case 5:
 		if (e->sequencerAt < 5) {
 			e->sequencer[e->sequencerAt] = data;
+		} else if (e->sequencerAt >= S3_CLOCKS && pcHasSvga(pc)) {
+			pcS3SetSequencer(pc, e->sequencerAt, data);
 		}
 		break;
 	case 6: e->dacMask = e->vga ? data : e->dacMask; break;
@@ -735,8 +799,42 @@ void pcEgaOut(struct Pc* pc, unsigned port, uint8_t data) {
 	}
 }
 
-bool pcEgaInterrupts(const struct Pc* pc) { return (pc->m.ega.crtc[V_SYNC_END] & 0x30) == 0x10; }
-bool pcEgaLine(const struct Pc* pc) { return pcEgaInterrupts(pc) && pc->m.ega.pending; }
+// Whether the picture is one of more: dots that are in one place, or more planes' dots than a VGA's display has
+static void look(struct Pc* pc) {
+	struct PcEga* const e = &pc->m.ega;
+	bool const had = e->svga, large = e->attribute[PALETTE] & 1 && !(e->graphics[5] & 0x60) &&
+		(((lastShown(e) + 1) * characterDots(e) > PC_WIDTH_MOST) || displayed(e) > PC_HEIGHT_MOST);
+	e->svga = pcHasSvga(pc) && (bits(e) || large);
+	if (had && !e->svga) {
+		for (unsigned n = 0; n < 256; n++) {
+			setFirst(pc, n, e->dac[n]);
+		}
+		e->changes = 0;
+	}
+}
+
+void pcEgaOut(struct Pc* pc, unsigned port, uint8_t data) {
+	struct PcEga* const e = &pc->m.ega;
+	if ((port & 15) >= 6 && (port & 0x3ff) <= 0x3c9) {
+		write(pc, port, data);       // (nothing of what follows)
+		return;
+	}
+	// (The part of a clock it is ahead is counted by the dots' own rate)
+	uint32_t const was = rate(e).dots;
+	write(pc, port, data);
+	uint32_t const is = rate(e).dots;
+	e->part = is == was ? e->part : (uint32_t) ((uint64_t) e->part * is / was);
+	if (pcHasSvga(pc)) {
+		look(pc);
+	}
+}
+
+static bool isAsked(const struct PcEga* e) { return more(e, 0x32) & 0x10 && e->s3.wanted & 1; }
+bool pcEgaInterrupts(const struct Pc* pc) { return (pc->m.ega.crtc[V_SYNC_END] & 0x30) == 0x10 || isAsked(&pc->m.ega); }
+bool pcEgaLine(const struct Pc* pc) {
+	struct PcEga const* const e = &pc->m.ega;
+	return ((e->crtc[V_SYNC_END] & 0x30) == 0x10 && e->pending) || (isAsked(e) && e->s3.events & 1);
+}
 
 uint64_t pcEgaNext(const struct Pc* pc) {
 	struct PcEga const* const e = &pc->m.ega;
@@ -747,30 +845,6 @@ uint64_t pcEgaNext(const struct Pc* pc) {
 	return e->run + (dots * r.clocks + e->part + r.dots - 1) / r.dots;
 }
 
-// Another mode's dots and lines from here on
-void pcEgaSvga(struct Pc* pc, unsigned mode, bool linear) {
-	struct PcEga* const e = &pc->m.ega;
-	uint32_t const was = rate(e).dots;
-	bool const had = e->svga;
-	e->svga = (uint8_t) mode;
-	e->part = (uint32_t) ((uint64_t) e->part * rate(e).dots / was);
-	e->linear = linear;
-	e->bank = e->startHigh = 0;
-	e->start = 0;
-	e->pitch = (uint16_t) (mode ? modeOf(e)->width * ((modeOf(e)->bits + 7u) / 8) : 8);
-	pcEgaColorBits(pc, false);
-	if (mode || had) {
-		e->crtc[START] = e->crtc[START + 1] = 0;
-		e->line = e->column = 0;
-		e->vsync = 0;
-	}
-	if (had && !mode) {
-		for (unsigned n = 0; n < 256; n++) {
-			setFirst(pc, n, e->dac[n]);
-		}
-		e->changes = 0;
-	}
-}
 void pcEgaColorBits(struct Pc* pc, bool fine) {
 	struct PcEga* const e = &pc->m.ega;
 	for (unsigned n = 0; n < 256 * 3u && fine != e->fine; n++) {
@@ -786,12 +860,14 @@ void pcEgaPower(struct Pc* pc) {
 	e->vga = pcHasVga(pc);
 	e->dacMask = 0xff;
 	e->crtc[V_SYNC_END] = 0x20;      // (no interrupts until the BIOS has set it up)
+	pcS3Power(pc);
 }
 
 void pcEgaLoaded(struct Pc* pc) {
 	struct PcEga* const e = &pc->m.ega;
 	e->vga = pcHasVga(pc);
-	e->svga = pcHasSvga(pc) && e->svga <= PC_SVGA_MODES ? e->svga : 0;
+	pcS3Loaded(pc);
+	e->svga = e->svga && pcHasSvga(pc);
 	e->part %= rate(e).dots;
 	e->twice = e->twice != 0;
 	e->below = e->below != 0;
@@ -799,16 +875,13 @@ void pcEgaLoaded(struct Pc* pc) {
 	e->dacReading = e->dacReading != 0;
 	e->changes = e->changes <= PC_CHANGES_MOST ? e->changes : 0;
 	e->crtcAt &= pcHasSvga(pc) ? 0x7f : 31;
-	e->bank &= (PC_VRAM_SIZE >> 16) - 1;
-	e->start &= PC_VRAM_SIZE - 1;
-	e->startHigh &= 7;
-	e->pitch = e->pitch ? e->pitch : 8;
-	e->sequencerAt &= 15;
+	e->start &= PC_VRAM_SIZE - 4;
+	e->sequencerAt &= pcHasSvga(pc) ? 31 : 15;
 	e->graphicsAt &= 15;
 	e->attributeAt &= 0x3f;
 	e->scan &= 31;
 	e->line &= 2047;
-	e->column &= 511;
+	e->column &= 1023;
 	e->attributeData = e->attributeData != 0;
 	e->steady = e->steady != 0;
 	e->vsync = e->vsync != 0;

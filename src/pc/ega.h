@@ -7,6 +7,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "s3.h"
+
 // IBM's Enhanced Graphics Adapter with its 256 KB and an Enhanced Color Display. The memory is in the PC's memory array where no
 // RAM shows, the four planes' bytes of an address next to each other. The VGA is the same with more registers, and a table of colours.
 
@@ -34,25 +36,23 @@ struct PcEga {
 	uint8_t dacReading;              // the address was set for that
 	uint8_t dacGiven[2];             // of a colour being written
 	uint16_t changes;                // to the colours while the picture is drawn
-	// More than a VGA, with a memory of its own behind its picture
-	uint8_t svga;                    // the mode of pcSvgaModes it is in, 0 none
-	uint8_t linear;                  // its memory shows at PC_LINEAR
-	uint8_t fine;                    // colours have 8 bits each, not 6
-	uint8_t bank;                    // the 64 KB at A0000h
-	uint8_t startHigh, reserved[3];
-	uint32_t start;                  // the picture's first byte
-	uint16_t pitch;                  // from a line to the next
-	uint16_t reserved2;
+	// More than a VGA, which PCs with enough RAM have
+	uint8_t svga;                    // the picture is one of more, shown whole
+	uint8_t fine;                    // colours have 8 bits each, not 6. (Our BIOS's: the Trio64 has no such thing)
+	uint8_t reserved[2];
+	uint32_t start;                  // the picture's first four bytes
+	struct PcS3 s3;
 };
-_Static_assert(sizeof(struct PcEga) == 928, "struct PcEga has no padding");
-
-// The modes of 256 colours and more, with their timing: a dot's clocks as a fraction of the crystal's, then in dots and lines
-struct PcSvgaMode { uint16_t number, width, height; uint8_t bits, twice; uint32_t dots, clocks; uint16_t across, down, sync; };
-enum { PC_SVGA_MODES = 17 };
-extern struct PcSvgaMode const pcSvgaModes[PC_SVGA_MODES + 1];
+_Static_assert(sizeof(struct PcEga) == 1232, "struct PcEga has no padding");
 
 struct Pc;
-void pcEgaSvga(struct Pc* pc, unsigned mode, bool linear);
+// The VESA BIOS's modes, with their timing: the clock's two registers, 0 the VGA's of 25.175 MHz, then in dots and lines
+struct PcSvgaMode { uint16_t number, width, height; uint8_t bits, twice; uint8_t clock[2]; uint16_t across, down, sync; };
+enum { PC_SVGA_MODES = 20 };
+extern struct PcSvgaMode const pcSvgaModes[PC_SVGA_MODES + 1];
+unsigned pcSvgaMode(const struct Pc* pc);   // which it is in, 0 none
+void pcVesaLeave(struct Pc* pc);         // for one of the VGA's
+
 void pcEgaColorBits(struct Pc* pc, bool fine);
 // Where the processor finds that memory, if all of that is there: the index in the PC's memory array
 bool pcSvgaAt(const struct Pc* pc, uint32_t address, unsigned size, uint32_t* at);

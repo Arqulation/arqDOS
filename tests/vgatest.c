@@ -49,11 +49,11 @@ static uint32_t shown(uint8_t n) {
 	uint8_t const* const c = pc->m.ega.dac[n];
 	return (uint32_t) (c[0] * 4 + c[0] / 16) << 16 | (uint32_t) (c[1] * 4 + c[1] / 16) << 8 | (uint32_t) (c[2] * 4 + c[2] / 16);
 }
-static uint8_t plane(unsigned p, unsigned at) { return pc->ram[PC_EGA + (at & 0xffff) * 4 + p]; }
+static uint8_t plane(unsigned p, unsigned at) { return pc->ram[pcPlanesAt(pc) + (at & 0xffff) * 4 + p]; }
 static void fill(void) {
 	for (unsigned at = 0; at < PC_EGA_SIZE; at++) {
-		pc->ram[PC_EGA + at] = (uint8_t) rnd();
-		pcTouch(pc, PC_EGA + at);
+		pc->ram[pcPlanesAt(pc) + at] = (uint8_t) rnd();
+		pcTouch(pc, pcPlanesAt(pc) + at);
 	}
 	for (unsigned n = 0; n < 256; n++) {
 		color((uint8_t) n, rnd() & 63, rnd() & 63, rnd() & 63);

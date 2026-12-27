@@ -206,6 +206,11 @@ static __attribute__((noinline)) void busWrite(uint32_t at, unsigned n, uint32_t
 	if (local && pcIsVideo(at & lines)) {
 		spend(LOCAL_WRITE * times);
 	}
+	if (on->m.ega.s3.mapped && (at & lines) - 0xa0000 <= 0x10000 - n) {
+		pcEgaRun(on, now);
+		pcS3Write(on, at & 0xffff, n, data);
+		return;
+	}
 	for (unsigned i = 0; i < n; i++) {
 		uint32_t const place = (at + i) & lines;
 		if (!local && pcIsVideo(place)) {
@@ -299,7 +304,7 @@ static inline int32_t clocksLeft(void) {
 // Those of the DMA, the interrupts, the timer, the speaker, the joystick, the sound cards and the graphics card. Not those that can turn an
 // address line off or start the processor again, nor the ROM's
 static inline bool portIsPlain(unsigned port) {
-	return port < 0x60 || port == 0x61 || (port >= 0x200 && port < 0x3e0);
+	return port < 0x60 || port == 0x61 || (port >= 0x200 && port < 0x3e0) || pcS3Port(port);
 }
 #undef SP                            // (service.h's)
 #include "x86j.inc"
@@ -687,6 +692,10 @@ static uint8_t in(uint16_t port) {
 		catchUp();
 		return data;
 	}
+	if (pcS3Port(port) && pcHasSvga(on)) {
+		pcEgaRun(on, now);
+		return pcS3In(on, port);
+	}
 	switch (port >> 5 & 31) {
 	case 0: data = i8237Read(&m->dma, port & 15); break;
 	case 1: data = i8259Read(&m->pic, port & 1); break;
@@ -724,6 +733,12 @@ static void out(uint16_t port, uint8_t data) {
 	struct PcState* const m = &on->m;
 	catchUp();
 	if (m->processor != PC_8088 && gateOut(m, port, data)) {
+		return;
+	}
+	if (pcS3Port(port) && pcHasSvga(on)) {
+		pcEgaRun(on, now);
+		pcS3Out(on, port, data);
+		catchUp();
 		return;
 	}
 	switch (port >> 5 & 31) {

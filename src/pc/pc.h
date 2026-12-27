@@ -289,6 +289,7 @@ static inline uint32_t pcVramSize(const struct Pc* pc) { return pc->ramSize >= P
 static inline uint32_t pcGusMemory(const struct Pc* pc) { return pcVram(pc) + pcVramSize(pc); }
 static inline uint32_t pcGusSize(const struct Pc* pc) { return pc->ramSize >= PC_SVGA_RAM ? PC_GUS_SIZE : 0; }
 static inline bool pcHasSvga(const struct Pc* pc) { return pcHasVga(pc) && pcVramSize(pc); }
+static inline uint32_t pcPlanesAt(const struct Pc* pc) { return pcHasSvga(pc) ? pcVram(pc) : PC_EGA; }   // the EGA's or VGA's memory
 static inline bool pcHasDrivers(const struct Pc* pc) { return pc->m.processor != PC_8088 && pc->ramSize >= 2 << 20; }
 static inline bool pcHasEms(const struct Pc* pc) { return pcHasDrivers(pc) && !pc->m.xms.noEms; }
 // The RAM between the cards' and the BIOS's: whether that address has some, and where that is
