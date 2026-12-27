@@ -634,6 +634,7 @@ static bool isPacked(struct Pc* pc, int file, const struct Header* h) {
 	uint32_t const at = h->paragraphs * 16u + ((((uint32_t) h->cs << 4) + h->ip - 2) & 0xfffff);
 	return pcDiskRead(pc, file, at, two, 2) == 2 && two[0] == 'R' && two[1] == 'B';
 }
+enum { BELOW = 5 };                  // where such a block has the program it is for
 // Takes what is free below a segment, but for the last of it, so that the next block is past it; how many it took
 static unsigned fillBelow(struct Pc* pc, uint16_t segment, uint16_t* taken, unsigned most) {
 	unsigned count = 0;
@@ -702,12 +703,17 @@ static uint16_t load(struct Pc* pc, int file, const char* path, uint16_t environ
 	allocate(pc, 0xffff, SYSTEM, &psp, &largest);
 	uint16_t const paragraphs = most < largest ? (uint16_t) most : largest;
 	error = largest < least ? E_MEMORY : allocate(pc, paragraphs, SYSTEM, &psp, &largest);
-	for (unsigned n = 0; n < filled; n++) {
-		release(pc, taken[n]);
-	}
 	if (error) {
+		for (unsigned n = 0; n < filled; n++) {
+			release(pc, taken[n]);
+		}
 		release(pc, copy);
 		return error;
+	}
+	// (What is below it stays taken until it ends, as with DOS's own LOADFIX: a block from there couldn't grow, as some programs have theirs do.
+	// It isn't the program's, as some give back all that is. The block says whose end it waits for)
+	for (unsigned n = 0; n < filled; n++) {
+		put16(pc, (uint16_t) (taken[n] - 1), BELOW, psp);
 	}
 	put16(pc, (uint16_t) (copy - 1), 1, psp);
 	put16(pc, (uint16_t) (psp - 1), 1, psp);
@@ -795,7 +801,8 @@ static void terminate(struct Pc* pc, uint8_t code, uint8_t how, uint16_t stay) {
 			closeHandle(pc, n);
 		}
 		for (uint16_t at = FIRST_BLOCK; isBlock(pc, at); at = (uint16_t) (at + 1 + size(pc, at))) {
-			if (owner(pc, at) == psp) {
+			if (owner(pc, at) == psp || (owner(pc, at) == SYSTEM && get16(pc, at, BELOW) == psp)) {
+				put16(pc, at, BELOW, 0);
 				put16(pc, at, 1, 0);
 			}
 			if (mark(pc, at) == 'Z') {
