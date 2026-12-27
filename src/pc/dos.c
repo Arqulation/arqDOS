@@ -1443,6 +1443,12 @@ static void attributes(struct Pc* pc) {
 	struct PcInfo info;
 	uint16_t const error = named(pc, SEG(X86_DS), DX, path);
 	int file = error ? -1 : pcDiskFind(pc, path);
+	char const* const rest = !error && *path && path[1] == ':' ? path + 2 : path;
+	if (!error && AL == 0 && (!*rest || !strcmp(rest, "\\"))) {
+		AX = CX = PC_DIRECTORY;      // the root, which has no entry of its own
+		done(pc, 0);
+		return;
+	}
 	if (!pcDiskInfo(pc, file, &info)) {
 		fail(pc, error ? error : hasParent(pc, path) ? E_FILE : E_PATH);
 		return;

@@ -260,7 +260,7 @@ static bool pitch(struct Pc* pc) {
 		return false;
 	}
 	if (BL != 1) {
-		unsigned const step = isPlanes(mode) ? 2 : 8, least = bytes(mode, mode->width), wanted = ((BL ? CX : bytes(mode, CX + 7u)) + step - 1) & ~(step - 1);
+		unsigned const step = isPlanes(mode) ? 2 : 8, least = bytes(mode, mode->width), wanted = ((BL ? CX : bytes(mode, isPlanes(mode) ? CX + 7u : CX)) + step - 1) & ~(step - 1);
 		if (wanted > most) {
 			return false;
 		}

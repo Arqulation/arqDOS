@@ -359,6 +359,7 @@ static void keys(struct Pc* pc) {
 	case 0x01: case 0x11:
 		setFlag(pc, X86_ZF, !waiting);
 		AX = waiting ? key : AX;
+		setFlag(pc, X86_IF, true);   // (IBM's throws the caller's flags away here, and has interrupts on)
 		break;
 	case 0x02: AL = bda8(pc, 0x17); break;
 	case 0x05: keyStore(pc, CX); AL = 0; break;
@@ -476,6 +477,7 @@ void pcService(struct Pc* pc, int service) {
 	case PC_MEMORY: AX = bda16(pc, 0x13); break;
 	case PC_DISKS:
 		pcFloppyService(pc);
+		setFlag(pc, X86_IF, true);   // (as above: some programs only get theirs back this way)
 		break;
 	case PC_SERIAL: AX = 0x8000; break;          // timed out
 	case PC_PRINTER: AH = 0x01; break;
