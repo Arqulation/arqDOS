@@ -2101,8 +2101,12 @@ void pcDosNewCd(struct Pc* pc) {
 void pcDosStart(struct Pc* pc) {
 	struct PcDos* const d = &pc->m.dos;
 	static char const environment[] = "COMSPEC=C:\\COMMAND.COM\0PATH=C:\\\0PROMPT=$P$G\0";
-	char card[40];
-	pcSoundVariable(pc, card, sizeof(card));
+	char cards[3][64] = { "", "", "" };
+	pcSoundVariable(pc, cards[0], sizeof(cards[0]));
+	pcGusVariable(pc, cards[1], sizeof(cards[1]));
+	if (cards[1][0]) {
+		strcpy(cards[2], "ULTRADIR=C:\\ULTRASND");   // (where Gravis's own files go)
+	}
 	memset(d, 0, sizeof(*d));
 	d->days = 3653;                  // 1 January 1990
 	d->psp = ROOT_PSP;
@@ -2119,9 +2123,15 @@ void pcDosStart(struct Pc* pc) {
 	for (unsigned n = 0; n < sizeof(environment); n++) {
 		put8(pc, PC_MASTER_ENV, n, (uint8_t) environment[n]);
 	}
-	for (unsigned n = 0; card[0] && n < strlen(card) + 2; n++) {
-		put8(pc, PC_MASTER_ENV, sizeof(environment) - 1 + n, n < strlen(card) ? (uint8_t) card[n] : 0);
+	unsigned end = sizeof(environment) - 1;
+	for (unsigned card = 0; card < 3; card++) {
+		for (const char* c = cards[card]; *c; c++) {
+			put8(pc, PC_MASTER_ENV, end++, (uint8_t) *c);
+		}
+		end += cards[card][0] != 0;
+		put8(pc, PC_MASTER_ENV, end - 1, 0);
 	}
+	put8(pc, PC_MASTER_ENV, end, 0);
 	put8(pc, DOS_DATA, MEDIA, 0xf8);
 	put16(pc, DOS_DATA, LIST - 2, FIRST_BLOCK);
 	for (unsigned n = 0; n < 0x22; n++) {

@@ -195,6 +195,8 @@ static struct retro_core_option_v2_definition optionDefinitions[] = {
 		"system", { { "rgb", "RGB" }, { "composite", "Composite" }, { NULL, NULL } }, "rgb" },
 	{ "arq_dos_sound", "Sound Card", NULL, "The Sound Blaster 16 plays what most games have for any of these. A few older games want one of the others. Games often have to be told which card there is in their own setup: port 220, DMA 1 and, for the 16, high DMA 5. Applies on Restart.", NULL,
 		"system", { { "sb16", "Sound Blaster 16" }, { "sbpro", "Sound Blaster Pro" }, { "sb2", "Sound Blaster 2.0" }, { "adlib", "AdLib" }, { "none", "None" }, { NULL, NULL } }, "sb16" },
+	{ "arq_dos_ultrasound", "Gravis Ultrasound", NULL, "A second sound card beside the other, with its own memory for instruments: port 240, DMA 3, and IRQ 5, or 7 when the other card has 5. Some games and most demos of the early 1990s sound best with it. Many games also need Gravis's own files in a ULTRASND folder. Only for the 80386 and 80486. Applies on Restart.", NULL,
+		"system", { { "disabled", "Off" }, { "enabled", "On" }, { NULL, NULL } }, "disabled" },
 	{ "arq_dos_sound_irq", "Sound Card IRQ", NULL, "The interrupt the Sound Blaster uses. It has to be what the game's setup says. Applies on Restart.", NULL,
 		"system", { { "7", "7" }, { "5", "5" }, { NULL, NULL } }, "7" },
 	{ "arq_dos_osk", "On-Screen Keyboard", NULL, "Select opens a keyboard on the screen. A presses a key, Y holds it down, L and R change the page.", NULL,
@@ -272,6 +274,8 @@ static void readOptions(void) {
 	}
 	struct retro_variable irq = { "arq_dos_sound_irq", NULL };
 	pc.soundIrq = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &irq) && irq.value && !strcmp(irq.value, "5") ? 5 : 7;
+	struct retro_variable gravis = { "arq_dos_ultrasound", NULL };
+	pc.gus = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &gravis) && gravis.value && !strcmp(gravis.value, "enabled");
 	struct retro_variable osk = { "arq_dos_osk", NULL };
 	bool const wanted = !environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &osk) || !osk.value || strcmp(osk.value, "disabled");
 	struct retro_variable display = { "arq_dos_cga_display", NULL };

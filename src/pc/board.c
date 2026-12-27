@@ -544,15 +544,17 @@ static void refresh(struct PcState* m) {
 	}
 }
 
-bool pcBoardDma(struct Pc* pc, unsigned channel, bool toMemory, uint16_t* data) {
+unsigned pcBoardDma(struct Pc* pc, unsigned channel, bool toMemory, uint16_t* data) {
 	static uint8_t const places[8] = { 7, 3, 1, 2, 15, 11, 9, 10 };
 	struct PcState* const m = &pc->m;
 	bool const wide = channel > 3;
 	struct I8237* const dma = wide ? &m->dma2 : &m->dma;
 	i8237Line(dma, channel & 3, true);
 	bool const let = i8237Next(dma) == (int) (channel & 3);
+	bool last = false;
 	if (let) {
 		struct I8237Transfer const t = i8237Transfer(dma, channel & 3);
+		last = t.last;
 		uint32_t const page = m->pages[places[channel]], at = wide ? (page & 0xfe) << 16 | (uint32_t) t.address << 1 : page << 16 | t.address;
 		if (toMemory && t.kind == I8237_TO_MEMORY) {
 			write8(at, (uint8_t) *data);
@@ -566,7 +568,7 @@ bool pcBoardDma(struct Pc* pc, unsigned channel, bool toMemory, uint16_t* data) 
 		busFree = (busFree > idle ? busFree : idle) + REFRESH_CLOCKS * PC_CPU_CLOCK;
 	}
 	i8237Line(dma, channel & 3, false);
-	return let;
+	return !let ? 0 : last ? PC_DMA_LAST : PC_DMA_DONE;
 }
 
 // The speaker follows the third output while port B's bit 1 lets it, from a clock on
@@ -609,13 +611,20 @@ static void catchUp(void) {
 	if (syncs) {
 		pcEgaRun(on, now);
 	}
-	i8259Line(&m->pic, 2, syncs && pcEgaLine(on));
 	struct PcSound const* const s = &m->sound;
+	unsigned up = syncs && pcEgaLine(on) ? 1u << 2 : 0;
 	if (s->card) {
 		pcSoundTo(on, now);
-		unsigned const irq = pcSoundIrq(on);
-		i8259Line(&m->pic, 5, irq == 5 && s->interrupts);
-		i8259Line(&m->pic, 7, irq == 7 && s->interrupts);
+		up |= s->interrupts ? 1u << pcSoundIrq(on) & 0xa0 : 0;
+	}
+	if (m->gus.there) {
+		pcGusTo(on, now);
+		up |= pcGusLines(on);
+	}
+	for (unsigned n = 2; n < 8; n++) {
+		if (0xac >> n & 1) {
+			i8259Line(&m->pic, n, up >> n & 1);
+		}
 	}
 	cpu.irq = i8259Output(&m->pic);
 	uint32_t const tick = i8253Next(&m->pit, 0), row = i8253Next(&m->pit, 1);
@@ -628,6 +637,10 @@ static void catchUp(void) {
 	due = k->due && k->due < due ? k->due : due;
 	due = k->repeat && k->repeat < due ? k->repeat : due;
 	due = s->due && s->due < due ? s->due : due;
+	if (m->gus.there) {
+		uint64_t const next = pcGusNext(on);
+		due = next < due ? next : due;
+	}
 }
 
 static uint8_t acknowledge(void) {
@@ -656,6 +669,10 @@ static uint8_t in(uint16_t port) {
 	}
 	if (m->sound.card && pcSoundIn(on, port, now, &data)) {
 		catchUp();                   // (what is read can let an interrupt go)
+		return data;
+	}
+	if (m->gus.there && pcGusIn(on, port, now, &data)) {
+		catchUp();
 		return data;
 	}
 	switch (port >> 5 & 31) {
@@ -750,7 +767,12 @@ static void out(uint16_t port, uint8_t data) {
 			}
 		}
 		break;
-	case 17: case 28: pcSoundOut(on, port, data, now); break;
+	case 17: pcSoundOut(on, port, data, now); break;
+	case 18: case 26: pcGusOut(on, port, data, now); break;
+	case 28:
+		pcSoundOut(on, port, data, now);
+		pcGusOut(on, port, data, now);
+		break;
 	case 16:
 		if ((port & 0x3ff) == 0x201) {
 			m->joystick.fired = now;
@@ -795,6 +817,7 @@ void pcBoardPower(struct Pc* pc) {
 	i8237Power(&m->dma);
 	i8237Power(&m->dma2);
 	pcSoundPower(pc);
+	pcGusPower(pc);
 	i8259Power(&m->pic);
 	i8255Power(&m->ppi);
 	pcCgaPower(pc);
@@ -846,6 +869,7 @@ void pcBoardRun(struct Pc* pc, uint64_t until) {
 	videoRun(pc, now);
 	pcSpeakerRun(pc, now);
 	pcSoundEnd(pc, now);
+	pcGusEnd(pc, now);
 	m->cpu = cpu;
 	m->clock = now;
 	m->fraction = fraction;
@@ -880,6 +904,7 @@ void pcBoardLoaded(struct Pc* pc) {
 	}
 	pcSpeakerLoaded(pc);
 	pcSoundLoaded(pc);
+	pcGusLoaded(pc);
 	struct PcJoystick* const j = &m->joystick;
 	j->there = j->there != 0;
 	j->asked = j->asked != 0;

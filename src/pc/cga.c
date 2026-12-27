@@ -109,6 +109,11 @@ static uint32_t through(const struct PcCga* c, uint32_t dots) {
 
 static void tandyCharacter(const struct Pc* pc, const struct PcCga* c, uint32_t* out) {
 	bool const graphics = c->mode & MODE_GRAPHICS;
+	if (c->at >= 16) {
+		// (While the palette is written, the colour that is addressed is all there is)
+		out[0] = out[1] = c->palette[c->at & 15] * 0x11111111u;
+		return;
+	}
 	if (!(c->mode & MODE_ON) || !c->crtc.de) {
 		out[0] = out[1] = (c->more & MORE_BORDER ? c->border : graphics && c->mode & MODE_640 ? 0 : c->color & 15) * 0x11111111u;
 		return;

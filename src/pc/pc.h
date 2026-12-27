@@ -19,6 +19,7 @@
 #include "i8255.h"
 #include "i8259.h"
 #include "sound.h"
+#include "gus.h"
 #include "speaker.h"
 #include "x86.h"
 
@@ -39,6 +40,7 @@ enum {
 	PC_WIDTH_MOST = 720, PC_HEIGHT_MOST = 480,   // the VGA's; the EGA has 350 lines at most
 	PC_PICTURE_WIDTH = 1280, PC_PICTURE_HEIGHT = 1024,   // and with the modes of more
 	PC_VRAM_SIZE = 2 << 20, PC_SVGA_RAM = 8 << 20,       // their memory, which a PC with that much RAM has
+	PC_GUS_SIZE = 1 << 20,           // the Gravis Ultrasound's, which such a PC has too
 	PC_SOUND_RATE = 48000,
 	PC_SAMPLES_MOST = 32768,         // more than a frame has with the longest instruction at its end
 	PC_PAGE = 12,                    // what is kept of the memory's changes: pages of 4 KB
@@ -163,6 +165,7 @@ struct PcState {
 	struct PcDos dos;
 	struct PcSpeaker speaker;
 	struct PcSound sound;
+	struct PcGus gus;
 	struct I8237 dma2;               // the PC AT's second one, for channels 4 to 7: with the 80286 and 80386
 	struct PcJoystick joystick;
 	uint8_t pages[16];               // the DMA channels' address bits from 16 on, as their ports are
@@ -181,6 +184,9 @@ struct PcState {
 
 // A sector of the CD as it was read
 struct PcCdKept { int32_t sector; uint8_t disc; uint8_t data[2352 + 96]; };
+
+// A sound card's share of a frame's samples, and how much of it is in there
+struct PcHeard { int32_t samples[PC_SAMPLES_MOST * 2]; unsigned count, mixed; };
 
 struct Pc {
 	struct PcState m;
@@ -208,14 +214,14 @@ struct Pc {
 	uint8_t processor;               // the same
 	bool noEms;
 	uint8_t soundCard, soundIrq;     // and these: enum PcSoundCard, 5 or 7
+	bool gus;                        // and a Gravis Ultrasound, on the other one of those two
 	bool composite;                  // the CGA's picture is from its composite output
 	uint8_t phosphor;                // enum PcPhosphor
 	unsigned width, height;          // the picture's, its lines one behind the other
 	uint32_t picture[PC_PICTURE_WIDTH * PC_PICTURE_HEIGHT];
 	int16_t sound[PC_SAMPLES_MOST * 2];
 	unsigned soundCount;             // the last frame's
-	int32_t cardSound[PC_SAMPLES_MOST * 2];
-	unsigned cardCount, cardMixed;   // the sound card's share, and how much of it is in there
+	struct PcHeard cardHeard, gusHeard;
 };
 
 // The memory allocated, all of it from the first address on with the adapters' part included: a whole number of pages between the least and the most; false without room for it
@@ -250,8 +256,9 @@ void pcBoardEnd(struct Pc* pc);
 // What the ROM's services (service.h) use of the board, while the CPU is in one
 void pcBoardOut(struct Pc* pc, uint16_t port, uint8_t data);
 
-// The sound card asks a DMA channel for a transfer while the board runs: false if it isn't let. Channels 5 to 7 take 16 bits
-bool pcBoardDma(struct Pc* pc, unsigned channel, bool toMemory, uint16_t* data);
+// A sound card asks a DMA channel for a transfer while the board runs: 0 if it isn't let. Channels 5 to 7 take 16 bits
+enum { PC_DMA_DONE = 1, PC_DMA_LAST = 2 };
+unsigned pcBoardDma(struct Pc* pc, unsigned channel, bool toMemory, uint16_t* data);
 
 // Memory by its physical address; where there is none reads are ones, as on an empty bus. Every write to the RAM goes
 // through pcTouch, or a state for running ahead would miss it.
@@ -271,6 +278,8 @@ static inline bool pcHasHerc(const struct Pc* pc) { return pc->m.card == PC_CARD
 static inline bool pcHasVga(const struct Pc* pc) { return pc->m.card == PC_CARD_VGA; }
 static inline uint32_t pcVram(const struct Pc* pc) { return pcDrawn(pc) + PC_EGA_DRAWN_SIZE; }
 static inline uint32_t pcVramSize(const struct Pc* pc) { return pc->ramSize >= PC_SVGA_RAM ? PC_VRAM_SIZE : 0; }
+static inline uint32_t pcGusMemory(const struct Pc* pc) { return pcVram(pc) + pcVramSize(pc); }
+static inline uint32_t pcGusSize(const struct Pc* pc) { return pc->ramSize >= PC_SVGA_RAM ? PC_GUS_SIZE : 0; }
 static inline bool pcHasSvga(const struct Pc* pc) { return pcHasVga(pc) && pcVramSize(pc); }
 static inline bool pcHasDrivers(const struct Pc* pc) { return pc->m.processor != PC_8088 && pc->ramSize >= 2 << 20; }
 static inline bool pcHasEms(const struct Pc* pc) { return pcHasDrivers(pc) && !pc->m.xms.noEms; }

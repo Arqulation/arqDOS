@@ -23,8 +23,6 @@ enum {
 	MIDDLE = 128,
 };
 
-// Half of a symmetrical low-pass filter to 19 kHz, adding up to 16384 (the speaker's)
-static int16_t const filter[16] = { 0, 2, 16, 41, 60, 34, -84, -302, -543, -627, -318, 564, 2015, 3778, 5391, 6357 };
 // 4096 less 2 dB each, and the Pro's 3 bits: 0 to 7 are -46 dB to 0, 4 is -11
 static uint16_t const steps2[32] = { 4096, 3254, 2584, 2053, 1631, 1295, 1029, 817, 649, 516, 410, 325, 258, 205, 163, 130,
 	103, 82, 65, 52, 41, 33, 26, 21, 16, 13, 10, 8, 6, 5, 4, 3 };
@@ -36,9 +34,6 @@ static inline int32_t within(int32_t v) { return v > 32767 ? 32767 : v < -32768 
 
 // --- What comes out
 
-static uint64_t slotsBy(uint64_t clock) { return clock / 13125 * 176 + clock % 13125 * 176 / 13125; }
-static uint64_t slotStart(uint64_t slot) { return slot / 176 * 13125 + (slot % 176 * 13125 + 175) / 176; }
-
 static void mix(struct PcSound* s) {
 	for (unsigned n = 0; n < 2; n++) {
 		int32_t fm = s->fmLevel[n], voice = s->dac[n];
@@ -46,58 +41,14 @@ static void mix(struct PcSound* s) {
 			unsigned const shift = n ? 1 : 5;
 			fm = fm * levels3[s->mixer[0x26] >> shift & 7] >> 12;
 			voice = voice * levels3[s->mixer[0x04] >> shift & 7] >> 12;
-			s->level[n] = within((fm + voice) * 5 / 8 * levels3[s->mixer[0x22] >> shift & 7] >> 12);
+			s->out.level[n] = within((fm + voice) * 5 / 8 * levels3[s->mixer[0x22] >> shift & 7] >> 12);
 		} else if (is16(s)) {
 			fm = fm * steps2[31 - (s->mixer[0x34 + n] >> 3)] >> 12;
 			voice = voice * steps2[31 - (s->mixer[0x32 + n] >> 3)] >> 12;
 			int32_t const all = (fm + voice) * 5 / 8 * steps2[31 - (s->mixer[0x30 + n] >> 3)] >> 12;
-			s->level[n] = within(all * (1 << (s->mixer[0x41 + n] >> 6)));
+			s->out.level[n] = within(all * (1 << (s->mixer[0x41 + n] >> 6)));
 		} else {
-			s->level[n] = within((fm + voice) * 5 / 8);
-		}
-	}
-}
-
-static void sample(struct Pc* pc) {
-	struct PcSound* const s = &pc->m.sound;
-	int32_t out[2];
-	for (unsigned side = 0; side < 2; side++) {
-		int64_t sum = 0;
-		for (unsigned n = 0; n < 16; n++) {
-			sum += filter[n] * (int32_t) (s->slots[side][(s->at + n) & 31] + s->slots[side][(s->at + 31 - n) & 31]);
-		}
-		out[side] = (int32_t) (sum / 32768) - s->rest[side] / 1024;
-		s->rest[side] += out[side];
-	}
-	if (pc->cardCount < PC_SAMPLES_MOST) {
-		pc->cardSound[pc->cardCount * 2] = out[0];
-		pc->cardSound[pc->cardCount++ * 2 + 1] = out[1];
-	}
-}
-
-// The level as it is, up to a clock
-static void hold(struct Pc* pc, uint64_t to) {
-	struct PcSound* const s = &pc->m.sound;
-	if (s->run >= to) {
-		return;
-	}
-	uint64_t slot = slotsBy(s->run), start = slotStart(slot);
-	while (s->run < to) {
-		uint64_t const end = slotStart(slot + 1), until = end < to ? end : to;
-		int32_t const clocks = (int32_t) (until - s->run);
-		s->area[0] += s->level[0] * clocks;
-		s->area[1] += s->level[1] * clocks;
-		s->run = until;
-		if (until == end) {
-			int32_t const all = (int32_t) (end - start);
-			s->slots[0][s->at] = (int16_t) (s->area[0] / all);
-			s->slots[1][s->at] = (int16_t) (s->area[1] / all);
-			s->at = (s->at + 1) & 31;
-			s->area[0] = s->area[1] = 0;
-			start = end;
-			if (++slot % 4 == 0) {
-				sample(pc);
-			}
+			s->out.level[n] = within((fm + voice) * 5 / 8);
 		}
 	}
 }
@@ -108,7 +59,7 @@ static void listen(struct Pc* pc, uint64_t to) {
 		if (!s->fmUsed) {
 			continue;
 		}
-		hold(pc, s->fmNext);
+		pcLevelHold(&s->out, &pc->cardHeard, s->fmNext);
 		int32_t out[4];
 		ymf262Clock(&s->fm);
 		ymf262Output(&s->fm, out);
@@ -116,7 +67,7 @@ static void listen(struct Pc* pc, uint64_t to) {
 		s->fmLevel[1] = (int16_t) within(out[1]);
 		mix(s);
 	}
-	hold(pc, to);
+	pcLevelHold(&s->out, &pc->cardHeard, to);
 }
 
 // --- The DSP
@@ -635,6 +586,8 @@ void pcSoundPower(struct Pc* pc) {
 	s->steps = 315 * 128;
 	s->per = 22;
 	s->step = 1;
+	s->length = 1;
+	s->bits = 4;
 	s->constant = 1;
 	mixerReset(s);
 }
@@ -649,11 +602,7 @@ void pcSoundEnd(struct Pc* pc, uint64_t now) {
 	ymf262Timers(&s->fm, (int64_t) (now - s->base));
 	ymf262Frame(&s->fm, (int64_t) (now - s->base));
 	s->base = now;
-	for (; pc->cardMixed < pc->cardCount && pc->cardMixed < pc->soundCount; pc->cardMixed++) {
-		for (unsigned n = pc->cardMixed * 2; n < pc->cardMixed * 2 + 2; n++) {
-			pc->sound[n] = (int16_t) within(pc->sound[n] + pc->cardSound[n]);
-		}
-	}
+	pcHeardMix(pc, &pc->cardHeard);
 }
 
 void pcSoundLoaded(struct Pc* pc) {
@@ -663,20 +612,11 @@ void pcSoundLoaded(struct Pc* pc) {
 		memset(s, 0, sizeof(*s));    // (one that isn't there stands still)
 		return;
 	}
-	if (s->run != clock) {
-		s->run = clock;
-		s->area[0] = s->area[1] = 0;
-	}
+	pcLevelLoaded(&s->out, clock);
 	s->base = clock;
 	s->fmNext = s->fmNext > clock && s->fmNext - clock <= YMF262_SAMPLE ? s->fmNext : clock + YMF262_SAMPLE;
 	ymf262Loaded(&s->fm);
 	s->fm.each = YMF262_SAMPLE;
-	int32_t const into = (int32_t) (clock - slotStart(slotsBy(clock)));
-	for (unsigned n = 0; n < 2; n++) {
-		s->area[n] = s->area[n] >= -32768 * into && s->area[n] <= 32768 * into ? s->area[n] : 0;
-		s->rest[n] = s->rest[n] >= -(1 << 26) && s->rest[n] <= 1 << 26 ? s->rest[n] : 0;
-	}
-	s->at &= 31;
 	s->constant = s->constant != 0;
 	if (s->constant ? s->per != 22 || !s->steps || s->steps > 315 * 256 : s->per < 22 * 5000 || s->per > 22 * 45000 || s->steps != 315000000) {
 		s->steps = 315 * 128;
