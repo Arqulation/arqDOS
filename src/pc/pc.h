@@ -169,6 +169,7 @@ struct PcState {
 	struct PcGus gus;
 	struct PcMpu mpu;
 	struct Gm gm;                    // the synthesizer on its cable
+	struct Mt32 mt32;                // or the MT-32
 	struct I8237 dma2;               // the PC AT's second one, for channels 4 to 7: with the 80286 and 80386
 	struct PcJoystick joystick;
 	uint8_t pages[16];               // the DMA channels' address bits from 16 on, as their ports are
@@ -220,6 +221,7 @@ struct Pc {
 	bool gus;                        // and a Gravis Ultrasound, on the other one of those two
 	uint8_t midi;                    // and an MPU-401: enum PcMidi
 	const struct GmFont* font;       // the synthesizer's sounds, or NULL
+	const struct Mt32Roms* mt32;     // the MT-32's ROMs, or NULL
 	void (*midiSend)(uint8_t data);  // or where the cable's bytes go
 	bool composite;                  // the CGA's picture is from its composite output
 	uint8_t phosphor;                // enum PcPhosphor

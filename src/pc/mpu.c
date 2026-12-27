@@ -22,6 +22,11 @@ static bool ticks(const struct PcMpu* m) { return m->playing || m->recording == 
 
 static uint64_t samplesBy(uint64_t clock) { return clock / 13125 * 44 + clock % 13125 * 44 / 13125; }   // (as many as the speaker has)
 
+// The one of ours on the cable has what it plays from
+static bool plays(const struct Pc* pc) {
+	return (pc->m.mpu.there == PC_MIDI_SYNTH && pc->font) || (pc->m.mpu.there == PC_MIDI_MT32 && pc->mt32);
+}
+
 static void render(struct Pc* pc, uint64_t clock) {
 	struct PcMpu* const m = &pc->m.mpu;
 	uint64_t const last = samplesBy(clock);
@@ -29,7 +34,11 @@ static void render(struct Pc* pc, uint64_t clock) {
 		int32_t some[GM_BLOCK * 2] = { 0 };
 		unsigned const n = last - m->samples < GM_BLOCK ? (unsigned) (last - m->samples) : GM_BLOCK;
 		struct PcHeard* const h = &pc->midiHeard;
-		gmRender(&pc->m.gm, pc->font, some, n);
+		if (m->there == PC_MIDI_MT32) {
+			mt32Render(&pc->m.mt32, pc->mt32, some, n);
+		} else {
+			gmRender(&pc->m.gm, pc->font, some, n);
+		}
 		for (unsigned k = 0; k < n && h->count < PC_SAMPLES_MOST; k++, h->count++) {
 			// (Three quarters, as the CD's)
 			h->samples[h->count * 2] = some[k * 2] * 3 / 4;
@@ -356,9 +365,13 @@ void pcMpuTo(struct Pc* pc, uint64_t now) {
 				if (pc->midiSend) {
 					pc->midiSend(data);
 				}
-			} else if (pc->font) {
+			} else if (plays(pc)) {
 				render(pc, to);
-				gmByte(&pc->m.gm, pc->font, data);
+				if (m->there == PC_MIDI_MT32) {
+					mt32Byte(&pc->m.mt32, data);
+				} else {
+					gmByte(&pc->m.gm, pc->font, data);
+				}
 			}
 		}
 		if (m->shown && m->shown <= to) {
@@ -378,7 +391,7 @@ void pcMpuTo(struct Pc* pc, uint64_t now) {
 void pcMpuEnd(struct Pc* pc, uint64_t now) {
 	if (pc->m.mpu.there) {
 		pcMpuTo(pc, now);
-		if (pc->m.mpu.there == PC_MIDI_SYNTH && pc->font) {
+		if (plays(pc)) {
 			render(pc, now);
 			pcHeardMix(pc, &pc->midiHeard);
 		}
@@ -449,7 +462,8 @@ void pcMpuPower(struct Pc* pc) {
 	struct PcMpu* const m = &pc->m.mpu;
 	memset(m, 0, sizeof(*m));
 	memset(&pc->m.gm, 0, sizeof(pc->m.gm));
-	if (pc->midi == PC_MIDI_NONE || pc->midi >= PC_MIDIS || (pc->midi == PC_MIDI_SYNTH && !pc->font)) {
+	memset(&pc->m.mt32, 0, sizeof(pc->m.mt32));
+	if (pc->midi == PC_MIDI_NONE || pc->midi >= PC_MIDIS || (pc->midi == PC_MIDI_SYNTH && !pc->font) || (pc->midi == PC_MIDI_MT32 && !pc->mt32)) {
 		return;
 	}
 	m->there = pc->midi;
@@ -457,6 +471,9 @@ void pcMpuPower(struct Pc* pc) {
 	m->samples = samplesBy(m->run);
 	settle(m);
 	gmPower(&pc->m.gm);
+	if (m->there == PC_MIDI_MT32) {
+		mt32Power(&pc->m.mt32, pc->mt32);
+	}
 }
 
 void pcMpuLoaded(struct Pc* pc) {
@@ -465,6 +482,7 @@ void pcMpuLoaded(struct Pc* pc) {
 	if (!m->there || m->there >= PC_MIDIS) {
 		memset(m, 0, sizeof(*m));
 		memset(&pc->m.gm, 0, sizeof(pc->m.gm));
+		memset(&pc->m.mt32, 0, sizeof(pc->m.mt32));
 		return;
 	}
 	m->run = now;
@@ -504,5 +522,10 @@ void pcMpuLoaded(struct Pc* pc) {
 		gmLoaded(&pc->m.gm, pc->font);
 	} else {
 		gmPower(&pc->m.gm);
+	}
+	if (m->there == PC_MIDI_MT32 && pc->mt32) {
+		mt32Loaded(&pc->m.mt32, pc->mt32);
+	} else {
+		memset(&pc->m.mt32, 0, sizeof(pc->m.mt32));
 	}
 }

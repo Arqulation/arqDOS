@@ -5,12 +5,13 @@
 #define PC_MPU_H
 
 #include "gm.h"
+#include "mt32.h"
 #include <stdbool.h>
 #include <stdint.h>
 
 // Roland's MPU-401 at port 330h with IRQ 2, and what is at the other end of its MIDI cable
 
-enum PcMidi { PC_MIDI_NONE, PC_MIDI_SYNTH, PC_MIDI_HOST, PC_MIDIS };   // no card, our own synthesizer, the host's output
+enum PcMidi { PC_MIDI_NONE, PC_MIDI_SYNTH, PC_MIDI_HOST, PC_MIDI_MT32, PC_MIDIS };   // no card, our own synthesizer, the host's output, an MT-32
 enum { PC_MPU_TRACKS = 9, PC_MPU_CABLE = 256 };                       // (the last track is the conductor)
 
 struct PcMpuTrack {

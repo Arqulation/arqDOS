@@ -45,24 +45,41 @@ static void start(void) {
 static bool was(unsigned n, const uint8_t* bytes) { bool const same = count == n && !memcmp(sent, bytes, n); count = 0; return same; }
 #define WAS(...) was(sizeof((uint8_t[]) { __VA_ARGS__ }), (uint8_t[]) { __VA_ARGS__ })
 
-// With a real SoundFont: a state taken while notes sound goes on as it did, to the sample
-static void plays(const char* path) {
-	static struct GmFont font;
-	static int16_t first[8][PC_SAMPLES_MOST * 2];
+static uint8_t* file(const char* path, size_t* length) {
 	FILE* const in = fopen(path, "rb");
 	CHECK(in && !fseek(in, 0, SEEK_END));
-	size_t const length = (size_t) ftell(in), size = pcStateSize(pc);
-	uint8_t* const bytes = malloc(length), * const kept = malloc(size), * const one = malloc(size), * const two = malloc(size);
+	*length = (size_t) ftell(in);
+	uint8_t* const bytes = malloc(*length);
 	rewind(in);
-	CHECK(fread(bytes, 1, length, in) == length && gmOpen(&font, bytes, length));
+	CHECK(fread(bytes, 1, *length, in) == *length);
 	fclose(in);
+	return bytes;
+}
+
+// With a real SoundFont, or an MT-32's ROMs: a state taken while notes sound goes on as it did, to the sample
+static void plays(const char* path, const char* pcm) {
+	static struct GmFont font;
+	static struct Mt32Roms roms;
+	static int16_t first[8][PC_SAMPLES_MOST * 2], samples[MT32_PCM_MOST / 2];
+	size_t length, size = pcStateSize(pc);
+	uint8_t* const bytes = file(path, &length), * const kept = malloc(size), * const one = malloc(size), * const two = malloc(size);
 	start();
-	pc->font = &font, pc->midi = PC_MIDI_SYNTH;
+	if (pcm) {
+		size_t most;
+		uint8_t* const wave = file(pcm, &most);
+		int const version = mt32Version(bytes, length);
+		CHECK(mt32IsPcm(version, wave, most) && mt32Open(&roms, version, bytes, length, wave, samples));
+		free(wave);
+		pc->mt32 = &roms, pc->midi = PC_MIDI_MT32;
+	} else {
+		CHECK(gmOpen(&font, bytes, length));
+		pc->font = &font, pc->midi = PC_MIDI_SYNTH;
+	}
 	pcPower(pc);
 	pcRunFrame(pc);
 	now = pc->m.clock;
 	command(0x3f);
-	static uint8_t const song[] = { 0xc0, 48, 0x90, 60, 100, 64, 100, 67, 100, 0x99, 38, 120, 0xe0, 0, 80 };
+	static uint8_t const song[] = { 0xc1, 48, 0x91, 60, 100, 64, 100, 67, 100, 0x99, 38, 120, 0xe1, 0, 80 };
 	for (unsigned n = 0; n < sizeof(song); n++) { data(song[n]); }
 	for (unsigned n = 0; n < 5; n++) { pcRunFrame(pc); }
 	pcSaveState(pc, kept);
@@ -79,8 +96,8 @@ static void plays(const char* path) {
 		pcSaveState(pc, round ? two : one);
 	}
 	CHECK(!memcmp(one, two, size) && most > 1000);
-	printf("the font plays, loudest %d\n", most);
-	pc->font = NULL;
+	printf("the %s plays, loudest %d\n", pcm ? "MT-32" : "font", most);
+	pc->font = NULL, pc->mt32 = NULL;
 	free(bytes), free(kept), free(one), free(two);
 }
 
@@ -184,7 +201,7 @@ int main(int given, char** paths) {
 	}
 	free(kept), free(one), free(two);
 	if (given > 1) {
-		plays(paths[1]);
+		plays(paths[1], given > 2 ? paths[2] : NULL);
 	}
 	pcDestroy(pc);
 	puts(failed ? "FAILED" : "all right");

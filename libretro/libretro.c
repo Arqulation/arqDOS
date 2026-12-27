@@ -197,8 +197,8 @@ static struct retro_core_option_v2_definition optionDefinitions[] = {
 		"system", { { "sb16", "Sound Blaster 16" }, { "sbpro", "Sound Blaster Pro" }, { "sb2", "Sound Blaster 2.0" }, { "adlib", "AdLib" }, { "none", "None" }, { NULL, NULL } }, "sb16" },
 	{ "arq_dos_ultrasound", "Gravis Ultrasound", NULL, "A second sound card beside the other, with its own memory for instruments: port 240, DMA 3, and IRQ 5, or 7 when the other card has 5. Some games and most demos of the early 1990s sound best with it. Many games also need Gravis's own files in a ULTRASND folder. Only for the 80386 and 80486. Applies on Restart.", NULL,
 		"system", { { "disabled", "Off" }, { "enabled", "On" }, { NULL, NULL } }, "disabled" },
-	{ "arq_dos_midi", "MIDI Music", NULL, "An MPU-401 at port 330 with IRQ 2, for games that have General MIDI, Roland or Sound Canvas in their setup. SoundFont plays it here, with a file you put in the system folder: arqDOS.sf2. MIDI Output sends it to the synthesizer chosen in the frontend's own settings. Applies on Restart.", NULL,
-		"system", { { "disabled", "Off" }, { "soundfont", "SoundFont" }, { "output", "MIDI Output" }, { NULL, NULL } }, "disabled" },
+	{ "arq_dos_midi", "MIDI Music", NULL, "An MPU-401 at port 330 with IRQ 2, for games that have General MIDI, Roland or Sound Canvas in their setup. SoundFont plays it here, with a file you put in the system folder: arqDOS.sf2. The Roland MT-32 is what most games of 1988 to 1992 were written for, and the CM-32L is a later one with more sounds: each needs its two ROMs in the system folder, MT32_CONTROL.ROM and MT32_PCM.ROM, or CM32L_CONTROL.ROM and CM32L_PCM.ROM. MIDI Output sends it to the synthesizer chosen in the frontend's own settings. Applies on Restart.", NULL,
+		"system", { { "disabled", "Off" }, { "soundfont", "SoundFont" }, { "mt32", "Roland MT-32" }, { "cm32l", "Roland CM-32L" }, { "output", "MIDI Output" }, { NULL, NULL } }, "disabled" },
 	{ "arq_dos_sound_irq", "Sound Card IRQ", NULL, "The interrupt the Sound Blaster uses. It has to be what the game's setup says. Applies on Restart.", NULL,
 		"system", { { "7", "7" }, { "5", "5" }, { NULL, NULL } }, "7" },
 	{ "arq_dos_osk", "On-Screen Keyboard", NULL, "Select opens a keyboard on the screen. A presses a key, Y holds it down, L and R change the page.", NULL,
@@ -257,11 +257,13 @@ static uint8_t chosenProcessor(void) {
 	}
 	return !strcmp(processor.value, "80486dx4") ? PC_80486DX4 : !strcmp(processor.value, "80486dx2") ? PC_80486DX2 : !strcmp(processor.value, "80486") ? PC_80486 : !strcmp(processor.value, "80386") ? PC_80386 : !strcmp(processor.value, "80286") ? PC_80286 : PC_8088;
 }
-// --- MIDI: the SoundFont from the system folder, or the frontend's output
+// --- MIDI: the SoundFont or the MT-32's ROMs from the system folder, or the frontend's output
 
 static uint8_t* fontData;
 static struct GmFont font;
-static bool fontTried, midiSent;
+static struct Mt32Roms mt32Roms;
+static int16_t* mt32Samples;
+static bool fontTried, midiSent, cm32l, mt32Tried, mt32Old;
 static struct retro_midi_interface midiOut;
 
 static void midiByte(uint8_t data) {
@@ -281,6 +283,53 @@ static void midiQuiet(void) {
 	midiSent = false;
 }
 
+static void midiSay(const char* text) {
+	struct retro_message const message = { text, 360 };
+	environ_cb(RETRO_ENVIRONMENT_SET_MESSAGE, (void*) &message);
+}
+
+static void mt32Forget(void) {
+	free(mt32Samples);
+	mt32Samples = NULL;
+	pc.mt32 = NULL;
+	mt32Tried = false;
+}
+
+// (Only when the PC is switched on: the one that plays needs its own)
+static void mt32Ready(void) {
+	if (pc.midi != PC_MIDI_MT32 || (mt32Tried && mt32Old == !cm32l)) {
+		return;
+	}
+	mt32Forget();
+	mt32Tried = true;
+	mt32Old = !cm32l;
+	static char const* const names[2][2] = { { "MT32_CONTROL.ROM", "MT32_PCM.ROM" }, { "CM32L_CONTROL.ROM", "CM32L_PCM.ROM" } };
+	size_t sizes[2] = { 0, 0 };
+	uint8_t* roms[2];
+	static char text[160];
+	text[0] = 0;
+	for (unsigned n = 0; n < 2; n++) {
+		roms[n] = arqSystemFile(environ_cb, names[cm32l][n], &sizes[n]);
+	}
+	int const version = roms[0] ? mt32Version(roms[0], sizes[0]) : -1;
+	if (!roms[0] || !roms[1]) {
+		snprintf(text, sizeof(text), "The %s needs %s%s%s in the system folder: no MIDI music", cm32l ? "CM-32L" : "MT-32", roms[0] ? "" : names[cm32l][0],
+			roms[0] || roms[1] ? "" : " and ", roms[1] ? "" : names[cm32l][1]);
+	} else if (version < 0 || !mt32IsPcm(version, roms[1], sizes[1])) {
+		snprintf(text, sizeof(text), "%s in the system folder isn't a known ROM of the %s: no MIDI music", names[cm32l][version >= 0], cm32l ? "CM-32L" : "MT-32");
+	} else {
+		mt32Samples = malloc(mt32PcmSize(version));
+		if (mt32Samples && mt32Open(&mt32Roms, version, roms[0], sizes[0], roms[1], mt32Samples)) {
+			pc.mt32 = &mt32Roms;
+		}
+	}
+	if (text[0]) {
+		midiSay(text);
+	}
+	free(roms[0]);
+	free(roms[1]);
+}
+
 static void midiReady(void) {
 	if (pc.midi == PC_MIDI_HOST && !midiOut.write && environ_cb(RETRO_ENVIRONMENT_GET_MIDI_INTERFACE, &midiOut)) {
 		pc.midiSend = midiByte;
@@ -295,9 +344,8 @@ static void midiReady(void) {
 		pc.font = &font;
 		return;
 	}
-	struct retro_message const message = { fontData ? "arqDOS.sf2 in the system folder isn't a SoundFont 2 file: no MIDI music" :
-		"MIDI music needs a SoundFont named arqDOS.sf2 in the system folder", 360 };
-	environ_cb(RETRO_ENVIRONMENT_SET_MESSAGE, (void*) &message);
+	midiSay(fontData ? "arqDOS.sf2 in the system folder isn't a SoundFont 2 file: no MIDI music" :
+		"MIDI music needs a SoundFont named arqDOS.sf2 in the system folder");
 	free(fontData);
 	fontData = NULL;
 }
@@ -325,7 +373,9 @@ static void readOptions(void) {
 	pc.gus = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &gravis) && gravis.value && !strcmp(gravis.value, "enabled");
 	struct retro_variable midi = { "arq_dos_midi", NULL };
 	bool const asked = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &midi) && midi.value;
-	pc.midi = !asked ? PC_MIDI_NONE : !strcmp(midi.value, "soundfont") ? PC_MIDI_SYNTH : !strcmp(midi.value, "output") ? PC_MIDI_HOST : PC_MIDI_NONE;
+	pc.midi = !asked ? PC_MIDI_NONE : !strcmp(midi.value, "soundfont") ? PC_MIDI_SYNTH : !strcmp(midi.value, "output") ? PC_MIDI_HOST :
+		!strcmp(midi.value, "mt32") || !strcmp(midi.value, "cm32l") ? PC_MIDI_MT32 : PC_MIDI_NONE;
+	cm32l = asked && !strcmp(midi.value, "cm32l");
 	midiReady();
 	struct retro_variable osk = { "arq_dos_osk", NULL };
 	bool const wanted = !environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &osk) || !osk.value || strcmp(osk.value, "disabled");
@@ -540,6 +590,7 @@ void retro_run(void) {
 
 void retro_reset(void) {
 	midiQuiet();
+	mt32Ready();
 	pcPower(&pc);
 }
 
@@ -567,6 +618,7 @@ bool retro_load_game(const struct retro_game_info* game) {
 		return false;
 	}
 	readOptions();
+	mt32Ready();
 	pcPower(&pc);                    // (with the card just chosen)
 	loaded = true;
 	width = PC_WIDTH;
@@ -588,6 +640,7 @@ void retro_unload_game(void) {
 		fontData = NULL;
 		pc.font = NULL;
 		fontTried = false;
+		mt32Forget();
 	}
 	loaded = false;
 	oskUse(NULL, 0);

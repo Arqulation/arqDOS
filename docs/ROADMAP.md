@@ -162,9 +162,11 @@ frontend's MIDI output. Not there: MIDI IN, the holding back of overlapping note
 Blasters' own MIDI port. Five of six games with a Sound Canvas in their menu play with it (the sixth has a driver that writes to its own
 code segment, which a real 80386 doesn't allow either).
 
-Still to do: the MT-32, with its ROMs from the system folder. About 580 games of the collection tried here offer it in their menu. Those
-find the MPU-401 already, but choose sounds by the MT-32's own numbers, and send it sounds of their own, so with General MIDI the
-instruments are wrong.
+**The MT-32 since 2026-12-27.** `snd/mt32` in Arqulators, a port to C of Munt's mt32emu (LGPL 2.1 or later), as the MT-32 or the CM-32L.
+Its ROMs come from the system folder and are known by their SHA-1; the screen says which one is missing. With the same bytes it plays
+what Munt does, sample for sample, on both; the same on x86, ARM64 and 32-bit ARM. 29 partials take 3 to 6% of one fast ARM core. Eight of
+nine games tried with it play, most with sounds of their own that they send it first. About 580 games of the collection offer it.
+Not there: its display, and the MIDI it would send back.
 
 ## 4. Disks
 
