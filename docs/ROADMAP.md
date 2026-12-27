@@ -194,6 +194,10 @@ Not there: its display, and the MIDI it would send back.
 
 Next: a CD for a DOS that isn't ours (its drivers want an ATAPI drive), and the floppy controller (`floppy/`'s uPD765).
 
+What games turned out to want of the BIOS and DOS, each with a check in `tests/calltest.c` or a comment where it is done: interrupts are on
+after INT 13h and after INT 16h's look for a key, whatever they were; the root answers as a folder (INT 21h, 4300h); the memory left free
+below a program packed by EXEPACK stays taken until that ends, as with LOADFIX; and the VESA BIOS gives a line as long as was asked for.
+
 ## 5. A game just starts
 
 What to run in a zip, the machine and its speed. General rules checked over the library, with a table entry
