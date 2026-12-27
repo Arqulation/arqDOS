@@ -113,7 +113,7 @@ static void put(uint32_t data, unsigned n) {
 	memcpy(start + at, &data, n);
 	at += n;
 }
-static bool wide, later, paged, virtual;
+static bool wide, later, paged, virtual, vectors;
 
 static uint32_t number(void) {
 	static uint32_t const some[] = { 0, 1, 0xffffffff, 0x7fffffff, 0x80000000, 0x7f, 0x80, 0xff, 0x7fff, 0x8000, 0xffff, 2, 0xfffffffe, 0x10000 };
@@ -159,7 +159,7 @@ static void instruction(void) {
 		put(0x66, 1);
 	}
 	unsigned const w = any(3) != 0, n = w ? size : 1;
-	switch (any(47)) {
+	switch (any(vectors ? 50 : 47)) {
 	case 0 ... 5: put(any(8) << 3 | any(2) << 1 | w, 1); operand(any(8), false); break;
 	case 6: case 7: put(any(8) << 3 | 4 | w, 1); put(number(), n); break;
 	case 8 ... 10: {
@@ -229,6 +229,26 @@ static void instruction(void) {
 		}
 		break;
 	case 39: put(0xf6 | w, 1); operand(4 + any(4), false); break;
+	case 47: case 48: case 49: {             // MMX
+		for (unsigned k = 1 + any(5); k; k--) {
+			unsigned op;
+			do {
+				op = 0x60 + any(0xa0);
+			} while (!x86mIs_(op) || (op == 0x77 && any(4)));
+			if (any(12) == 0) {
+				put(0x66, 1);
+			}
+			put(0x0f, 1);
+			put(op, 1);
+			if (x86mIsShift_(op)) {
+				put(0xc0 | (op == 0x73 ? 2 + 4 * any(2) : 2 + 2 * any(3)) << 3 | any(8), 1);
+				put(any(4) ? any(20) : any(256), 1);
+			} else if (op != 0x77) {
+				operand(any(8), false);
+			}
+		}
+		break;
+	}
 	case 40: put(any(2) ? 0x9f : 0x9c, 1); break;
 	case 41: case 42: {                  // strings, a few times or many
 		static uint8_t const which[] = { 0xa4, 0xaa, 0xac };
@@ -300,6 +320,7 @@ static void program(unsigned which) {
 	}
 	wide = which & 1;
 	later = which & 2;
+	vectors = model == X86_PENTIUM_MMX;
 	paged = wide && which & 16;
 	virtual = !wide && which & 16;       // virtual-8086 mode, with 32 its I/O privilege level is 3
 	at = CODE;
