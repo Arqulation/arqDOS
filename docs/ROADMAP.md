@@ -223,6 +223,16 @@ real speed, interpreted and recompiled; memory, picture, sound and clock were th
 A DX4 at 100 MHz: 0.8 to 1.1 interpreted and 2.9 to 3.7 recompiled in four of them. A 3D game that reckons in floating point, under its
 own DPMI host with page tables: 0.4 and 2.1, the same over 2700 frames.
 
+The Pentium, recompiled, on a Retroid Pocket Nova's fast cores (which core differed): three 3D games in whole numbers and one in floating
+point. At 90 MHz the four were the same as interpreted for 500 frames, and two of them at 233 for 1300.
+
+| Clock | Whole numbers | Floating point |
+|---|---|---|
+| 90 MHz | 1.3, 2.7, 2.7 | 1.7 |
+| 133 MHz | 0.9, 2.6, 2.9 | 0.9 |
+| 200 MHz | 1.0, 2.2, 4.1 | 0.6 |
+| 233 MHz with MMX | 0.6, 2.1, 2.4 | 0.9 |
+
 The 32-bit ARM build, on the same kind of core and before the last of those instructions: 0.6 to 1.6 interpreted, 1.7 to 2.4 recompiled.
 Samples of where the time goes had little of it in the compiled code: most was in going in and out of it and in drawing the picture.
 
