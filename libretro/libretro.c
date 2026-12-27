@@ -189,6 +189,8 @@ static struct retro_core_option_v2_definition optionDefinitions[] = {
 		"system", { { "enabled", "On" }, { "disabled", "Off" }, { NULL, NULL } }, "enabled" },
 	{ "arq_dos_video", "Graphics Card", NULL, "VGA has 256 colors and up to 640x480, and shows nearly all EGA and CGA games too. EGA has 16 colors and takes less work. CGA has 4 colors, and suits a few early games better. Tandy is a Tandy 1000's, with 16 colors and three voices of sound for the games of the 1980s that know it; choose the 8088 or 80286 with it. Hercules is sharp and has one color. Applies on Restart.", NULL,
 		"system", { { "vga", "VGA" }, { "ega", "EGA" }, { "cga", "CGA" }, { "tandy", "Tandy" }, { "hercules", "Hercules" }, { NULL, NULL } }, "vga" },
+	{ "arq_dos_voodoo", "3dfx Voodoo", NULL, "A 3D card beside the VGA, for the games of 1996 to 1999 with a version for 3dfx or Glide. Choose the Pentium with it, or at least the 80486. Only with the VGA. Applies when a game is opened.", NULL,
+		"system", { { "disabled", "Off" }, { "enabled", "On" }, { NULL, NULL } }, "disabled" },
 	{ "arq_dos_mono_display", "Hercules Display", NULL, "The color of the monochrome display. Only for the Hercules Graphics Card.", NULL,
 		"system", { { "green", "Green" }, { "amber", "Amber" }, { "white", "White" }, { NULL, NULL } }, "green" },
 	{ "arq_dos_cga_display", "CGA Display", NULL, "Composite shows the CGA as a television did. Some early games are made for its extra colors. Only for the CGA Graphics Card.", NULL,
@@ -359,6 +361,10 @@ static void midiReady(void) {
 	fontData = NULL;
 }
 
+static bool wantsVoodoo(void) {
+	struct retro_variable v = { "arq_dos_voodoo", NULL };
+	return environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &v) && v.value && !strcmp(v.value, "enabled");
+}
 static void readOptions(void) {
 	pc.processor = chosenProcessor();
 	struct retro_variable ems = { "arq_dos_ems", NULL };
@@ -619,7 +625,7 @@ bool retro_load_game(const struct retro_game_info* game) {
 	}
 	struct PcContent const content = { .count = memberCount, .name = memberName, .size = memberSize, .read = memberRead };
 	// (The memory is in the save states, whose size may not change while the game is open)
-	if (!pcCreate(&pc, 1u << (chosenProcessor() == PC_8088 ? 20 : chosenProcessor() == PC_80286 ? 22 : 24)) || !pcDiskGive(&pc, &content) ||
+	if (!pcCreate(&pc, 1u << (chosenProcessor() == PC_8088 ? 20 : chosenProcessor() == PC_80286 ? 22 : 24)) || !pcVoodoo(&pc, wantsVoodoo()) || !pcDiskGive(&pc, &content) ||
 			!cdsGive(&pc, environ_cb)) {
 		pcDestroy(&pc);
 		closeFiles();

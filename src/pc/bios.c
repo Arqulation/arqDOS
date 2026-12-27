@@ -414,6 +414,10 @@ uint8_t pcClockRead(const struct Pc* pc, uint8_t at) {
 }
 
 static void timeOfDay(struct Pc* pc) {
+	if (AH == 0xb1 && pc->m.voodoo.there) {
+		pcPciService(pc);
+		return;
+	}
 	switch (AH) {
 	case 0:
 		AL = bda8(pc, 0x70);

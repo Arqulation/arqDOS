@@ -178,8 +178,27 @@ static uint64_t clocksNow(void) { return (now * PC_FRACTIONS + fraction) / clock
 #define X86P_TIME() clocksNow()
 
 // The 80386 and 80486, in the same place and with the same about it
+// The Voodoo's memory, on the same bus. It can hold that up for as long as it draws
+static inline bool isVoodoo(uint32_t at) {
+	struct PcVoodoo const* const v = &on->m.voodoo;
+	return v->there && at - v->card.base < PC_VOODOO_MOST && v->card.command & 2;
+}
+static void waitUntil(uint64_t then) {
+	if (then > now) {
+		now = then;
+		fraction = 0;
+		spend(0);
+	}
+}
 static __attribute__((noinline)) uint32_t busRead(uint32_t at, unsigned n) {
 	uint32_t whole;
+	if (isVoodoo(at & lines)) {
+		spend(LOCAL_READ * times);
+		uint64_t then = now;
+		uint32_t const data = pcVoodooRead(on, (at & lines) - on->m.voodoo.card.base, n, &then);
+		waitUntil(then);
+		return data;
+	}
 	if (((at ^ (at + n - 1)) & ~0x3fffu) == 0 && pcUpperAt(on, at & lines, &whole)) {
 		uint32_t all = 0;
 		memcpy(&all, on->ram + whole, n);
@@ -206,6 +225,13 @@ static __attribute__((noinline)) uint32_t busRead(uint32_t at, unsigned n) {
 }
 static __attribute__((noinline)) void busWrite(uint32_t at, unsigned n, uint32_t data) {
 	uint32_t whole;
+	if (isVoodoo(at & lines)) {
+		spend(LOCAL_WRITE * times);
+		uint64_t then = now;
+		pcVoodooWrite(on, (at & lines) - on->m.voodoo.card.base, n, data, &then);
+		waitUntil(then);
+		return;
+	}
 	if (((at ^ (at + n - 1)) & ~0x3fffu) == 0 && pcUpperAt(on, at & lines, &whole)) {
 		memcpy(on->ram + whole, &data, n);
 		pcTouch(on, whole);
@@ -313,9 +339,13 @@ static inline int32_t clocksLeft(void) {
 #define X86J_IS_RAM(at) isRam(at)
 #define X86J_LINES lines
 #define X86J_LEFT() clocksLeft()
-#define X86J_SLACK (int32_t) (4 * busWaits + LOCAL_READ * times)
+#define X86J_SLACK slack(f->at)
 #define X86J_TOUCHED(page) (on->touched[page] = 0xff)
 #define X86J_PORT(port, write) portIsPlain(port)
+// (Where the Voodoo could hold up the bus, there's never time enough)
+static inline int32_t slack(uint32_t at) {
+	return isVoodoo(at & lines) && sst1CouldWait(&on->m.voodoo.card, at - on->m.voodoo.card.base) ? 1 << 24 : (int32_t) (4 * busWaits + LOCAL_READ * times);
+}
 // Those of the DMA, the interrupts, the timer, the speaker, the joystick, the sound cards and the graphics card. Not those that can turn an
 // address line off or start the processor again, nor the ROM's
 static inline bool portIsPlain(unsigned port) {
@@ -703,6 +733,9 @@ static uint8_t in(uint16_t port) {
 		catchUp();
 		return data;
 	}
+	if (m->voodoo.there && pcPciPort(port)) {
+		return pcPciIn(on, port, now);
+	}
 	if (pcS3Port(port) && pcHasSvga(on)) {
 		pcEgaRun(on, now);
 		return pcS3In(on, port);
@@ -744,6 +777,10 @@ static void out(uint16_t port, uint8_t data) {
 	struct PcState* const m = &on->m;
 	catchUp();
 	if (m->processor != PC_8088 && gateOut(m, port, data)) {
+		return;
+	}
+	if (m->voodoo.there && pcPciPort(port)) {
+		pcPciOut(on, port, data);
 		return;
 	}
 	if (pcS3Port(port) && pcHasSvga(on)) {
@@ -858,6 +895,7 @@ void pcBoardPower(struct Pc* pc) {
 	pcSoundPower(pc);
 	pcGusPower(pc);
 	pcMpuPower(pc);
+	pcVoodooPower(pc);
 	i8259Power(&m->pic);
 	i8255Power(&m->ppi);
 	pcCgaPower(pc);
@@ -911,6 +949,7 @@ void pcBoardRun(struct Pc* pc, uint64_t until) {
 	pcSoundEnd(pc, now);
 	pcGusEnd(pc, now);
 	pcMpuEnd(pc, now);
+	pcVoodooRun(pc, now);
 	m->cpu = cpu;
 	m->clock = now;
 	m->fraction = fraction;
@@ -947,6 +986,7 @@ void pcBoardLoaded(struct Pc* pc) {
 	pcSoundLoaded(pc);
 	pcGusLoaded(pc);
 	pcMpuLoaded(pc);
+	pcVoodooLoaded(pc);
 	struct PcJoystick* const j = &m->joystick;
 	j->there = j->there != 0;
 	j->asked = j->asked != 0;

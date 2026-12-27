@@ -22,6 +22,7 @@
 #include "gus.h"
 #include "mpu.h"
 #include "speaker.h"
+#include "voodoo.h"
 #include "x86.h"
 
 #include <cdutil.h>
@@ -172,6 +173,7 @@ struct PcState {
 	struct PcSound sound;
 	struct PcGus gus;
 	struct PcMpu mpu;
+	struct PcVoodoo voodoo;
 	struct Gm gm;                    // the synthesizer on its cable
 	struct Mt32 mt32;                // or the MT-32
 	struct I8237 dma2;               // the PC AT's second one, for channels 4 to 7: with the 80286 and 80386
@@ -224,6 +226,8 @@ struct Pc {
 	uint8_t soundCard, soundIrq;     // and these: enum PcSoundCard, 5 or 7
 	bool gus;                        // and a Gravis Ultrasound, on the other one of those two
 	uint8_t midi;                    // and an MPU-401: enum PcMidi
+	uint32_t voodooSize;             // the Voodoo's memory, 0 without one
+	uint32_t* voodooPicture;         // and what it last showed
 	const struct GmFont* font;       // the synthesizer's sounds, or NULL
 	const struct Mt32Roms* mt32;     // the MT-32's ROMs, or NULL
 	void (*midiSend)(uint8_t data);  // or where the cable's bytes go
@@ -292,6 +296,7 @@ static inline uint32_t pcVram(const struct Pc* pc) { return pcDrawn(pc) + PC_EGA
 static inline uint32_t pcVramSize(const struct Pc* pc) { return pc->ramSize >= PC_SVGA_RAM ? PC_VRAM_SIZE : 0; }
 static inline uint32_t pcGusMemory(const struct Pc* pc) { return pcVram(pc) + pcVramSize(pc); }
 static inline uint32_t pcGusSize(const struct Pc* pc) { return pc->ramSize >= PC_SVGA_RAM ? PC_GUS_SIZE : 0; }
+static inline uint32_t pcVoodooMemory(const struct Pc* pc) { return pcGusMemory(pc) + pcGusSize(pc); }
 static inline bool pcHasSvga(const struct Pc* pc) { return pcHasVga(pc) && pcVramSize(pc); }
 static inline uint32_t pcPlanesAt(const struct Pc* pc) { return pcHasSvga(pc) ? pcVram(pc) : PC_EGA; }   // the EGA's or VGA's memory
 static inline bool pcHasDrivers(const struct Pc* pc) { return pc->m.processor != PC_8088 && pc->ramSize >= 2 << 20; }

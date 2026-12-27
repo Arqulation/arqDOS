@@ -7,8 +7,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-// What the states have: the memory, the disk's changes, the EGA's picture, the memory for the modes of more and the Gravis Ultrasound's
-static uint32_t stored(const struct Pc* pc) { return pcGusMemory(pc) + pcGusSize(pc); }
+// What the states have: the memory, the disk's changes, the EGA's picture, the memory for the modes of more, the Gravis Ultrasound's and the Voodoo's
+static uint32_t stored(const struct Pc* pc) { return pcVoodooMemory(pc) + pc->voodooSize; }
 
 bool pcCreate(struct Pc* pc, uint32_t ramSize) {
 	memset(pc, 0, sizeof(*pc));
@@ -35,6 +35,9 @@ void pcDestroy(struct Pc* pc) {
 	pcBoardEnd(pc);
 	free(pc->ram);
 	free(pc->touched);
+	free(pc->voodooPicture);
+	pc->voodooPicture = NULL;
+	pc->voodooSize = 0;
 	pc->ram = pc->touched = NULL;
 	pc->ramSize = 0;
 }
@@ -62,9 +65,11 @@ void pcRunFrame(struct Pc* pc) {
 	// A frame ends a line after the card's vertical sync, while those come steadily, so that each has a whole picture
 	uint64_t const least = m->frameEnd + PC_FRAME_CLOCKS * 3 / 4, most = m->frameEnd + PC_FRAME_CLOCKS * 5 / 4;
 	// (The Hercules's 50 pictures a second never are, either)
-	bool const ega = pcHasEga(pc), steady = ega ? m->ega.steady : !pcHasHerc(pc) && m->cga.steady;
-	uint32_t const period = ega ? m->ega.period : PC_FRAME_CLOCKS;
-	uint64_t end = (ega ? m->ega.synced : m->cga.synced) + 912;
+	// (The Voodoo's are what is seen when it has the monitor)
+	bool const voodoo = m->voodoo.there && sst1Shows(&m->voodoo.card);
+	bool const ega = pcHasEga(pc), steady = voodoo ? pcVoodooPeriod(pc) > PC_FRAME_CLOCKS * 3 / 4 && pcVoodooPeriod(pc) < PC_FRAME_CLOCKS * 5 / 4 : ega ? m->ega.steady : !pcHasHerc(pc) && m->cga.steady;
+	uint32_t const period = voodoo ? pcVoodooPeriod(pc) : ega ? m->ega.period : PC_FRAME_CLOCKS;
+	uint64_t end = (voodoo ? pcVoodooSynced(pc) : ega ? m->ega.synced : m->cga.synced) + 912;
 	if (end < least) {
 		end += (least - end + period - 1) / period * period;
 	}
@@ -74,22 +79,26 @@ void pcRunFrame(struct Pc* pc) {
 	pc->soundCount = pc->cardHeard.count = pc->cardHeard.mixed = pc->gusHeard.count = pc->gusHeard.mixed = pc->midiHeard.count = pc->midiHeard.mixed = 0;
 	pcBoardRun(pc, m->frameEnd);
 	pcCdMix(pc);
+	if (m->voodoo.there && sst1Shows(&m->voodoo.card)) {
+		pcVoodooShow(pc);
+	}
 }
 
 // --- Save states: a header, struct PcState and the memory
 
-enum { STATE_MAGIC = 0x534f4441, STATE_VERSION = 28 };   // "ADOS"
+enum { STATE_MAGIC = 0x534f4441, STATE_VERSION = 29 };   // "ADOS"
 
 struct Header {
-	uint32_t magic, version, ramSize;
+	uint32_t magic, version, ramSize;   // (and in its lowest bit, whether there's a Voodoo's memory too)
 	uint32_t mark;                   // which quick state it is, 0 for any other
 };
+static uint32_t sizeMark(const struct Pc* pc) { return pc->ramSize | (pc->voodooSize != 0); }
 enum { MEMORY_AT = sizeof(struct Header) + sizeof(struct PcState) };
 
 size_t pcStateSize(const struct Pc* pc) { return MEMORY_AT + stored(pc); }
 
 static void saveRest(const struct Pc* pc, uint8_t* out, uint32_t mark) {
-	struct Header const header = { STATE_MAGIC, STATE_VERSION, pc->ramSize, mark };
+	struct Header const header = { STATE_MAGIC, STATE_VERSION, sizeMark(pc), mark };
 	memcpy(out, &header, sizeof(header));
 	memcpy(out + sizeof(header), &pc->m, sizeof(pc->m));
 }
@@ -105,7 +114,7 @@ static int placeOf(const struct Pc* pc, const uint8_t* at) {
 		if (pc->places[i].at == at && pc->places[i].mark) {
 			struct Header header;
 			memcpy(&header, at, sizeof(header));
-			return header.magic == STATE_MAGIC && header.version == STATE_VERSION && header.ramSize == pc->ramSize &&
+			return header.magic == STATE_MAGIC && header.version == STATE_VERSION && header.ramSize == sizeMark(pc) &&
 				header.mark == pc->places[i].mark ? i : -1;
 		}
 	}
@@ -165,7 +174,7 @@ bool pcLoadState(struct Pc* pc, const uint8_t* in, size_t size) {
 		return false;
 	}
 	memcpy(&header, in, sizeof(header));
-	if (header.magic != STATE_MAGIC || header.version != STATE_VERSION || header.ramSize != pc->ramSize) {
+	if (header.magic != STATE_MAGIC || header.version != STATE_VERSION || header.ramSize != sizeMark(pc)) {
 		return false;
 	}
 	memcpy(&pc->m, in + sizeof(header), sizeof(pc->m));
