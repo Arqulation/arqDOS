@@ -6,7 +6,7 @@
 #include <string.h>
 #include <strings.h>
 
-struct Shape { uint8_t cylinders, heads, sectors, type; };
+struct Shape { uint16_t cylinders; uint8_t heads, sectors, type; };
 
 // By the image's size in KB; type is the drive's for INT 13h, function 08h
 static bool shapeOf(uint32_t size, struct Shape* shape) {
@@ -39,6 +39,113 @@ bool pcIsFloppy(const struct Pc* pc, int file) {
 	}
 	return false;
 }
+
+// --- The hard disk
+
+enum { TABLE = 446, PARTITION = 16, FLOPPY_MOST = 2880 << 10 };
+
+static uint16_t word(const uint8_t* at) { return (uint16_t) (at[0] | at[1] << 8); }
+
+bool pcIsHardDisk(struct Pc* pc, int file) {
+	static const char* const kinds[] = { "IMG", "IMA", "DSK", "VHD", "HDD" };
+	struct PcInfo info;
+	uint8_t first[512];
+	if (!pcDiskInfo(pc, file, &info) || pcDriveOf(info.path) != 2 || info.size <= FLOPPY_MOST) {
+		return false;
+	}
+	const char* const dot = strrchr(info.path, '.');
+	for (unsigned n = 0; dot && n < sizeof(kinds) / sizeof(*kinds); n++) {
+		if (!strcmp(dot + 1, kinds[n])) {
+			if (pcDiskRead(pc, file, 0, first, 512) < 512 || word(first + 510) != 0xaa55) {
+				return false;
+			}
+			bool any = false;
+			for (unsigned i = 0; i < 4; i++) {
+				const uint8_t* const p = first + TABLE + i * PARTITION;
+				if (p[0] & 0x7f) {
+					return false;
+				}
+				any |= p[4] != 0;
+			}
+			return any;
+		}
+	}
+	return false;
+}
+
+// The first sector of the partition that starts, or else of the first there is; 0 none
+static uint32_t partitionOf(struct Pc* pc, int file, uint8_t entry[PARTITION]) {
+	uint8_t first[512];
+	if (pcDiskRead(pc, file, 0, first, 512) < 512) {
+		return 0;
+	}
+	const uint8_t* found = NULL;
+	for (unsigned n = 4; n--; ) {
+		const uint8_t* const p = first + TABLE + n * PARTITION;
+		found = p[4] && (p[0] == 0x80 || !found || found[0] != 0x80) ? p : found;
+	}
+	if (!found) {
+		return 0;
+	}
+	memcpy(entry, found, PARTITION);
+	return word(found + 8) | (uint32_t) word(found + 10) << 16;
+}
+
+void pcHardInsert(struct Pc* pc, const char* path) {
+	struct PcFloppies* const f = &pc->m.floppies;
+	memset(f->hard, 0, PC_PATH);
+	f->cylinders = f->heads = f->sectors = 0;
+	int const file = path ? pcDiskFind(pc, path) : -1;
+	struct PcInfo info;
+	if (!pcDiskInfo(pc, file, &info)) {
+		return;
+	}
+	// Its shape is what the DOS that made it wrote down: in the partition's first sector, or as where the partition ends
+	uint8_t entry[PARTITION] = { 0 }, start[512];
+	uint32_t const at = partitionOf(pc, file, entry);
+	unsigned heads = entry[5] + 1u, sectors = entry[6] & 63;
+	if (at && at < info.size / 512 && pcDiskRead(pc, file, at * 512, start, 512) == 512 && word(start + 11) == 512) {
+		unsigned const s = word(start + 24), h = word(start + 26);
+		heads = s && s < 64 && h && h < 256 ? h : heads;
+		sectors = s && s < 64 && h && h < 256 ? s : sectors;
+	}
+	if (!sectors || heads > 255) {
+		heads = 16;
+		sectors = 63;
+	}
+	uint32_t const cylinders = info.size / 512 / (heads * sectors);
+	strncpy(f->hard, path, PC_PATH - 1);
+	f->heads = (uint8_t) heads;
+	f->sectors = (uint8_t) sectors;
+	f->cylinders = (uint16_t) (cylinders > 1024 ? 1024 : cylinders);
+}
+
+// The DOS's first file is where its own first sector looks for it: the root's first entry
+bool pcHardStarts(struct Pc* pc) {
+	static const char* const systems[] = { "IO      SYS", "IBMBIO  COM", "KERNEL  SYS", "DRBIOS  SYS", "IBMBIO  SYS" };
+	int const file = pc->m.floppies.hard[0] ? pcDiskFind(pc, pc->m.floppies.hard) : -1;
+	uint8_t entry[PARTITION], data[512];
+	uint32_t const at = file < 0 ? 0 : partitionOf(pc, file, entry);
+	if (!at || entry[0] != 0x80 || at >= UINT32_MAX / 1024 || pcDiskRead(pc, file, at * 512, data, 512) < 512) {
+		return false;
+	}
+	uint32_t const root = at + word(data + 14) + (uint32_t) data[16] * word(data + 22);
+	for (unsigned n = 0; n < 2; n++) {
+		if (pcDiskRead(pc, file, (root + n) * 512, data, 512) < 512) {
+			return false;
+		}
+		for (unsigned i = 0; i < 512 && data[i]; i += 32) {
+			for (unsigned k = 0; k < sizeof(systems) / sizeof(*systems); k++) {
+				if (!memcmp(data + i, systems[k], 11)) {
+					return true;
+				}
+			}
+		}
+	}
+	return false;
+}
+
+// --- What is in the drives
 
 void pcFloppyInsert(struct Pc* pc, unsigned drive, const char* path) {
 	struct PcFloppies* const f = &pc->m.floppies;
@@ -120,6 +227,23 @@ void pcFloppyPower(struct Pc* pc) {
 		f->boots = 1;
 	}
 	f->boots |= !pc->program[0] && f->disks[0][0] && !f->folder[0];
+	// A hard disk with its own DOS is the whole game's PC. A zip's own starter knows better, and so does the player
+	for (int n = 0; n < pcDiskCount(pc) && !f->hard[0]; n++) {
+		if (pcDiskInfo(pc, n, &info) && pcIsHardDisk(pc, n)) {
+			pcHardInsert(pc, info.path);
+			if (!pcHardStarts(pc)) {
+				pcHardInsert(pc, NULL);
+			}
+		}
+	}
+	const char* const slash = strrchr(pc->program, '\\');
+	bool const starter = !strcmp(slash ? slash + 1 : pc->program, "RUN.BAT");
+	if (pcIsHardDisk(pc, pcDiskFind(pc, pc->program))) {
+		pcHardInsert(pc, pc->program);
+		f->boots = 2;
+	} else if (f->hard[0] && !starter && !pc->content.program) {
+		f->boots = 2;
+	}
 	f->changed[0] = f->changed[1] = 0;
 }
 
@@ -128,7 +252,12 @@ void pcFloppyLoaded(struct Pc* pc) {
 	f->disks[0][PC_PATH - 1] = f->disks[1][PC_PATH - 1] = 0;
 	f->changed[0] = f->changed[0] != 0;
 	f->changed[1] = f->changed[1] != 0;
-	f->boots = f->boots != 0;
+	f->boots = f->boots > 2 ? 0 : f->boots;
+	f->hard[PC_PATH - 1] = 0;
+	if (!f->heads || !f->sectors || f->sectors > 63 || !f->cylinders || f->cylinders > 1024) {
+		pcHardInsert(pc, NULL);
+		f->boots = f->boots == 2 ? 0 : f->boots;
+	}
 	f->folder[0] = f->folder[0] != 0;
 	f->folder[1] = f->folder[1] != 0;
 	pc->fat[0].known = pc->fat[1].known = 0;
@@ -139,8 +268,14 @@ void pcFloppyLoaded(struct Pc* pc) {
 
 enum { E_FUNCTION = 1, E_SECTOR = 4, E_CHANGED = 6, E_READ_ONLY = 3, E_NOT_READY = 0x80 };
 
+enum { HARD = 0x80 };                // its number for INT 13h
+
 static int fileOf(const struct Pc* pc, unsigned drive, struct Shape* shape) {
 	struct PcInfo info;
+	if (drive == HARD && pc->m.floppies.hard[0]) {
+		*shape = (struct Shape) { pc->m.floppies.cylinders, pc->m.floppies.heads, pc->m.floppies.sectors, 0 };
+		return pcDiskFind(pc, pc->m.floppies.hard);
+	}
 	int const file = drive < 2 && pc->m.floppies.disks[drive][0] && !pc->m.floppies.folder[drive] ? pcDiskFind(pc, pc->m.floppies.disks[drive]) : -1;
 	return pcDiskInfo(pc, file, &info) && shapeOf(info.size, shape) ? file : -1;
 }
@@ -172,11 +307,12 @@ static uint8_t transfer(struct Pc* pc, uint8_t* did) {
 	if (file < 0) {
 		return E_NOT_READY;
 	}
-	unsigned const cylinder = CH, sector = CL & 63;
+	bool const hard = DL == HARD;
+	unsigned const cylinder = CH | (hard ? (CL & 0xc0u) << 2 : 0), sector = CL & 63;
 	if (cylinder >= s.cylinders || DH >= s.heads || !sector || sector > s.sectors) {
 		return E_SECTOR;
 	}
-	uint32_t const first = (cylinder * s.heads + DH) * (uint32_t) s.sectors + sector - 1, end = (cylinder + 1u) * s.heads * s.sectors;
+	uint32_t const first = (cylinder * s.heads + DH) * (uint32_t) s.sectors + sector - 1, end = (hard ? s.cylinders : cylinder + 1u) * s.heads * s.sectors;
 	for (; *did < AL; (*did)++) {
 		uint32_t const n = first + *did, to = BX + *did * 512u;
 		uint16_t const segment = (uint16_t) (SEG(X86_ES) + (to >> 16 << 12));
@@ -201,7 +337,79 @@ static uint8_t transfer(struct Pc* pc, uint8_t* did) {
 	return 0;
 }
 
+static void hardService(struct Pc* pc) {
+	struct Shape s;
+	uint8_t status = 0, did = 0;
+	int const file = fileOf(pc, DL, &s);
+	if (AH == 0x01) {
+		AH = bda8(pc, 0x74);
+		setFlag(pc, X86_CF, AH != 0);
+		return;
+	}
+	if (AH == 0x15) {
+		uint32_t const size = file < 0 ? 0 : (uint32_t) s.cylinders * s.heads * s.sectors;
+		AH = file < 0 ? 0 : 3;
+		CX = (uint16_t) (size >> 16);
+		DX = (uint16_t) size;
+		setFlag(pc, X86_CF, false);
+		return;
+	}
+	if (file < 0) {
+		status = AH == 8 ? 7 : E_FUNCTION;
+		if (AH == 8) {
+			CX = DX = 0;
+		}
+	} else {
+		switch (AH) {
+		case 0x02: case 0x03: case 0x04:
+			status = transfer(pc, &did);
+			AL = did;
+			break;
+		case 0x08:
+			CH = (uint8_t) (s.cylinders - 1);
+			CL = (uint8_t) (s.sectors | ((s.cylinders - 1) >> 2 & 0xc0));
+			DH = (uint8_t) (s.heads - 1);
+			DL = 1;
+			AL = 0;
+			break;
+		case 0x0c:
+			status = (CH | (CL & 0xc0u) << 2) >= s.cylinders || DH >= s.heads ? 0x40 : 0;
+			break;
+		// (A track formatted keeps its sectors here)
+		case 0x00: case 0x05: case 0x09: case 0x0d: case 0x10: case 0x11: case 0x14: break;
+		default: status = E_FUNCTION; break;
+		}
+	}
+	AH = status;
+	setBda8(pc, 0x74, status);
+	setFlag(pc, X86_CF, status != 0);
+}
+
+void pcHardStart(struct Pc* pc) {
+	struct PcFloppies const* const f = &pc->m.floppies;
+	setBda8(pc, 0x75, f->hard[0] != 0);
+	if (f->hard[0]) {
+		// What the AT's table of drives says of this one
+		uint32_t const at = PC_HARD_TABLE;
+		for (unsigned n = 0; n < 16; n++) {
+			put8(pc, 0, at + n, 0);
+		}
+		put16(pc, 0, at, f->cylinders);
+		put8(pc, 0, at + 2, f->heads);
+		put16(pc, 0, at + 5, 0xffff);    // no cylinder needs its writes compensated
+		put8(pc, 0, at + 8, f->heads > 8 ? 8 : 0);
+		put16(pc, 0, at + 12, f->cylinders);
+		put8(pc, 0, at + 14, f->sectors);
+		put16(pc, 0, 0x41 * 4, PC_HARD_TABLE);
+		put16(pc, 0, 0x41 * 4 + 2, 0);
+	}
+}
+
 void pcFloppyService(struct Pc* pc) {
+	if (DL >= HARD) {
+		hardService(pc);
+		return;
+	}
 	struct PcFloppies* const f = &pc->m.floppies;
 	struct Shape s = { 40, 2, 9, 1 };
 	if ((AH == 3 || AH == 5) && DL < 2) {
@@ -238,8 +446,8 @@ void pcFloppyService(struct Pc* pc) {
 		break;
 	}
 	case 0x08:
-		if (pc->m.processor == PC_8088 || DL >= 0x80) {
-			status = DL >= 0x80 ? 7 : E_FUNCTION;
+		if (pc->m.processor == PC_8088) {
+			status = E_FUNCTION;
 			break;
 		}
 		if (DL < 2) {
@@ -280,11 +488,12 @@ void pcFloppyService(struct Pc* pc) {
 	setFlag(pc, X86_CF, status != 0);
 }
 
-// The first sector of the disk in A in place of DOS: false if there is none
+// The first sector of the disk in A, or of the hard disk, in place of DOS: false if there is none
 bool pcFloppyBoot(struct Pc* pc) {
 	struct Shape s;
 	uint8_t data[512];
-	int const file = fileOf(pc, 0, &s);
+	unsigned const drive = pc->m.floppies.boots == 2 ? HARD : 0;
+	int const file = fileOf(pc, drive, &s);
 	if (file < 0 || pcDiskRead(pc, file, 0, data, sizeof(data)) < sizeof(data)) {
 		return false;
 	}
@@ -295,6 +504,7 @@ bool pcFloppyBoot(struct Pc* pc) {
 	setSegment(pc, X86_SS, 0);
 	setSegment(pc, X86_DS, 0);
 	memset(pc->m.cpu.r, 0, sizeof(pc->m.cpu.r));
+	DL = (uint8_t) drive;
 	SP = 0x7c00;
 	push16(pc, X86_IF | 0xf002);        // (the service ends with an IRET)
 	push16(pc, 0);

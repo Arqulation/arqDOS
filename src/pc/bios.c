@@ -168,6 +168,7 @@ static void boot(struct Pc* pc) {
 	pcSetMode(pc, 3);
 	pcMouseStart(pc);
 	pcDiskLoaded(pc);                // (the frontend may have put the player's changes there)
+	pcHardStart(pc);
 	if (pc->m.floppies.boots && pcFloppyBoot(pc)) {
 		// (What is DOS's and its drivers' isn't there)
 		for (unsigned n = 0x20; n < 0x40; n++) {

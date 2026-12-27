@@ -537,14 +537,20 @@ static void choose(struct Pc* pc, const char* rest) {
 	d->pausing = 2;
 }
 
-// BOOT and one or two images on drive C: the PC starts from the first. False if they aren't, as there can be a program of that name
+// BOOT and one or two images on drive C, or "-l c" for the hard disk: the PC starts from the first. False if they aren't, as there can
+// be a program of that name
 static bool startBoot(struct Pc* pc, const char* rest) {
 	char one[PC_LINE], path[PC_PATH], disks[2][PC_PATH];
 	unsigned count = 0;
+	bool hard = false;
 	for (rest = skip(rest); *rest && count < 2; rest = skip(rest)) {
 		rest = word(rest, one);
 		if (*one == '-' || *one == '/') {
 			rest = word(skip(rest), one);   // (which drive)
+			hard |= (*one | 0x20) == 'c';
+		} else if (!pcWhole(pc, one, path) && pcIsHardDisk(pc, pcDiskFind(pc, path))) {
+			pcHardInsert(pc, path);
+			hard = true;
 		} else if (!pcWhole(pc, one, path) && pcIsFloppy(pc, pcDiskFind(pc, path))) {
 			memcpy(disks[count++], path, PC_PATH);
 		} else {
@@ -555,17 +561,17 @@ static bool startBoot(struct Pc* pc, const char* rest) {
 		pcFloppyInsert(pc, n, disks[n]);
 		pc->m.floppies.changed[n] = 0;
 	}
-	if (!count && !pc->m.floppies.disks[0][0]) {
+	if (hard ? !pc->m.floppies.hard[0] : !count && !pc->m.floppies.disks[0][0]) {
 		return false;
 	}
-	pc->m.floppies.boots = 1;
+	pc->m.floppies.boots = hard ? 2 : 1;
 	push16(pc, X86_IF | 0xf002);
 	push16(pc, PC_ROM >> 4);
 	push16(pc, PC_SERVICES + PC_BOOT * PC_SERVICE_SIZE);
 	return true;
 }
 
-// What drive A or B holds, by SUBST or as the zips' starters say it: a folder, or an image. A path from outside the zip is what its end
+// What drive A or B holds, by SUBST or as the zips' starters say it: a folder, or an image; or the hard disk's image, as C or 2. A path from outside the zip is what its end
 // is here. False if it isn't about those drives
 static bool stand(struct Pc* pc, const char* rest, bool subst) {
 	char one[PC_LINE], path[PC_PATH];
@@ -576,7 +582,8 @@ static bool stand(struct Pc* pc, const char* rest, bool subst) {
 		word(skip(rest), one);
 	}
 	unsigned const drive = (one[0] | 0x20u) - 'a';
-	if (drive > 1 || (one[1] && strcmp(one + 1, ":"))) {
+	bool const hard = !subst && (drive == 2 || one[0] == '2');
+	if ((drive > 1 && !hard) || (one[1] && strcmp(one + 1, ":"))) {
 		return false;
 	}
 	rest = skip(rest);
@@ -584,6 +591,9 @@ static bool stand(struct Pc* pc, const char* rest, bool subst) {
 	rest += quoted;
 	size_t const length = strcspn(rest, quoted ? "\"" : " \t");
 	snprintf(one, sizeof(one), "%.*s", (int) length, rest);
+	if (away && hard) {
+		return true;                 // (drive C itself stays)
+	}
 	if (away || is(one, "/D")) {
 		pcFloppyInsert(pc, drive, NULL);
 		pc->m.dos.drive = pc->m.dos.drive == drive ? 2 : pc->m.dos.drive;
@@ -603,6 +613,13 @@ static bool stand(struct Pc* pc, const char* rest, bool subst) {
 			continue;
 		}
 		int const file = pcDiskFind(pc, path);
+		if (hard) {
+			if (pcIsHardDisk(pc, file)) {
+				pcHardInsert(pc, path);
+				return true;
+			}
+			continue;
+		}
 		if (pcIsFloppy(pc, file)) {
 			pcFloppyInsert(pc, drive, path);
 			return true;

@@ -123,8 +123,10 @@ void pcMouseMoved(struct Pc* pc);
 void pcMouseService(struct Pc* pc);                  // INT 33h
 // floppy.c
 enum { PC_FLOPPY_TABLE = 0xefc7 };                   // where IBM's BIOS has it
+enum { PC_HARD_TABLE = 0x300 };                      // among the interrupt vectors nothing has
 void pcFloppyService(struct Pc* pc);                 // INT 13h
 bool pcFloppyBoot(struct Pc* pc);
+void pcHardStart(struct Pc* pc);                    // at power-on: what memory says of the hard disk
 uint32_t pcFloppySize(const struct Pc* pc, unsigned drive);   // of the image in it, 0 none
 bool pcFloppySector(struct Pc* pc, unsigned drive, uint32_t sector, uint8_t data[512], bool write);
 void pcFloppyRom(uint8_t* rom);
