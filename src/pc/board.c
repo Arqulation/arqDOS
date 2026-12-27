@@ -347,7 +347,7 @@ void pcBoardEnd(struct Pc* pc) {
 	}
 }
 static bool compiles(struct Pc* pc) {
-	if (pc->interpreted || pc->m.processor >= PC_PENTIUM_90) {   // (not yet)
+	if (pc->interpreted) {
 		return false;
 	}
 	if (coded != pc) {

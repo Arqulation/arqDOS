@@ -18,6 +18,7 @@ static uint8_t memory[SIZE], start[SIZE], first[SIZE];
 static uint64_t now, ending;
 static uint32_t device, lines;
 static bool interrupts;
+static enum X86Model model;
 
 static inline bool isRam(uint32_t at) { return at < 0xa0000 - 3 || (at >= 1 << 20 && at < SIZE - 3); }
 static void wrote(uint32_t at, uint32_t n);
@@ -241,7 +242,7 @@ static void instruction(void) {
 				put(0xfd, 1);
 			}
 			put(0xf2 | (any(4) != 0), 1);
-			put(which[any(2)] | (any(3) != 0), 1);
+			put(which[any(3)] | (any(3) != 0), 1);
 			put(0xfc, 1);
 		} else {
 			put(which[any(3)] | w, 1);
@@ -437,7 +438,7 @@ static void program(unsigned which) {
 }
 static void set(unsigned which) {
 	memcpy(memory, start, SIZE);
-	x86ePower(which & 2 ? X86_486 : X86_386);
+	x86ePower(model);
 	static uint32_t const gdt[] = { 0, 0, 0x0000ffff, 0x00cf9a00, 0x0000ffff, 0x00cf9200, 0x0000ffff, 0x00409200,
 		// And for ES, FS and GS: some alike, one not yet read, one of 64 KB, one that isn't there, all there is
 		0x00003fff, 0x0042f300, 0x00403fff, 0x0042f300, 0x00803fff, 0x0042f200, 0x0000ffff, 0x0040f300, 0x00003fff, 0x00427300, 0x0000ffff, 0x00cff300 };
@@ -505,6 +506,7 @@ int main(int argc, char** argv) {
 		seed = s * 2654435761u | 1;
 		unsigned const which = any(64);
 		interrupts = any(2);
+		model = which & 2 ? (enum X86Model) (X86_486 + any(3)) : X86_386;
 		program(which);
 		// Both are stopped at the same clocks, and an interrupt may come at each
 		enum { STOPS = 1000 };
@@ -530,9 +532,9 @@ int main(int argc, char** argv) {
 					was[i].cpu = cpu;
 					was[i].now = now;
 					was[i].device = device;
-				} else if (memcmp(&was[i].cpu.r, &cpu.r, 32) || was[i].cpu.ip != cpu.ip || was[i].cpu.flags != cpu.flags || memcmp(&was[i].cpu.s, &cpu.s, 12) || memcmp(&was[i].cpu.base, &cpu.base, 24) || memcmp(&was[i].cpu.tlb, &cpu.tlb, sizeof(cpu.tlb)) || memcmp(&was[i].cpu.fpu, &cpu.fpu, sizeof(cpu.fpu)) || was[i].now != now || was[i].device != device) {
+				} else if (memcmp(&was[i].cpu.r, &cpu.r, 32) || was[i].cpu.ip != cpu.ip || was[i].cpu.flags != cpu.flags || memcmp(&was[i].cpu.s, &cpu.s, 12) || memcmp(&was[i].cpu.base, &cpu.base, 24) || memcmp(&was[i].cpu.tlb, &cpu.tlb, sizeof(cpu.tlb)) || memcmp(&was[i].cpu.fpu, &cpu.fpu, sizeof(cpu.fpu)) || was[i].cpu.pipe != cpu.pipe || was[i].now != now || was[i].device != device) {
 					bad++;
-					printf("seed %u (%u) stop %u, from ip %x: ip %x not %x, flags %x not %x, clock %llu not %llu, device %x not %x\n", s, which, i, i ? was[i - 1].cpu.ip : 0, cpu.ip, was[i].cpu.ip, cpu.flags,
+					printf("seed %u (%u, %u) stop %u, from ip %x: ip %x not %x, flags %x not %x, clock %llu not %llu, device %x not %x\n", s, which, model, i, i ? was[i - 1].cpu.ip : 0, cpu.ip, was[i].cpu.ip, cpu.flags,
 						was[i].cpu.flags, (unsigned long long) now, (unsigned long long) was[i].now, device, was[i].device);
 					for (unsigned r = 0; r < 8; r++) {
 						if (cpu.r[r] != was[i].cpu.r[r]) {
