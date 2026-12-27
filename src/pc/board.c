@@ -91,12 +91,25 @@ static inline void out16(uint16_t port, uint16_t data) {
 // on the card, and with it what a PC AT has to reach it: ports 60h and 64h as its keyboard controller's, 70h and 71h, and 92h of the PS/2.
 // (The 80386's 33 MHz are 242 to 105; with a cache its memory has none, and an access to the bus takes as long as the 80286's. The 80486 is
 // also a DX2 at 66 MHz and a DX4 at 100, twice and three times its bus's, and its video card is on a local bus as they came to be then: four
-// bytes at once, in about 120 ns written and 360 read.)
-enum { FAST_CLOCK = 3465, QUICK_CLOCK = 840, DOUBLE_CLOCK = 420, TRIPLE_CLOCK = 280, MEMORY_WAITS = 1, SLOW_WAITS = 4, QUICK_WAITS = 23, LOCAL_WRITE = 4, LOCAL_READ = 12 };   // clocks in PC_FRACTIONS of the crystal's
+// bytes at once, in about 120 ns written and 360 read. The Pentiums are three to seven times theirs, a PCI one of 30 or 33 MHz that is taken to be
+// as quick, and have the same about them. As with the others, all of a program is in the cache.)
+enum { FAST_CLOCK = 3465, MEMORY_WAITS = 1, SLOW_WAITS = 4, QUICK_WAITS = 23, LOCAL_WRITE = 4, LOCAL_READ = 12 };   // clocks in PC_FRACTIONS of the crystal's
+static struct { uint16_t clock; uint8_t times, model; uint16_t is; } const quick[PC_PROCESSORS] = {   // from the 80386 on: its clock, how many its bus's, and what it says it is
+	[PC_80386] = { 840, 1, X86_386, 0x0308 },
+	[PC_80486] = { 840, 1, X86_486, 0x0404 },
+	[PC_80486DX2] = { 420, 2, X86_486, 0x0432 },
+	[PC_80486DX4] = { 280, 3, X86_486, 0x0480 },
+	[PC_PENTIUM_90] = { 308, 3, X86_PENTIUM, 0x052c },
+	[PC_PENTIUM_133] = { 208, 4, X86_PENTIUM, 0x052c },
+	[PC_PENTIUM_166] = { 166, 5, X86_PENTIUM, 0x052c },
+	[PC_PENTIUM_200] = { 139, 6, X86_PENTIUM, 0x052c },
+	[PC_PENTIUM_MMX_166] = { 166, 5, X86_PENTIUM_MMX, 0x0543 },
+	[PC_PENTIUM_MMX_233] = { 119, 7, X86_PENTIUM_MMX, 0x0543 },
+};
 static uint32_t fraction, clocksTo = FAST_CLOCK;
 static uint32_t lines;               // the address lines let through
-static unsigned times = 1;           // the 80486's clocks to one of its bus's
-static unsigned busWaits = QUICK_WAITS;   // the 80386's and 80486's clocks for a byte on the slow bus
+static unsigned times = 1;           // the processor's clocks to one of its bus's
+static unsigned busWaits = QUICK_WAITS;   // from the 80386 on, its clocks for a byte on the slow bus
 static bool local;                   // the video card is on the other one
 static uint64_t ending;              // where the CPU is to stop
 
@@ -161,6 +174,8 @@ static void fastDoze(void) {
 #define X86P_MORE (now < ending)
 #define X86P_ACKNOWLEDGE() acknowledge()
 #include "x86p.inc"
+static uint64_t clocksNow(void) { return (now * PC_FRACTIONS + fraction) / clocksTo; }
+#define X86P_TIME() clocksNow()
 
 // The 80386 and 80486, in the same place and with the same about it
 static __attribute__((noinline)) uint32_t busRead(uint32_t at, unsigned n) {
@@ -332,7 +347,7 @@ void pcBoardEnd(struct Pc* pc) {
 	}
 }
 static bool compiles(struct Pc* pc) {
-	if (pc->interpreted) {
+	if (pc->interpreted || pc->m.processor >= PC_PENTIUM_90) {   // (not yet)
 		return false;
 	}
 	if (coded != pc) {
@@ -349,12 +364,8 @@ static bool compiles(struct Pc* pc) {
 static void gateLines(const struct PcState* m) { lines = (m->processor >= PC_80386 ? 0xffffffff : 0xffffff) & ~(m->gate.a20 ? 0u : 1u << 20); }
 static void fastPower(void) {
 	if (on->m.processor >= PC_80386) {
-		x86ePower(on->m.processor >= PC_80486 ? X86_486 : X86_386);
-		if (on->m.processor == PC_80486) {
-			cpu.r[X86_DX] = 0x0404;     // a DX
-		} else if (on->m.processor == PC_80486DX4) {
-			cpu.r[X86_DX] = 0x0480;
-		}
+		x86ePower((enum X86Model) quick[on->m.processor].model);
+		cpu.r[X86_DX] = quick[on->m.processor].is;
 		cpu.cr0 = X86_ET;            // (its cache on, as a BIOS leaves it)
 	} else {
 		x86pPower();
@@ -875,8 +886,8 @@ void pcBoardRun(struct Pc* pc, uint64_t until) {
 	fraction = m->fraction;
 	gateLines(m);
 	ending = until;
-	times = m->processor == PC_80486DX4 ? 3 : m->processor == PC_80486DX2 ? 2 : 1;
-	clocksTo = times == 3 ? TRIPLE_CLOCK : times == 2 ? DOUBLE_CLOCK : m->processor >= PC_80386 ? QUICK_CLOCK : FAST_CLOCK;
+	times = m->processor >= PC_80386 ? quick[m->processor].times : 1;
+	clocksTo = m->processor >= PC_80386 ? quick[m->processor].clock : FAST_CLOCK;
 	local = m->processor >= PC_80486;
 	busWaits = times * QUICK_WAITS;
 	if (m->processor >= PC_80386) {
@@ -913,7 +924,7 @@ void pcBoardLoaded(struct Pc* pc) {
 	if (m->processor == PC_8088) {
 		x86Loaded();
 	} else if (m->processor >= PC_80386) {
-		cpu.model = m->processor >= PC_80486 ? X86_486 : X86_386;
+		cpu.model = quick[m->processor].model;
 		x86eLoaded();
 	} else {
 		x86pLoaded();

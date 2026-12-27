@@ -65,7 +65,11 @@ enum {
 };
 enum PcCard { PC_CARD_CGA, PC_CARD_EGA, PC_CARD_VGA, PC_CARD_TANDY, PC_CARD_HERC, PC_CARDS };
 enum PcPhosphor { PC_GREEN, PC_AMBER, PC_WHITE, PC_PHOSPHORS };   // the monochrome display's
-enum PcProcessor { PC_8088, PC_80286, PC_80386, PC_80486, PC_80486DX2, PC_80486DX4, PC_PROCESSORS };   // at 4.77 MHz, at 8 with a wait state, and at 33, 33, 66 and 100 with none
+enum PcProcessor {
+	PC_8088, PC_80286, PC_80386, PC_80486, PC_80486DX2, PC_80486DX4,   // at 4.77 MHz, at 8 with a wait state, and at 33, 33, 66 and 100 with none
+	PC_PENTIUM_90, PC_PENTIUM_133, PC_PENTIUM_166, PC_PENTIUM_200, PC_PENTIUM_MMX_166, PC_PENTIUM_MMX_233,
+	PC_PROCESSORS,
+};
 #define PC_LINEAR 0xe0000000u        // where that memory shows whole
 // The crystal is 315/22 MHz exactly
 #define PC_CLOCK_RATE (315000000.0 / 22)
