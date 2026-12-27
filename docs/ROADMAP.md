@@ -119,6 +119,14 @@ if the cache always had it, and a graphics card on a local bus. Its floating-poi
 transcendental functions by up to one in the last place, as the chips do among themselves. Whole-number instructions don't run on while
 it works. The DX2 takes a fast device: about real speed on a Retroid Pocket Classic 6's fast cores until there is a recompiler (6).
 
+The Pentium (`x86t.inc`, `x86m.inc`) is there at 90, 133, 166 and 200 MHz, and with MMX at 166 and 233: its identification and counters, 4 MB
+pages, virtual interrupts, debug extensions, CMPXCHG8B and MMX. Its clocks have its two pipes: which instructions go together, addresses and
+results that are waited for, and divisions that go on beside other work. 45 sequences, most of them the worked examples of Intel's optimization
+manual, take the clocks that it says (`pipestest`). As with the 80486, everything is taken to be in the cache; jumps are taken to be guessed
+right, and the time it takes to go between MMX and floating point is left out, because Intel gives no number. MMX's 44 operations were
+compared with a present processor's own, 20,000 operands each: none differs (`mmxtest`). The recompiler knows what the pipes are doing where a
+block starts, so it has the same clocks. Not there: system management mode, I/O breakpoints, and events to count other than clocks.
+
 1. Protected mode on the 286 and 386: descriptors, privilege, task switches, faults. (Done.)
 2. Paging and virtual 8086 mode and the 486's FPU with 80-bit results. (Done.) Perhaps a 387.
 3. XMS, EMS and a DPMI host. (Done: XMS 2.0 with 64 KB of upper memory, and EMS 4.0 with its page frame at D000h, both from the same memory;

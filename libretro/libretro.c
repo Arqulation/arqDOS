@@ -183,8 +183,8 @@ static struct retro_core_option_v2_category categories[] = {
 	{ NULL, NULL, NULL },
 };
 static struct retro_core_option_v2_definition optionDefinitions[] = {
-	{ "arq_dos_cpu", "Processor", NULL, "The 8088 is the first PC's, and early games are timed for it. The others are much faster, for later ones, and some games need the 80386 or 80486. The 66 MHz one takes a fast device. Applies on Restart. The 80286 also has 4 MB of memory, and the 80386 and 80486 16 MB, when chosen before the game is opened.", NULL,
-		"system", { { "8088", "8088 (4.77 MHz)" }, { "80286", "80286 (8 MHz)" }, { "80386", "80386 (33 MHz)" }, { "80486", "80486 DX (33 MHz)" }, { "80486dx2", "80486 DX2 (66 MHz)" }, { "80486dx4", "80486 DX4 (100 MHz)" }, { NULL, NULL } }, "8088" },
+	{ "arq_dos_cpu", "Processor", NULL, "The 8088 is the first PC's, and early games are timed for it. The others are much faster, for later ones, and some games need the 80386 or 80486. The Pentium is for the 3D games of 1996 and later, and a few of 1997 want MMX. From 66 MHz on it takes a fast device: choose no more than the game needs. Applies on Restart. The 80286 also has 4 MB of memory, and those after it 16 MB, when chosen before the game is opened.", NULL,
+		"system", { { "8088", "8088 (4.77 MHz)" }, { "80286", "80286 (8 MHz)" }, { "80386", "80386 (33 MHz)" }, { "80486", "80486 DX (33 MHz)" }, { "80486dx2", "80486 DX2 (66 MHz)" }, { "80486dx4", "80486 DX4 (100 MHz)" }, { "pentium90", "Pentium (90 MHz)" }, { "pentium133", "Pentium (133 MHz)" }, { "pentium166", "Pentium (166 MHz)" }, { "pentium200", "Pentium (200 MHz)" }, { "mmx166", "Pentium MMX (166 MHz)" }, { "mmx233", "Pentium MMX (233 MHz)" }, { NULL, NULL } }, "8088" },
 	{ "arq_dos_ems", "Expanded Memory", NULL, "Many games from about 1988 to 1994 use it, but a few refuse to start while it is there. Turn it off for those. Not for the 8088. Applies on Restart.", NULL,
 		"system", { { "enabled", "On" }, { "disabled", "Off" }, { NULL, NULL } }, "enabled" },
 	{ "arq_dos_video", "Graphics Card", NULL, "VGA has 256 colors and up to 640x480, and shows nearly all EGA and CGA games too. EGA has 16 colors and takes less work. CGA has 4 colors, and suits a few early games better. Tandy is a Tandy 1000's, with 16 colors and three voices of sound for the games of the 1980s that know it; choose the 8088 or 80286 with it. Hercules is sharp and has one color. Applies on Restart.", NULL,
@@ -195,7 +195,7 @@ static struct retro_core_option_v2_definition optionDefinitions[] = {
 		"system", { { "rgb", "RGB" }, { "composite", "Composite" }, { NULL, NULL } }, "rgb" },
 	{ "arq_dos_sound", "Sound Card", NULL, "The Sound Blaster 16 plays what most games have for any of these. A few older games want one of the others. Games often have to be told which card there is in their own setup: port 220, DMA 1 and, for the 16, high DMA 5. Applies on Restart.", NULL,
 		"system", { { "sb16", "Sound Blaster 16" }, { "sbpro", "Sound Blaster Pro" }, { "sb2", "Sound Blaster 2.0" }, { "adlib", "AdLib" }, { "none", "None" }, { NULL, NULL } }, "sb16" },
-	{ "arq_dos_ultrasound", "Gravis Ultrasound", NULL, "A second sound card beside the other, with its own memory for instruments: port 240, DMA 3, and IRQ 5, or 7 when the other card has 5. Some games and most demos of the early 1990s sound best with it. Many games also need Gravis's own files in a ULTRASND folder. Only for the 80386 and 80486. Applies on Restart.", NULL,
+	{ "arq_dos_ultrasound", "Gravis Ultrasound", NULL, "A second sound card beside the other, with its own memory for instruments: port 240, DMA 3, and IRQ 5, or 7 when the other card has 5. Some games and most demos of the early 1990s sound best with it. Many games also need Gravis's own files in a ULTRASND folder. Not for the 8088 and 80286. Applies on Restart.", NULL,
 		"system", { { "disabled", "Off" }, { "enabled", "On" }, { NULL, NULL } }, "disabled" },
 	{ "arq_dos_midi", "MIDI Music", NULL, "An MPU-401 at port 330 with IRQ 2, for games that have General MIDI, Roland or Sound Canvas in their setup. SoundFont plays it here, with a file you put in the system folder: arqDOS.sf2. The Roland MT-32 is what most games of 1988 to 1992 were written for, and the CM-32L is a later one with more sounds: each needs its two ROMs in the system folder, MT32_CONTROL.ROM and MT32_PCM.ROM, or CM32L_CONTROL.ROM and CM32L_PCM.ROM. MIDI Output sends it to the synthesizer chosen in the frontend's own settings. Applies on Restart.", NULL,
 		"system", { { "disabled", "Off" }, { "soundfont", "SoundFont" }, { "mt32", "Roland MT-32" }, { "cm32l", "Roland CM-32L" }, { "output", "MIDI Output" }, { NULL, NULL } }, "disabled" },
@@ -255,7 +255,16 @@ static uint8_t chosenProcessor(void) {
 	if (!environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &processor) || !processor.value) {
 		return PC_8088;
 	}
-	return !strcmp(processor.value, "80486dx4") ? PC_80486DX4 : !strcmp(processor.value, "80486dx2") ? PC_80486DX2 : !strcmp(processor.value, "80486") ? PC_80486 : !strcmp(processor.value, "80386") ? PC_80386 : !strcmp(processor.value, "80286") ? PC_80286 : PC_8088;
+	static struct { const char* name; uint8_t processor; } const all[] = {
+		{ "80286", PC_80286 }, { "80386", PC_80386 }, { "80486", PC_80486 }, { "80486dx2", PC_80486DX2 }, { "80486dx4", PC_80486DX4 }, { "pentium90", PC_PENTIUM_90 }, { "pentium133", PC_PENTIUM_133 },
+		{ "pentium166", PC_PENTIUM_166 }, { "pentium200", PC_PENTIUM_200 }, { "mmx166", PC_PENTIUM_MMX_166 }, { "mmx233", PC_PENTIUM_MMX_233 },
+	};
+	for (unsigned n = 0; n < sizeof(all) / sizeof(all[0]); n++) {
+		if (!strcmp(processor.value, all[n].name)) {
+			return all[n].processor;
+		}
+	}
+	return PC_8088;
 }
 // --- MIDI: the SoundFont or the MT-32's ROMs from the system folder, or the frontend's output
 
