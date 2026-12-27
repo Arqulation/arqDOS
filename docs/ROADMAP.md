@@ -270,8 +270,15 @@ by default. Our CPU stays the default and the reference, and the core builds and
    A stress test of the VESA functions passes on our BIOS in all but the 320x200 modes, where it wants a line longer than the card can have.)
 2. The Pentium at 60 to 200 MHz and the Pentium MMX at 166 to 233, as far as devices keep up: what a CPU can run and how fast it is
    are two options, never one.
-3. The Voodoo Graphics (Voodoo 1), for the DOS games made for it. The Voodoo 2 may come later.
-4. Up to 64 MB. It is all in the save states, so 16 MB stays the default.
+3. The Voodoo Graphics (Voodoo 1), for the DOS games made for it. The Voodoo 2 may come later. (Done 2026-12-27: `vdp/sst1` in Arqulators, from
+   3Dfx's SST-1 specification, and `src/pc/voodoo.c`, a PCI bus with its BIOS services; an option, with the 80486 and later. It has 2 MB for the
+   picture and 2 MB for textures. Its FIFO, its time over each command and the bus's waits are counted, so a program sees them. Its pixels
+   go eight at a time, on a thread of their own if wanted, and the thread changes nothing: `sst1test` and `tests/voodootest.c` compare
+   both. Glide finds it by itself. Three games play or show their menus and films on it, and one its opening; compiled and interpreted runs agree. With a Pentium at 90 MHz and the
+   thread, two of them run at 0.9 and 1.1 of real speed on a fast handheld's middle cores. How long it takes over a pixel is by the specification,
+   not measured on a card. Not there: a second TREX, two cards together, triple buffering, the video filter, and the other cards on the PCI bus.)
+4. Up to 64 MB. (Done 2026-12-27, as an option. It is all in the save states, so 16 MB stays the default, and 32 MB with a Pentium. One 3D game
+   needs 64.)
 
 ## 8. Other machines
 
