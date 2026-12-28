@@ -137,6 +137,15 @@ struct Pc98Floppy {
 	uint8_t reserved[3];
 };
 
+struct Pc98Mouse {
+	uint64_t due;                    // when it interrupts next
+	struct I8255 ppi;
+	int8_t count[2], held[2];        // across and down: so far, and when they were last held to be read
+	uint8_t buttons;                 // bit 0 the left one, bit 1 the right
+	uint8_t rate;                    // port BFDBh: 120 times a second, or half that, or half again
+	uint8_t asking, reserved[5];
+};
+
 struct Pc98State {
 	uint64_t clock, frameEnd;
 	uint64_t timed;                  // the timer's own clocks so far
@@ -152,6 +161,7 @@ struct Pc98State {
 	struct Pc98Floppy floppy;
 	struct Pc98Egc egc;
 	struct Pc98Sound sound;
+	struct Pc98Mouse mouse;
 	uint32_t fraction;
 	uint8_t banks[4], bankModes[4];  // the DMA channels' address bits from 16 on
 	uint8_t windows[2];              // the memory that 80000h and A0000h show, by its bits from 16 on
@@ -192,6 +202,8 @@ void pc98Power(struct Pc98* pc);
 void pc98RunFrame(struct Pc98* pc);
 // A key goes down or up, between frames, by the code the machine's own keyboard gives it
 void pc98Key(struct Pc98* pc, uint8_t code, bool down);
+// The mouse has moved so far right and down, and its buttons are held (bit 0 the left one, bit 1 the right)
+void pc98Mouse(struct Pc98* pc, int x, int y, uint8_t buttons);
 
 // A disk out of any image that the machine can have, or NULL
 struct ArqDisk* pc98Disk(const uint8_t* image, size_t size);
@@ -219,6 +231,12 @@ void pc98BoardRun(struct Pc98* pc, uint64_t until);
 void pc98BoardLoaded(struct Pc98* pc);   // brings all that a state said into range
 void pc98FloppyLoaded(struct Pc98* pc);
 void pc98SoundLoaded(struct Pc98* pc);
+void pc98MousePower(struct Pc98* pc);
+void pc98MouseRun(struct Pc98* pc, uint64_t now);
+uint64_t pc98MouseNext(const struct Pc98* pc);
+bool pc98MouseIn(struct Pc98* pc, uint16_t port, uint8_t* data);
+bool pc98MouseOut(struct Pc98* pc, uint16_t port, uint8_t data);
+void pc98MouseLoaded(struct Pc98* pc);
 void pc98VideoLoaded(struct Pc98* pc);
 void pc98EgcLoaded(struct Pc98* pc);
 const struct X86* pc98Now(void);     // the processor while the board runs, for a trace

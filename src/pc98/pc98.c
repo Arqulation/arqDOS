@@ -93,6 +93,7 @@ bool pc98LoadState(struct Pc98* pc, const uint8_t* in, size_t size) {
 	pc98VideoLoaded(pc);
 	pc98FloppyLoaded(pc);
 	pc98SoundLoaded(pc);
+	pc98MouseLoaded(pc);
 	pc98EgcLoaded(pc);
 	return true;
 }

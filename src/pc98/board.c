@@ -264,6 +264,7 @@ static void interrupts(struct Pc98State* m) {
 	i8259Line(&m->pics[1], 2, pc98FloppyInterrupt(on, false));
 	i8259Line(&m->pics[1], 3, pc98FloppyInterrupt(on, true));
 	i8259Line(&m->pics[1], 4, pc98SoundInterrupt(on));
+	i8259Line(&m->pics[1], 5, m->mouse.asking);
 	i8259Line(&m->pics[0], 7, i8259Output(&m->pics[1]));
 	cpu.irq = i8259Output(&m->pics[0]);
 }
@@ -273,7 +274,9 @@ static uint8_t acknowledge(void) {
 	unsigned const level = i8259Acknowledge(&m->pics[0]);
 	uint8_t vector = i8259Vector(&m->pics[0], level);
 	if (level == 7 && m->pics[0].isr & 0x80 && m->pics[0].icw3 & 0x80) {
-		vector = i8259Vector(&m->pics[1], i8259Acknowledge(&m->pics[1]));
+		unsigned const second = i8259Acknowledge(&m->pics[1]);
+		vector = i8259Vector(&m->pics[1], second);
+		m->mouse.asking &= second != 5;
 	}
 	interrupts(m);
 	return vector;
@@ -369,6 +372,7 @@ static void catchUp(void) {
 	pc98SoundBuzzer(on, buzzes(m) && m->pit.counters[1].out);
 	pc98VideoRun(on, now);
 	keyboardRun(m);
+	pc98MouseRun(on, now);
 	pc98FloppyRun(on, now);
 	interrupts(m);
 	uint32_t next = i8253Next(&m->pit, 0);
@@ -383,6 +387,8 @@ static void catchUp(void) {
 	due = sound < due ? sound : due;
 	uint64_t const disk = pc98FloppyNext(on);
 	due = disk < due ? disk : due;
+	uint64_t const mouse = pc98MouseNext(on);
+	due = mouse < due ? mouse : due;
 	due = m->keyboard.due && m->keyboard.due < due ? m->keyboard.due : due;
 }
 
@@ -398,7 +404,7 @@ static bool isSwitch(uint16_t port) { return (port & 0xff) == 0x1e && port >= 0x
 static uint8_t inNow(uint16_t port) {
 	struct Pc98State* const m = &on->m;
 	uint8_t data;
-	if (pc98VideoIn(on, port, &data) || pc98FloppyIn(on, port, &data) || pc98SoundIn(on, port, now, &data)) {
+	if (pc98VideoIn(on, port, &data) || pc98FloppyIn(on, port, &data) || pc98SoundIn(on, port, now, &data) || pc98MouseIn(on, port, &data)) {
 		return data;
 	}
 	if (port < 0x20 && port & 1) {
@@ -462,7 +468,7 @@ static void out(uint16_t port, uint8_t data) {
 	if (__builtin_expect(on->trace != NULL, 0)) {
 		on->trace(true, port, data);
 	}
-	if (pc98VideoOut(on, port, data) || pc98FloppyOut(on, port, data) || pc98SoundOut(on, port, now, data)) {
+	if (pc98VideoOut(on, port, data) || pc98FloppyOut(on, port, data) || pc98SoundOut(on, port, now, data) || pc98MouseOut(on, port, data)) {
 		catchUp();
 		return;
 	}
@@ -554,6 +560,7 @@ void pc98BoardPower(struct Pc98* pc) {
 	i8259Power(&m->pics[1]);
 	i8255Power(&m->system);
 	i8255Power(&m->printer);
+	pc98MousePower(pc);
 	m->itf = 1;
 	m->bank = 1;
 	m->speed = 12;

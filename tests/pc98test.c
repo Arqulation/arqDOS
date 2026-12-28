@@ -742,11 +742,45 @@ static void kept(void) {
 	is("after a restart", pc.switches[0][0] << 8 | pc.text[0x3fe6], 0x5a66);
 }
 
-int main(void) {
+// The mouse: read as its driver does, and its interrupt counted at 0:1A00h
+static void pointed(void) {
+	begin();
+	bytes("c70654000005 c706560000f8");
+	out(0x00, 0x11); out(0x02, 0x08); out(0x02, 0x80); out(0x02, 0x1d); out(0x02, 0x7f);
+	out(0x08, 0x11); out(0x0a, 0x10); out(0x0a, 0x07); out(0x0a, 0x09); out(0x0a, 0xdf);
+	bytes("badf7f b093 ee badbbf b001 ee");          // the 8255's ways, and 60 a second
+	bytes("fb");
+	uint8_t* const main = at;
+	at = roms.itf + 0x500;
+	bytes("50 fe06001a b020 e608 e600 58 cf");
+	at = main;
+	run(57);
+	is("about 60 interrupts in 57 frames", pc.ram[0x1a00] >= 58 && pc.ram[0x1a00] <= 61, 1);
+	uint8_t const before = pc.ram[0x1a00];
+	pc98MouseOut(&pc, 0x7fdd, 0x10);
+	pc98RunFrame(&pc); pc98RunFrame(&pc);
+	is("none when silent", pc.ram[0x1a00], before);
+	pc98Mouse(&pc, 0x25, -3, 1);
+	uint8_t data;
+	pc98MouseOut(&pc, 0x7fdd, 0x90);
+	pc98Mouse(&pc, 5, 0, 1);                         // (counts on for the next time)
+	pc98MouseIn(&pc, 0x7fd9, &data); is("across, and the left button", data, 0x75);
+	pc98MouseOut(&pc, 0x7fdd, 0xb0); pc98MouseIn(&pc, 0x7fd9, &data); is("its upper half", data, 0x72);
+	pc98MouseOut(&pc, 0x7fdd, 0xd0); pc98MouseIn(&pc, 0x7fd9, &data); is("up", data, 0x7d);
+	pc98MouseOut(&pc, 0x7fdd, 0xf0); pc98MouseIn(&pc, 0x7fd9, &data); is("its upper half", data, 0x7f);
+	pc98MouseOut(&pc, 0x7fdd, 0x10); pc98MouseIn(&pc, 0x7fd9, &data); is("since then", data, 0x75);
+}
+
+// Which processor to test, by its number, or all of them
+int main(int argc, char** argv) {
+	unsigned const only = argc > 1 ? (unsigned) atoi(argv[1]) : PC98_PROCESSORS;
 	if (!pc98Create(&pc, 4 << 20, &roms)) {
 		return 1;
 	}
 	for (pc.processor = 0; pc.processor < PC98_PROCESSORS; pc.processor++) {
+		if (only < PC98_PROCESSORS && pc.processor != only) {
+			continue;
+		}
 		memory();
 		interrupts();
 		keyboard();
@@ -765,6 +799,7 @@ int main(void) {
 		moved();
 		heard();
 		asked();
+		pointed();
 			stated();
 			sparse();
 		apart();
