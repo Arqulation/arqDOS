@@ -181,6 +181,23 @@ static void latched(void) {
 	is("and all were tried", pc.m.cpu.r[X86_BX] & 0xffff, 0);
 }
 
+// With a byte read from its ROM in between it has to have moved, wherever in the timer's clock that begins: another of its tests
+static void moving(void) {
+	begin();
+	out(0x77, 0x10);
+	bytes("31ed bb6400");
+	uint8_t const* const again = at;
+	bytes("b0ff e671 2e8a060001 b000 e677 e471 3cff 7501 45 89d9 90 e2fd");   // mov al, cs:[100h]
+	bytes("4b 7402");
+	*at++ = 0xeb;
+	at++;
+	at[-1] = (uint8_t) (again - at);
+	bytes("892e0016");
+	run(3);
+	is("counts that hadn't moved", pc.ram[0x1600] | pc.ram[0x1601] << 8, 0);
+	is("and all of those were tried", pc.m.cpu.r[X86_BX] & 0xffff, 0);
+}
+
 // The self-test's end: from a few bytes in the RAM the BIOS comes to its place, and starts where a reset does
 static void handed(void) {
 	begin();
@@ -551,6 +568,7 @@ int main(void) {
 		expanded();
 		if (pc.processor == PC98_80486DX2) {
 			latched();
+			moving();
 			cached();
 		}
 		handed();

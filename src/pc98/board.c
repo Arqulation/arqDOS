@@ -86,6 +86,10 @@ static uint8_t slowRead(uint32_t at) {
 		pc98VideoRun(on, now);
 		return pc98VideoRead(on, at);
 	}
+	// (Code out of a ROM is fetched ahead, while the processor does other things. What it reads there by itself it waits for)
+	if (at >= PC98_DISK && at - (cpu.base[X86_CS] & lines) - cpu.ip + 4 > 8) {
+		spend(slow);
+	}
 	if (at >= PC98_ITF && on->m.itf) {
 		return on->roms->itf[at - PC98_ITF];
 	}
