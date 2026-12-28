@@ -300,7 +300,7 @@ static bool compiles(struct Pc98* pc) {
 	bool const yes = x86jReady();
 	pc->code = x86jPages();
 	if (yes && codedTop != lowTop) {
-		x86jRemap();
+		x86jRemap(0x80000, PC98_LOW_RAM - 0x80000);
 		codedTop = lowTop;
 	}
 	return yes;
