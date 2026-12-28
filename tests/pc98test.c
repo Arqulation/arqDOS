@@ -181,6 +181,18 @@ static void latched(void) {
 	is("and all were tried", pc.m.cpu.r[X86_BX] & 0xffff, 0);
 }
 
+// The self-test's end: from a few bytes in the RAM the BIOS comes to its place, and starts where a reset does
+static void handed(void) {
+	begin();
+	bytes("ba3d04 c7060005eeea c70602050000 c7060405ffff b002 ea00050000");   // out dx, al; jmp ffff:0
+	memcpy(roms.bios + 0x17ff0, (uint8_t[]) { 0xea, 0, 0, 0x80, 0xfd }, 5);
+	at = roms.bios + 0x15800;
+	bytes("31c0 8ed8 c70600179598");
+	run(1);
+	is("the BIOS runs", pc.ram[0x1700] | pc.ram[0x1701] << 8, 0x9895);
+	is("and is in its place", pc.m.itf, 0);
+}
+
 // The cache as port 43Dh tells of it: emptied, the first word of each line isn't there and the others are, and again they all are
 static void cached(void) {
 	begin();
@@ -244,6 +256,7 @@ int main(void) {
 			latched();
 			cached();
 		}
+		handed();
 		waiting();
 		kept();
 		memset(pc.text, 0, sizeof(pc.text));

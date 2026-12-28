@@ -465,7 +465,7 @@ static void out(uint16_t port, uint8_t data) {
 	case 0x439: m->control = data; break;
 	case 0x43d:
 		memset(m->cache.tags, 0, sizeof(m->cache.tags));
-		m->itf = data == 0x10 || data == 0x18 ? 1 : data == 0x12 ? 0 : m->itf;
+		m->itf = !(data & 2);        // (0, 10h and 18h are the self-test's; 2, which it writes when it is done, and 12h the BIOS)
 		break;
 	case 0x43f:
 		memset(m->cache.tags, 0, sizeof(m->cache.tags));   // (either of the two empties the cache)
