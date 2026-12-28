@@ -536,7 +536,7 @@ static void readJoystick(void) {
 // The keyboard is drawn in 16 bits a dot, so the picture goes there and back while it's open
 static void drawOsk(void) {
 	const uint32_t* const picture = nec ? necPicture() : pc.picture;
-	unsigned const across = nec ? NEC_WIDTH : pc.width, down = nec ? NEC_HEIGHT : pc.height;
+	unsigned const across = nec ? NEC_WIDTH : pc.width, down = nec ? necHeight() : pc.height;
 	static uint16_t frame[PC_PICTURE_WIDTH * PC_PICTURE_HEIGHT];
 	static uint32_t shown[PC_PICTURE_WIDTH * PC_PICTURE_HEIGHT];
 	if (across != width || down != height) {
@@ -650,7 +650,7 @@ void retro_get_system_av_info(struct retro_system_av_info* info) {
 	memset(info, 0, sizeof(*info));
 	info->geometry.base_width = loaded && nec ? NEC_WIDTH : loaded ? pc.width : PC_WIDTH;
 	info->geometry.max_width = PC_PICTURE_WIDTH;
-	info->geometry.base_height = loaded && nec ? NEC_HEIGHT : loaded ? pc.height : PC_HEIGHT;
+	info->geometry.base_height = loaded && nec ? necHeight() : loaded ? pc.height : PC_HEIGHT;
 	info->geometry.max_height = PC_PICTURE_HEIGHT;
 	info->geometry.aspect_ratio = 4.f / 3.f;
 	info->timing.fps = loaded && nec ? necRate() : PC_CLOCK_RATE / PC_FRAME_CLOCKS;
@@ -721,7 +721,7 @@ bool retro_load_game(const struct retro_game_info* game) {
 		readInputOptions();
 		loaded = true;
 		width = NEC_WIDTH;
-		height = NEC_HEIGHT;
+		height = necHeight();
 		return true;
 	}
 	if (game && game->path && !openFiles(game->path)) {

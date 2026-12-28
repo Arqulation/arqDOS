@@ -32,7 +32,7 @@ extern "C" {
 #endif
 
 enum {
-	PC98_WIDTH = 640, PC98_HEIGHT = 400,
+	PC98_WIDTH = 640, PC98_HEIGHT = 400, PC98_TALLEST = 480,
 	PC98_FRAME_CLOCKS = 848 * 440,
 	PC98_CLOCK_RATE = 21052600,
 	PC98_LOW_RAM = 640 << 10,
@@ -91,7 +91,9 @@ struct Pc98Video {
 	uint8_t deepFlat, deepPlanes;    // all of it is at F00000h; and the way in of eight planes
 	uint8_t deepWhole;               // it is one page, and not two
 	uint8_t asked;                   // port 9A0h's
-	uint8_t reserved[4];
+	uint8_t swift;                   // port 9A8h: 31.47 kHz and not 24.83, for 480 lines
+	uint8_t parts[2];                // how far past `ran` each is, in PARTS of a clock
+	uint8_t reserved[1];
 	uint32_t frames;
 };
 
@@ -213,7 +215,8 @@ struct Pc98 {
 	uint32_t deepShown[256];         // the 256 colours as the picture has them, for as long as
 	bool deepKnown;                  // this is so
 	void (*trace)(bool write, uint16_t port, uint8_t data);   // for finding out what a program wants of the board
-	uint32_t picture[PC98_WIDTH * PC98_HEIGHT];
+	uint32_t picture[PC98_WIDTH * PC98_TALLEST];
+	unsigned height;                 // its lines: 400, or 480 when a program has asked for more than those
 };
 
 bool pc98Create(struct Pc98* pc, uint32_t ramSize, const struct Pc98Roms* roms);
@@ -296,6 +299,7 @@ bool pc98SoundOut(struct Pc98* pc, uint16_t port, uint64_t now, uint8_t data);
 // The display's (video.c)
 void pc98VideoPower(struct Pc98* pc);
 void pc98VideoRun(struct Pc98* pc, uint64_t to);
+unsigned pc98Lines(const struct Pc98Video* v);   // how many are drawn
 uint64_t pc98VideoNext(const struct Pc98* pc);
 bool pc98VideoIn(struct Pc98* pc, uint16_t port, uint8_t* data);
 bool pc98VideoOut(struct Pc98* pc, uint16_t port, uint8_t data);

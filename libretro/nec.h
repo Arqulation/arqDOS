@@ -30,6 +30,7 @@ double necRate(void);                // frames a second
 struct NecInput { const uint8_t* keys; int x, y; uint8_t buttons, stick; };
 void necFrame(const struct NecInput* input);
 const uint32_t* necPicture(void);
+unsigned necHeight(void);        // NEC_HEIGHT, or 480 lines
 const int16_t* necSound(size_t* count);
 
 size_t necStateSize(void);

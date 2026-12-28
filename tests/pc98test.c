@@ -870,6 +870,35 @@ static void windowed(void) {
 	is("and its left one, at the same place", pc98VideoRead(&pc, 0xa4007), 0xb1);
 }
 
+// 640 by 480 at 31.47 kHz: as many lines in the picture, and 59.94 of them a second
+static void tall(void) {
+	begin();
+	bytes("baa809 b001 ee");         // mov dx, 9a8h; mov al, 1; out dx, al
+	static uint8_t const sync[2][8] = { { 0x10, 0x4e, 0x4b, 0x0c, 0x03, 0x0b, 0xdb, 0x95 }, { 0x02, 0x26, 0x45, 0x04, 0x81, 0x06, 0xe0, 0x95 } };
+	for (unsigned port = 0x60; port <= 0xa0; port += 0x40) {
+		out(port + 2, 0x0e);
+		for (unsigned n = 0; n < 8; n++) {
+			out(port, sync[port == 0xa0][n]);
+		}
+	}
+	out(0x62, 0x6f); out(0xa2, 0x6e); out(0x6a, 7); out(0x6a, 0x21); out(0x6a, 0x69); out(0x68, 0x0f);
+	out(0xa8, 0x9c); out(0xaa, 0x12); out(0xac, 0x34); out(0xae, 0x56);
+	out(0xa2, 0x47); out(0xa0, 40); out(0xa2, 0x70); out(0xa0, 0); out(0xa0, 0); out(0xa0, 0x00); out(0xa0, 0x1e); out(0xa2, 0x0d);
+	run(2);
+	uint8_t data = 0;
+	pc98VideoIn(&pc, 0x9a8, &data);
+	is("31.47 kHz", data & 1, 1);
+	is("480 lines", pc.height, 480);
+	pc.deep[640 * 479 + 639] = 0x9c;
+	uint32_t const from = pc.m.video.frames;
+	for (unsigned n = 0; n < 564; n++) {
+		pc98RunFrame(&pc);
+	}
+	is("the last dot", pc.picture[640 * 479 + 639] & 0xffffff, 0x341256);
+	unsigned const pictures = pc.m.video.frames - from;   // in 9.996 s
+	is("the pictures in 10 seconds", pictures >= 598 && pictures <= 600, 1);
+}
+
 // The CD-ROM drive by its ports: a disc of a data track and a music track, made here
 static uint64_t cdNow;
 static unsigned cdPort(unsigned reg) { uint16_t data = 0; pc98IdeIn(&pc, (uint16_t) (0x640 + 2 * reg), reg ? 1 : 2, cdNow, &data); return data; }
@@ -1251,6 +1280,7 @@ int main(int argc, char** argv) {
 		boxed();
 		deep();
 		windowed();
+		tall();
 		emptyDrive();
 		speed();
 			stated();

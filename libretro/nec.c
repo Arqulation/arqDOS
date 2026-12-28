@@ -366,6 +366,7 @@ void necFrame(const struct NecInput* input) {
 	hardFlush(hard);
 }
 const uint32_t* necPicture(void) { return pc.picture; }
+unsigned necHeight(void) { return pc.height ? pc.height : NEC_HEIGHT; }
 const int16_t* necSound(size_t* count) {
 	*count = sounded;
 	return sound;

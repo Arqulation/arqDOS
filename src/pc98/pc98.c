@@ -47,6 +47,11 @@ void pc98RunFrame(struct Pc98* pc) {
 	pc->heard.count = 0;
 	pc98BoardRun(pc, pc->m.frameEnd);
 	pc->m.frameEnd += PC98_FRAME_CLOCKS;
+	unsigned const height = pc->m.video.text.across && pc98Lines(&pc->m.video) > PC98_HEIGHT ? PC98_TALLEST : PC98_HEIGHT;
+	if (height != pc->height) {
+		memset(pc->picture + PC98_WIDTH * PC98_HEIGHT, 0, sizeof(*pc->picture) * PC98_WIDTH * (PC98_TALLEST - PC98_HEIGHT));
+		pc->height = height;
+	}
 }
 
 void pc98Key(struct Pc98* pc, uint8_t code, bool down) {

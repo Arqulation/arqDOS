@@ -665,7 +665,6 @@ static uint8_t inNow(uint16_t port) {
 	case 0xf2: return (uint8_t) (0xfe | !m->a20);
 	case 0xf6: return (uint8_t) (0xfc | m->nmiOn << 1 | !m->a20);
 	case 0x435: return on->hard ? 0xfd : 0xff;
-	case 0x9a8: return 0xfe;         // (24.8 kHz, not 31.5)
 	case 0x439: return m->control;
 	case 0x43d:                      // (the notes have bit 2 the other way round; the self-test wants it clear for what is in the cache.
 		// Bit 1 is the ROM's: another machine's self-test reads the port, changes bit 4 and writes it back, and goes on in its own ROM)
