@@ -96,26 +96,35 @@ static uint64_t apart(unsigned byte) {
 static void drawLine(struct Pc98* pc, unsigned y) {
 	struct Pc98Video const* const v = &pc->m.video;
 	uint32_t* const out = pc->picture + y * PC98_WIDTH;
-	memset(out, 0, PC98_WIDTH * 4);
+	struct Upd7220Line graphics = { .shown = false };
+	if (v->modes & ON && v->graphics.shown && !(v->modes & HIDES_ODD && y & 1)) {
+		graphics = graphicsLine(pc, y);
+	}
+	if (!graphics.shown) {
+		memset(out, 0, PC98_WIDTH * 4);
+	}
 	if (!(v->modes & ON)) {
 		return;
 	}
-	if (v->graphics.shown) {
-		struct Upd7220Line const line = graphicsLine(pc, y);
-		if (line.shown && !(v->modes & HIDES_ODD && y & 1)) {
-			uint32_t colors[16];
-			for (unsigned n = 0; n < 16; n++) {
-				colors[n] = colorOf(v, n);
-			}
-			uint8_t const (*const planes)[PC98_PLANE] = pc->planes[v->shown];
-			bool const four = v->modes2 & SIXTEEN;
-			for (unsigned x = 0; x < 80; x++) {
-				unsigned const at = (line.place * 2 + x) & (PC98_PLANE - 1);
-				unsigned const b = planes[0][at], r = planes[1][at], g = planes[2][at], i = four ? planes[3][at] : 0;
-				uint64_t const eight = apart(b) | apart(r) << 1 | apart(g) << 2 | apart(i) << 3;
+	if (graphics.shown) {
+		uint32_t colors[16];
+		for (unsigned n = 0; n < 16; n++) {
+			colors[n] = colorOf(v, n);
+		}
+		uint8_t const (*const planes)[PC98_PLANE] = pc->planes[v->shown];
+		bool const four = v->modes2 & SIXTEEN;
+		for (unsigned x = 0; x < 80; x++) {
+			unsigned const at = (graphics.place * 2 + x) & (PC98_PLANE - 1);
+			unsigned const b = planes[0][at], r = planes[1][at], g = planes[2][at], i = four ? planes[3][at] : 0;
+			if (!(b | r | g | i)) {
 				for (unsigned n = 0; n < 8; n++) {
-					out[x * 8 + n] = colors[eight >> 8 * n & 15];
+					out[x * 8 + n] = colors[0];
 				}
+				continue;
+			}
+			uint64_t const eight = apart(b) | apart(r) << 1 | apart(g) << 2 | apart(i) << 3;
+			for (unsigned n = 0; n < 8; n++) {
+				out[x * 8 + n] = colors[eight >> 8 * n & 15];
 			}
 		}
 	}
