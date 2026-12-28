@@ -241,7 +241,9 @@ The 32-bit ARM build, on the same kind of core and before the last of those inst
 Samples of where the time goes had little of it in the compiled code: most was in going in and out of it and in drawing the picture.
 
 The RG353M's speed, 2026-12-28, two games of 1993 and 1995 from their start to play, 1.0 being full speed: 1.1 and 1.1 for a 486DX2 at 66 MHz,
-0.9 and 0.8 for a DX4 at 100. Still to come: full speed at 100 MHz there, and less time lost in going in and out of blocks. Before it was written, the plan was:
+0.9 and 0.8 for a DX4 at 100, their loading included. Later that day, with quicker writes to the VGA's memory, and counting processor time in
+play only: at 100 MHz 1.29 and 1.50, the slowest second 1.15 and 1.16 (before those writes: 0.90 and 1.47, the slowest second 0.81 and
+1.14). Still to come: less time lost in going in and out of blocks. Before it was written, the plan was:
 
 Measure the interpreter on the RK3566 first. Then a recompiler laid out like arqGBA's, for AArch64, x86-64 and
 32-bit ARM, checked block by block against the interpreter.
