@@ -2,6 +2,7 @@
  *
  * SPDX-License-Identifier: GPL-2.0-or-later */
 #include "nec.h"
+#include "cds.h"
 #include "codes.h"
 #include "disks.h"
 #include "files.h"
@@ -216,6 +217,11 @@ static bool openHard(retro_log_printf_t log, const char* image, unsigned megabyt
 	return !image;
 }
 
+// --- The CDs, which none of these machines starts from: that takes a DOS with a driver for the drive, on the hard disk
+
+static struct AtapiDrive cd;
+static void insertCd(struct Disc* disc) { pc98GiveCd(&pc, disc); }
+
 // --- The machine
 
 double necRate(void) { return (double) PC98_CLOCK_RATE / PC98_FRAME_CLOCKS; }
@@ -279,8 +285,18 @@ bool necOpen(retro_environment_t environment, retro_log_printf_t log, const char
 		pc98Destroy(&pc);
 		return false;
 	}
-	if (path && !isHard && !disksOpen(environ_cb, log, &game, &how)) {
+	bool const isCd = path && !isHard && !necIs(path, false) && cdsOpen(path) && cdsCount();
+	memset(&cd, 0, sizeof(cd));
+	pc.cd = isCd || pc.hard ? &cd : NULL;
+	if (isCd) {
+		cdsGiveTo(insertCd, environ_cb);
+		if (!pc.hard) {
+			struct retro_message const said = { "A PC-98's CD is started from MS-DOS: turn on PC-98 Hard Disk in the core's options, and install NEC's MS-DOS on it from its own disks", 10 * 60 };
+			environ_cb(RETRO_ENVIRONMENT_SET_MESSAGE, (void*) &said);
+		}
+	} else if (path && !isHard && !disksOpen(environ_cb, log, &game, &how)) {
 		arqLoadError(environ_cb, log, "arqDOS", "there's no disk of a PC-98 in it that can be read");
+		cdsClose();
 		closeHard();
 		pc98Destroy(&pc);
 		return false;
@@ -292,6 +308,8 @@ bool necOpen(retro_environment_t environment, retro_log_printf_t log, const char
 
 void necClose(void) {
 	disksClose();
+	cdsClose();
+	pc.cd = NULL;
 	closeHard();
 	pc98Destroy(&pc);
 	memset(given, 0, sizeof(given));
@@ -353,14 +371,14 @@ const int16_t* necSound(size_t* count) {
 	return sound;
 }
 
-// --- Save states: the machine's, how far the first time is, and the disks'
+// --- Save states: the machine's, how far the first time is and which CD is in, and the disks'
 
 size_t necStateSize(void) { return pc98StateSize(&pc) + 4 + disksStateSize(); }
 bool necSave(uint8_t* out) {
 	pc98SaveState(&pc, out);
 	out += pc98StateSize(&pc);
 	for (unsigned n = 0; n < 4; n++) {
-		out[n] = (uint8_t) (settingUp >> 8 * n);
+		out[n] = (uint8_t) ((settingUp | cdsIn() << 16) >> 8 * n);
 	}
 	return disksSave(out + 4);
 }
@@ -370,7 +388,8 @@ bool necLoad(const uint8_t* in, size_t size) {
 		return false;
 	}
 	uint32_t const left = in[own] | (uint32_t) in[own + 1] << 8 | (uint32_t) in[own + 2] << 16 | (uint32_t) in[own + 3] << 24;
-	settingUp = left <= SETTING_UP ? left : 0;
+	settingUp = (left & 0xffff) <= SETTING_UP ? left & 0xffff : 0;
+	cdsPut(left >> 16);
 	started = true;
 	giveDisks();
 	return pc98LoadState(&pc, in, own);

@@ -14,6 +14,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 // The libretro core: the player's files, keyboard and picture.
 
@@ -194,13 +195,13 @@ static struct retro_core_option_v2_category categories[] = {
 	{ NULL, NULL, NULL },
 };
 static struct retro_core_option_v2_definition optionDefinitions[] = {
-	{ "arq_dos_machine", "Machine", NULL, "Automatic is the PC, and NEC's PC-98 for that machine's disk images (.d88, .fdi, .hdm, .fdd, .nfd, .hdi, .nhd) and zips of them. The PC-98 needs BIOS.ROM, ITF.ROM and FONT.ROM in the folder np2kai of the system folder. Applies when a game is opened.", NULL,
+	{ "arq_dos_machine", "Machine", NULL, "Automatic is the PC, and NEC's PC-98 for that machine's disk images (.d88, .fdi, .hdm, .fdd, .nfd, .hdi, .nhd), zips of them, and CDs and other files in a folder named pc98. The PC-98 needs BIOS.ROM, ITF.ROM and FONT.ROM in the folder np2kai of the system folder. Applies when a game is opened.", NULL,
 		"system", { { "auto", "Automatic" }, { "pc", "PC" }, { "pc98", "PC-98" }, { NULL, NULL } }, "auto" },
 	{ "arq_dos_pc98_cpu", "PC-98 Processor", NULL, "The 80386 suits most games. The others are for games of about 1993 and later that are slow with it, and take a much faster device. Applies on Restart.", NULL,
 		"pc98", { { "80386", "80386 (20 MHz)" }, { "80486", "80486 (33 MHz)" }, { "80486dx2", "80486 DX2 (66 MHz)" }, { NULL, NULL } }, "80386" },
 	{ "arq_dos_pc98_drive2", "PC-98 Second Disk Drive", NULL, "The disk in the second drive. Automatic is the game's second disk, while that isn't in the first. Change the first drive's disk in the frontend's disk control. What a game writes is kept apart from its images, and there is a blank disk for it to save on.", NULL,
 		"pc98", { { "auto", "Automatic" }, { "1", "Disk 1" }, { "2", "Disk 2" }, { "3", "Disk 3" }, { "4", "Disk 4" }, { "5", "Disk 5" }, { "6", "Disk 6" }, { "7", "Disk 7" }, { "8", "Disk 8" }, { "9", "Disk 9" }, { "10", "Disk 10" }, { "none", "Empty" }, { NULL, NULL } }, "auto" },
-	{ "arq_dos_pc98_hard", "PC-98 Hard Disk", NULL, "An empty one, for a DOS to be installed on from its own disks. It is a file in the save folder, the same for every game, so what is on it stays. Save states don't have it in them. A game's disk in the first drive starts before it. Needs D8000.ROM with the other ROMs. Applies when a game is opened.", NULL,
+	{ "arq_dos_pc98_hard", "PC-98 Hard Disk", NULL, "An empty one, for a DOS to be installed on from its own disks. It is a file in the save folder, the same for every game, so what is on it stays. Games on CD need one, with NEC's MS-DOS and its CD-ROM driver on it. Save states don't have it in them. A game's disk in the first drive starts before it. Needs D8000.ROM with the other ROMs. Applies when a game is opened.", NULL,
 		"pc98", { { "none", "None" }, { "40", "40 MB" }, { "120", "120 MB" }, { NULL, NULL } }, "none" },
 	{ "arq_dos_pc98_gdc", "PC-98 Graphics Clock", NULL, "A switch of the machine's own. A few later games ask for 5 MHz, and older ones are drawn wrong with it. Applies on Restart.", NULL,
 		"pc98", { { "2.5", "2.5 MHz" }, { "5", "5 MHz" }, { NULL, NULL } }, "2.5" },
@@ -695,6 +696,12 @@ void retro_reset(void) {
 
 // --- Games
 
+// CDs and plain images don't say which machine they are for; the folder they are in can
+static bool inNecFolder(const char* path) {
+	const char* const end = path ? strrchr(path, '/') : NULL;
+	return end && end - path >= 4 && !strncasecmp(end - 4, "pc98", 4) && (end - path == 4 || end[-5] == '/') && !arqHasExtension(path, "exe") && !arqHasExtension(path, "com") && !arqHasExtension(path, "bat");
+}
+
 bool retro_load_game(const struct retro_game_info* game) {
 	enum retro_pixel_format format = RETRO_PIXEL_FORMAT_XRGB8888;
 	if (!environ_cb(RETRO_ENVIRONMENT_SET_PIXEL_FORMAT, &format)) {
@@ -705,7 +712,7 @@ bool retro_load_game(const struct retro_game_info* game) {
 	const char* const path = game ? game->path : NULL;
 	struct retro_variable machine = { "arq_dos_machine", NULL };
 	bool const chosen = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &machine) && machine.value;
-	nec = !(chosen && !strcmp(machine.value, "pc")) && necIs(path, chosen && !strcmp(machine.value, "pc98"));
+	nec = !(chosen && !strcmp(machine.value, "pc")) && necIs(path, (chosen && !strcmp(machine.value, "pc98")) || inNecFolder(path));
 	if (nec) {
 		if (!necOpen(environ_cb, logger, path)) {
 			nec = false;

@@ -19,6 +19,7 @@ static unsigned count, chosen;
 static bool ejected;
 static struct Archive* archive;
 static struct Pc* machine;
+static void (*other)(struct Disc* disc);   // or the other machine's
 
 static bool hasKind(const char* path, const char* kinds) {
 	char kind[8];
@@ -130,6 +131,10 @@ static unsigned inA(void) {
 	return n;
 }
 static void put(void) {
+	if (other) {
+		other(ejected || chosen >= count ? NULL : discs[chosen]);
+		return;
+	}
 	if (!imageCount) {
 		pcCdInsert(machine, ejected || chosen >= count ? 0 : chosen + 1);
 		return;
@@ -174,10 +179,18 @@ static bool RETRO_CALLCONV append(void) { return false; }
 static bool RETRO_CALLCONV setInitial(unsigned n, const char* path) { return (void) n, (void) path, false; }
 static bool RETRO_CALLCONV getPath(unsigned n, char* to, size_t size) { return n < getCount() && size && (snprintf(to, size, "%s", imageCount ? images[n] : labels[n]), true); }
 
-bool cdsGive(struct Pc* pc, retro_environment_t environment) {
+static void offer(retro_environment_t environment) {
 	static struct retro_disk_control_ext_callback ext = { setEject, getEject, getIndex, setIndex, getCount, replace, append, setInitial, getPath, getPath };
 	static struct retro_disk_control_callback basic = { setEject, getEject, getIndex, setIndex, getCount, replace, append };
 	unsigned version = 0;
+	if (environment(RETRO_ENVIRONMENT_GET_DISK_CONTROL_INTERFACE_VERSION, &version) && version >= 1) {
+		environment(RETRO_ENVIRONMENT_SET_DISK_CONTROL_EXT_INTERFACE, &ext);
+	} else {
+		environment(RETRO_ENVIRONMENT_SET_DISK_CONTROL_INTERFACE, &basic);
+	}
+}
+
+bool cdsGive(struct Pc* pc, retro_environment_t environment) {
 	machine = pc;
 	imageCount = 0;
 	char last[PC_PATH] = "";
@@ -185,16 +198,25 @@ bool cdsGive(struct Pc* pc, retro_environment_t environment) {
 		memcpy(images[imageCount++], last, PC_PATH);
 	}
 	imageCount = imageCount > 1 ? imageCount : 0;
-	if (count < 2 && !imageCount) {
-		return !count || pcCdGive(pc, discs, count);
-	}
-	if (environment(RETRO_ENVIRONMENT_GET_DISK_CONTROL_INTERFACE_VERSION, &version) && version >= 1) {
-		environment(RETRO_ENVIRONMENT_SET_DISK_CONTROL_EXT_INTERFACE, &ext);
-	} else {
-		environment(RETRO_ENVIRONMENT_SET_DISK_CONTROL_INTERFACE, &basic);
+	if (count > 1 || imageCount) {
+		offer(environment);
 	}
 	return !count || pcCdGive(pc, discs, count);
 }
+
+void cdsGiveTo(void (*insert)(struct Disc* disc), retro_environment_t environment) {
+	other = insert;
+	imageCount = 0;
+	offer(environment);
+	put();
+}
+unsigned cdsIn(void) { return ejected || chosen >= count ? 0 : chosen + 1; }
+void cdsPut(unsigned number) {
+	ejected = !number || number > count;
+	chosen = ejected ? chosen : number - 1;
+	put();
+}
+unsigned cdsCount(void) { return count; }
 
 void cdsLoaded(void) {
 	if (machine && count && !imageCount) {
@@ -212,6 +234,7 @@ void cdsClose(void) {
 	}
 	archive = NULL;
 	machine = NULL;
+	other = NULL;
 	chosen = 0;
 	ejected = false;
 }

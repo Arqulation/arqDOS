@@ -17,6 +17,12 @@ bool cdsIs(const char* path);
 bool cdsOpen(const char* path);
 // Puts the first in, and offers to change them. False without the memory
 bool cdsGive(struct Pc* pc, retro_environment_t environment);
+// The same for another machine than the PC, by what puts one in its drive (NULL for none)
+void cdsGiveTo(void (*insert)(struct Disc* disc), retro_environment_t environment);
+// Which is in, from 1, or 0; and another put in, for a state of that machine
+unsigned cdsIn(void);
+void cdsPut(unsigned number);
+unsigned cdsCount(void);
 // After a state came, which may have another disc in
 void cdsLoaded(void);
 void cdsClose(void);
