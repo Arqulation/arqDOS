@@ -435,13 +435,98 @@ static void apart(void) {
 	is("the kept one and the usual one", pc.ram[0x1900] << 8 | pc.ram[0x1901], 0xaa33);
 }
 
-// The EGC moves dots of all four planes from any place to any other, and fills with a colour: against the same done dot by dot
-static unsigned dot(unsigned plane, unsigned x) { return pc.planes[0][plane][x >> 3] >> (7 - (x & 7)) & 1; }
 static void out16(unsigned port, unsigned data) {
 	*at++ = 0xba; *at++ = (uint8_t) port; *at++ = (uint8_t) (port >> 8);
 	*at++ = 0xb8; *at++ = (uint8_t) data; *at++ = (uint8_t) (data >> 8);
 	*at++ = 0xef;
 }
+// How often what is heard goes up through nothing in 20 frames
+static unsigned waves(unsigned* loudest) {
+	unsigned times = 0;
+	bool low = false;
+	*loudest = 0;
+	for (unsigned frame = 0; frame < 24; frame++) {
+		pc98RunFrame(&pc);
+		for (unsigned n = 0; n < pc.heard.count && frame >= 4; n++) {
+			int const v = pc.heard.samples[2 * n];
+			*loudest = v > (int) *loudest ? (unsigned) v : *loudest;
+			times += low && v > 200;
+			low = v < -200 || (low && v <= 200);
+		}
+	}
+	return times;
+}
+static void ym(unsigned reg, unsigned data) { out16(0x188, 0); at -= 4; bytes("b0"); *at++ = (uint8_t) reg; bytes("ee ba8a01 b0"); *at++ = (uint8_t) data; bytes("ee"); }
+static bool near(unsigned is, unsigned wanted) { return is + 3 >= wanted && is <= wanted + 3; }
+static void heard(void) {
+	unsigned loudest;
+	// 20 frames are 0.3545 s
+	begin();
+	run(1);
+	is("nothing to hear", waves(&loudest), 0);
+	is("samples in a frame", pc.heard.count >= 850 && pc.heard.count <= 852, 1);
+	begin();
+	out16(0x3fdf, 0); at -= 4; bytes("b076 ee badb3f b000 ee b00a ee");   // 2.4576 MHz by 2560: 960 Hz
+	out(0x37, 0x92);
+	out(0x37, 6);
+	run(1);
+	is("the buzzer", near(waves(&loudest), 340), 1);
+	begin();
+	ym(0, 0x7d); ym(1, 0); ym(7, 0x3e); ym(8, 15);   // 1.9968 MHz by 16 and 125: 998 Hz
+	run(1);
+	is("the PSG", near(waves(&loudest), 354), 1);
+	begin();
+	ym(0x28, 0); ym(0xb0, 7); ym(0xb4, 0xc0);
+	for (unsigned n = 0; n < 16; n += 4) {
+		ym(0x30 + n, 1); ym(0x40 + n, n == 12 ? 0 : 127); ym(0x50 + n, 31); ym(0x60 + n, 0); ym(0x70 + n, 0); ym(0x80 + n, 15);
+	}
+	ym(0xa4, 0x22); ym(0xa0, 0x69); ym(0x28, 0xf0);   // 617 * 2^3 * 55467 / 2^20: 261 Hz
+	run(1);
+	is("the FM", near(waves(&loudest), 93), 1);
+	is("the FM is heard", loudest > 2000, 1);
+}
+// Its timer's interrupt, the DAC's, and a joystick
+static void asked(void) {
+	begin();
+	ym(0x24, 0xff); ym(0x25, 0); ym(0x27, 0x05);     // four samples from now
+	bytes("ba8801 b9ffff ec a801 e0fb a20017");      // in al, dx; test al, 1; loopnz... until the flag is there
+	run(2);
+	is("timer A's flag", pc.ram[0x1700] & 3, 0);
+	run(2);
+	pc98RunFrame(&pc);
+	uint8_t flags;
+	pc98SoundIn(&pc, 0x188, pc.m.clock, &flags);
+	is("it is set later", flags & 3, 1);
+	is("and interrupts", pc98SoundInterrupt(&pc), 1);
+	pc.pads[0] = 0x11;
+	pc98SoundOut(&pc, 0x188, 0, 14);
+	pc98SoundIn(&pc, 0x18a, 0, &flags);
+	is("up, the first button and interrupt 5", flags, 0xae);
+	begin();
+	run(1);
+	uint64_t const from = pc.m.clock;
+	pc98SoundOut(&pc, 0xa46a, from, 0xb2);           // 16 bits, both sides
+	pc98SoundOut(&pc, 0xa468, from, 0x08);
+	pc98SoundOut(&pc, 0xa468, from, 0x24);           // 11.025 kHz
+	pc98SoundOut(&pc, 0xa46a, from, 1);              // to ask with 128 left
+	pc98SoundOut(&pc, 0xa468, from, 0xa4);
+	for (unsigned n = 0; n < 528; n++) {
+		pc98SoundOut(&pc, 0xa46c, from, n & 2 ? 0x10 : 0x20);
+	}
+	uint64_t const next = pc98SoundNext(&pc);        // a hundred samples
+	is("when the DAC asks for more", next - from >= 190952 && next - from <= 190956, 1);
+	pc98SoundRun(&pc, next - 100);
+	is("not before", pc98SoundInterrupt(&pc), 0);
+	pc98SoundRun(&pc, next + 1);
+	is("and then", pc98SoundInterrupt(&pc), 1);
+	is("left", pc.m.sound.dac[0], 0x2020);
+	is("right", pc.m.sound.dac[1], 0x1010);
+	pc98SoundOut(&pc, 0xa468, next, 0xa4);
+	is("taken back", pc98SoundInterrupt(&pc), 0);
+}
+
+// The EGC moves dots of all four planes from any place to any other, and fills with a colour: against the same done dot by dot
+static unsigned dot(unsigned plane, unsigned x) { return pc.planes[0][plane][x >> 3] >> (7 - (x & 7)) & 1; }
 static void moved(void) {
 	for (unsigned test = 0; test < 40; test++) {
 		unsigned const fill = test >= 32, from = fill ? 0 : test * 7 & 15, to = test * 5 & 15, length = 17 + test * 13 % 200, down = test & 1;
@@ -577,6 +662,8 @@ int main(void) {
 		diskless();
 		clocked();
 		moved();
+		heard();
+		asked();
 		apart();
 		written();
 		if (pc.processor >= PC98_80486) {

@@ -207,3 +207,12 @@ bool pcLoadState(struct Pc* pc, const uint8_t* in, size_t size) {
 	pcBoardMark(pc);
 	return true;
 }
+
+void pcHeardMix(struct Pc* pc, struct PcHeard* heard) {
+	for (; heard->mixed < heard->count && heard->mixed < pc->soundCount; heard->mixed++) {
+		for (unsigned n = heard->mixed * 2; n < heard->mixed * 2 + 2; n++) {
+			int32_t const all = pc->sound[n] + heard->samples[n];
+			pc->sound[n] = (int16_t) (all > 32767 ? 32767 : all < -32768 ? -32768 : all);
+		}
+	}
+}

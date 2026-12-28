@@ -263,6 +263,7 @@ static void interrupts(struct Pc98State* m) {
 	i8259Line(&m->pics[0], 2, m->video.waiting);
 	i8259Line(&m->pics[1], 2, pc98FloppyInterrupt(on, false));
 	i8259Line(&m->pics[1], 3, pc98FloppyInterrupt(on, true));
+	i8259Line(&m->pics[1], 4, pc98SoundInterrupt(on));
 	i8259Line(&m->pics[0], 7, i8259Output(&m->pics[1]));
 	cpu.irq = i8259Output(&m->pics[0]);
 }
@@ -354,6 +355,9 @@ static void calendarOut(struct Pc98Calendar* c, uint8_t data) {
 
 // --- The ports
 
+// (Port 35h's bit 3 is 1 for a silent buzzer. Faster than it could be heard, it would only take time)
+static bool buzzes(const struct Pc98State* m) { return !(i8255Output(&m->system, 2) & 8) && m->pit.counters[1].reload > 60; }
+
 static void catchUp(void) {
 	struct Pc98State* const m = &on->m;
 	uint64_t const timed = now * TIMER_UP / TIMER_DOWN;
@@ -361,14 +365,22 @@ static void catchUp(void) {
 		i8253Run(&m->pit, n, (uint32_t) (timed - m->timed));
 	}
 	m->timed = timed;
+	pc98SoundRun(on, now);
+	pc98SoundBuzzer(on, buzzes(m) && m->pit.counters[1].out);
 	pc98VideoRun(on, now);
 	keyboardRun(m);
 	pc98FloppyRun(on, now);
 	interrupts(m);
-	uint32_t const next = i8253Next(&m->pit, 0);
+	uint32_t next = i8253Next(&m->pit, 0);
+	if (buzzes(m)) {
+		uint32_t const edge = i8253Next(&m->pit, 1);
+		next = edge < next ? edge : next;
+	}
 	due = next == UINT32_MAX ? UINT64_MAX : ((timed + next) * TIMER_DOWN + TIMER_UP - 1) / TIMER_UP;
 	uint64_t const line = pc98VideoNext(on);
 	due = line < due ? line : due;
+	uint64_t const sound = pc98SoundNext(on);
+	due = sound < due ? sound : due;
 	uint64_t const disk = pc98FloppyNext(on);
 	due = disk < due ? disk : due;
 	due = m->keyboard.due && m->keyboard.due < due ? m->keyboard.due : due;
@@ -386,7 +398,7 @@ static bool isSwitch(uint16_t port) { return (port & 0xff) == 0x1e && port >= 0x
 static uint8_t inNow(uint16_t port) {
 	struct Pc98State* const m = &on->m;
 	uint8_t data;
-	if (pc98VideoIn(on, port, &data) || pc98FloppyIn(on, port, &data)) {
+	if (pc98VideoIn(on, port, &data) || pc98FloppyIn(on, port, &data) || pc98SoundIn(on, port, now, &data)) {
 		return data;
 	}
 	if (port < 0x20 && port & 1) {
@@ -450,7 +462,7 @@ static void out(uint16_t port, uint8_t data) {
 	if (__builtin_expect(on->trace != NULL, 0)) {
 		on->trace(true, port, data);
 	}
-	if (pc98VideoOut(on, port, data) || pc98FloppyOut(on, port, data)) {
+	if (pc98VideoOut(on, port, data) || pc98FloppyOut(on, port, data) || pc98SoundOut(on, port, now, data)) {
 		catchUp();
 		return;
 	}

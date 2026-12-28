@@ -1,0 +1,272 @@
+/* Copyright (c) 2026 Magnominus
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later */
+// What the PC-98 is heard with: its buzzer, on the timer's second counter, and NEC's PC-9801-86 board. That has Yamaha's YM2608 at 7.9872 MHz,
+// which programs for the older boards' YM2203 take for theirs, with the two joysticks at its ports, and a DAC behind 32 KB of memory that the
+// processor fills and that asks for more by interrupt. Its memory for the YM2608's own samples was sold apart, and isn't there.
+//
+// Everything is on interrupt 5. How loud the parts are to each other is in none of the notes: it is by ear's rule here, not measured.
+#include "pc98.h"
+
+#include <string.h>
+
+#define AY8910_NAME(x) psg##x
+#define AY8910_PORT_IN(s, n) joystick(n)
+static uint8_t joystick(int port);
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wunused-function"
+#include "ay8910.inc"
+#pragma GCC diagnostic pop
+
+enum {
+	CHIP = 79872, DOTS = 210526,     // the YM2608's clocks to the display's
+	FM_SAMPLE = 144, PSG_STEP = 32, BUSY = 192,
+	BUZZER = 3000,
+	DAC_RATE = 44100, DAC_PARTS = 32,
+	HAS_86 = 0x40,                   // the board's number, at the ports from 188h on
+};
+static uint8_t const rates[8] = { 32, 24, 16, 12, 8, 6, 4, 3 };   // of 44.1 kHz, in 32nds
+static uint16_t const loud[16] = { 0, 32, 45, 64, 91, 128, 181, 256, 362, 512, 724, 1024, 1448, 2048, 2896, 4096 };   // 3 dB a step
+
+static struct Pc98* on;
+
+static uint64_t chipClock(uint64_t clock) { return clock / DOTS * CHIP + clock % DOTS * CHIP / DOTS; }
+static uint64_t dotClock(uint64_t chip) { return chip / CHIP * DOTS + (chip % CHIP * DOTS + CHIP - 1) / CHIP; }
+// To the clock the resampler counts in, the PC's of 14.31818 MHz
+static uint64_t levelClock(uint64_t clock) { return clock / 1157893 * 787500 + clock % 1157893 * 787500 / 1157893; }
+
+static uint8_t joystick(int port) {
+	// Port A: the first or, by bit 6 of port B, the second one, all of whose lines are low when they are on; and the board's interrupt, 5
+	return port ? 0xff : (uint8_t) (0x80 | (~on->pads[on->m.sound.psg.regs[15] >> 6 & 1] & 0x3f));
+}
+
+static void hold(struct Pc98* pc, uint64_t to) { pcLevelHold(&pc->m.sound.out, &pc->heard, levelClock(to)); }
+
+static void mix(struct Pc98Sound* s) {
+	int32_t psg = 0;
+	for (unsigned n = 0; n < 3; n++) {
+		psg += loud[s->psgLevel[n] & 15];
+	}
+	for (unsigned n = 0; n < 2; n++) {
+		int32_t const music = (s->fmLevel[n] * 5 / 8 + psg) * (15 - s->volumes[0]) / 15;
+		int32_t const all = music + s->dac[n] * 5 / 8 * (15 - s->volumes[5]) / 15 + (s->buzzer ? BUZZER : 0);
+		s->out.level[n] = all > 32767 ? 32767 : all < -32768 ? -32768 : all;
+	}
+}
+
+// --- The DAC
+
+static unsigned frameBytes(const struct Pc98Sound* s) { return (s->dacControl & 0x40 ? 1u : 2u) * ((s->dacControl & 0x30) == 0x30 ? 2 : 1); }
+static bool dacRuns(const struct Pc98Sound* s) { return (s->fifoControl & 0xc0) == 0x80; }
+
+static void dacNext(struct Pc98Sound* s) {
+	uint64_t const all = (uint64_t) PC98_CLOCK_RATE * DAC_PARTS + s->dacPart;
+	uint32_t const by = DAC_RATE * rates[s->fifoControl & 7];
+	s->dacDue += all / by;
+	s->dacPart = (uint32_t) (all % by);
+}
+static int16_t take(struct Pc98Sound* s) {
+	unsigned const bytes = s->dacControl & 0x40 ? 1 : 2;
+	int16_t const is = (int16_t) (s->fifo[s->first] << 8 | (bytes == 2 ? s->fifo[(s->first + 1) % PC98_FIFO] : 0));   // the high byte first
+	s->first = (uint16_t) ((s->first + bytes) % PC98_FIFO);
+	s->held = (uint16_t) (s->held - bytes);
+	return is;
+}
+static void dacStep(struct Pc98Sound* s) {
+	unsigned const bytes = frameBytes(s), asked = s->threshold * 128u, before = s->held;
+	s->turn ^= 1;
+	if (before >= bytes) {
+		int16_t left = 0, right = 0;
+		if (s->dacControl & 0x20) {
+			left = take(s);
+		}
+		if (s->dacControl & 0x10) {
+			right = take(s);
+		}
+		if (!(s->dacControl & 0x30)) {
+			take(s);
+		}
+		s->dac[0] = left;
+		s->dac[1] = right;
+		if (before > asked && s->held <= asked) {
+			s->asking = 1;
+		}
+	} else {
+		s->dac[0] = s->dac[1] = 0;
+	}
+	dacNext(s);
+}
+
+// --- What happens in time
+
+static uint8_t clocksShare(const struct Pc98Sound* s) { return (uint8_t) (s->fm.divider + 1); }
+
+void pc98SoundRun(struct Pc98* pc, uint64_t to) {
+	struct Pc98Sound* const s = &pc->m.sound;
+	static struct OpnaMemory memory;
+	memory = (struct OpnaMemory) { .drums = pc->roms->hasDrums ? pc->roms->drums : NULL };
+	on = pc;
+	uint64_t const chip = chipClock(to);
+	for (;;) {
+		uint64_t const music = s->fmNext < s->psgNext ? s->fmNext : s->psgNext;
+		uint64_t const dac = dacRuns(s) ? s->dacDue : UINT64_MAX;
+		if (dac <= to && dac <= dotClock(music)) {
+			hold(pc, dac);
+			dacStep(s);
+		} else if (music <= chip) {
+			if (music == s->psgNext) {
+				uint8_t level[3];
+				psgStep(&s->psg, level);
+				static uint8_t const times[4] = { 4, 2, 1, 1 };
+				s->psgNext += PSG_STEP / 4 * times[s->fm.divider & 3];
+				if (!memcmp(level, s->psgLevel, sizeof(level))) {
+					continue;
+				}
+				hold(pc, dotClock(music));
+				memcpy(s->psgLevel, level, sizeof(level));
+			} else {
+				int32_t out[2];
+				opnaClock(&s->fm, &memory, out);
+				s->fmNext += FM_SAMPLE / clocksShare(s);
+				if (out[0] == s->fmLevel[0] && out[1] == s->fmLevel[1]) {
+					continue;
+				}
+				hold(pc, dotClock(music));
+				s->fmLevel[0] = (int16_t) out[0];
+				s->fmLevel[1] = (int16_t) out[1];
+			}
+		} else {
+			break;
+		}
+		mix(s);
+	}
+	hold(pc, to);
+}
+
+// When it can next ask for an interrupt, or before that
+uint64_t pc98SoundNext(const struct Pc98* pc) {
+	struct Pc98Sound const* const s = &pc->m.sound;
+	uint32_t samples = UINT32_MAX;
+	if (s->fm.fm.timerA.enable) {
+		samples = s->fm.fm.timerA.enableLatch ? 1024u - s->fm.fm.timerA.counter : 1;
+	}
+	if (s->fm.fm.timerB.enable) {
+		uint32_t const b = s->fm.fm.timerB.enableLatch ? (256u - s->fm.fm.timerB.counter) * 16 - s->fm.fm.timerB.divider : 1;
+		samples = b < samples ? b : samples;
+	}
+	uint64_t next = samples == UINT32_MAX ? UINT64_MAX : dotClock(s->fmNext + (uint64_t) (samples - 1) * (FM_SAMPLE / clocksShare(s)));
+	if (dacRuns(s) && s->fifoControl & 0x20 && s->held > s->threshold * 128u) {
+		uint64_t const steps = (s->held - s->threshold * 128u + frameBytes(s) - 1) / frameBytes(s);
+		uint64_t const dac = s->dacDue + ((steps - 1) * PC98_CLOCK_RATE * DAC_PARTS + s->dacPart) / (DAC_RATE * rates[s->fifoControl & 7]);
+		next = dac < next ? dac : next;
+	}
+	return next;
+}
+bool pc98SoundInterrupt(const struct Pc98* pc) {
+	struct Pc98Sound const* const s = &pc->m.sound;
+	return (opnaIrq(&s->fm) && !(s->mask & 2)) || (s->asking && s->fifoControl & 0x20);
+}
+void pc98SoundBuzzer(struct Pc98* pc, bool high) {
+	struct Pc98Sound* const s = &pc->m.sound;
+	if (s->buzzer != high) {
+		s->buzzer = high;
+		mix(s);
+	}
+}
+
+// --- The ports
+
+static uint8_t busy(const struct Pc98Sound* s, uint64_t now) { return chipClock(now) < s->busy ? 0x80 : 0; }
+
+bool pc98SoundIn(struct Pc98* pc, uint16_t port, uint64_t now, uint8_t* data) {
+	struct Pc98Sound* const s = &pc->m.sound;
+	struct OpnaMemory const memory = { .drums = NULL };
+	on = pc;
+	switch (port) {
+	case 0x188: case 0x18a: case 0x18c: case 0x18e: {
+		unsigned const n = (port - 0x188) >> 1;
+		if (s->mask & 2 || (n >= 2 && !(s->mask & 1))) {
+			*data = 0xff;
+			return true;
+		}
+		int const is = opnaRead(&s->fm, &memory, n);
+		*data = is < 0 ? psgLoad(&s->psg, s->fm.address & 15) : (uint8_t) (is | (n & 1 ? 0 : busy(s, now)));
+		return true;
+	}
+	case 0xa460: *data = (uint8_t) (HAS_86 | s->mask); return true;
+	case 0xa466: *data = (uint8_t) ((s->held == PC98_FIFO ? 0x80 : 0) | (s->held ? 0 : 0x40) | s->turn); return true;
+	case 0xa468: *data = (uint8_t) ((s->fifoControl & 0xef) | s->asking << 4); return true;
+	case 0xa46a: *data = s->dacControl; return true;
+	case 0xa46c: *data = 0; return true;   // (it would be what is recorded, and nothing is)
+	default: return false;
+	}
+}
+
+bool pc98SoundOut(struct Pc98* pc, uint16_t port, uint64_t now, uint8_t data) {
+	struct Pc98Sound* const s = &pc->m.sound;
+	struct OpnaMemory const memory = { .drums = NULL };
+	on = pc;
+	switch (port) {
+	case 0x188: case 0x18a: case 0x18c: case 0x18e: {
+		unsigned const n = (port - 0x188) >> 1;
+		if (s->mask & 2 || (n >= 2 && !(s->mask & 1))) {
+			return true;
+		}
+		if (!opnaWrite(&s->fm, &memory, n, data)) {
+			psgStore(&s->psg, s->fm.address & 15, data);
+		}
+		if (n & 1) {
+			s->busy = chipClock(now) + BUSY / clocksShare(s);
+		}
+		return true;
+	}
+	case 0xa460: s->mask = data & 3; return true;
+	case 0xa466:
+		s->volumes[data >> 5] = data & 15;
+		mix(s);
+		return true;
+	case 0xa468: {
+		bool const ran = dacRuns(s);
+		uint8_t const was = s->fifoControl;
+		s->fifoControl = data & 0xef;
+		if (!(data & 0x10)) {
+			s->asking = 0;
+		}
+		if (data & 8) {
+			s->first = s->held = 0;
+			s->asking = 0;
+		}
+		if (dacRuns(s) && (!ran || (was ^ data) & 7)) {
+			s->dacDue = now;
+			s->dacPart = 0;
+			dacNext(s);
+		} else if (ran && !dacRuns(s)) {
+			s->dac[0] = s->dac[1] = 0;
+			mix(s);
+		}
+		return true;
+	}
+	case 0xa46a:
+		if (s->fifoControl & 0x20) {
+			s->threshold = data;
+		} else {
+			s->dacControl = data;
+		}
+		return true;
+	case 0xa46c:
+		if (s->held < PC98_FIFO) {
+			s->fifo[(s->first + s->held++) % PC98_FIFO] = data;
+		}
+		return true;
+	default: return false;
+	}
+}
+
+void pc98SoundPower(struct Pc98* pc) {
+	struct Pc98Sound* const s = &pc->m.sound;
+	opnaPower(&s->fm);
+	psgPower(&s->psg);
+	s->fmNext = FM_SAMPLE;
+	s->psgNext = PSG_STEP;
+	pc->heard.count = pc->heard.mixed = 0;
+}

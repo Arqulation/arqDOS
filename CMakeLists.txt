@@ -29,14 +29,18 @@ if(NOT EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/arqulators/CMakeLists.txt)
 endif()
 add_subdirectory(arqulators)
 
-add_library(arq_dos STATIC src/pc/pc.c src/pc/board.c src/pc/cga.c src/pc/ega.c src/pc/s3.c src/pc/voodoo.c src/pc/herc.c src/pc/font.c src/pc/speaker.c src/pc/sound.c src/pc/level.c src/pc/gus.c src/pc/mpu.c
+# The sound cards' levels made samples, for either machine
+add_library(arq_level STATIC src/pc/level.c)
+target_include_directories(arq_level PUBLIC src/pc)
+target_compile_options(arq_level PRIVATE -O3)
+add_library(arq_dos STATIC src/pc/pc.c src/pc/board.c src/pc/cga.c src/pc/ega.c src/pc/s3.c src/pc/voodoo.c src/pc/herc.c src/pc/font.c src/pc/speaker.c src/pc/sound.c src/pc/gus.c src/pc/mpu.c
 	src/pc/bios.c src/pc/video.c src/pc/vesa.c src/pc/dos.c src/pc/disk.c src/pc/shell.c src/pc/xms.c src/pc/ems.c src/pc/mouse.c src/pc/cd.c src/pc/fat.c src/pc/floppy.c)
-target_link_libraries(arq_dos PUBLIC arqulators-x86 arqulators-emit arqulators-intelio arqulators-mc6845 arqulators-sst1 arqulators-sn76489 arqulators-opl4 arqulators-gm arqulators-mt32 arqulators-disc)
+target_link_libraries(arq_dos PUBLIC arq_level arqulators-x86 arqulators-emit arqulators-intelio arqulators-mc6845 arqulators-sst1 arqulators-sn76489 arqulators-opl4 arqulators-gm arqulators-mt32 arqulators-disc)
 target_include_directories(arq_dos PUBLIC src)
 target_compile_options(arq_dos PRIVATE -O3 -falign-functions=64)
 # The PC-98: another machine with the same processors
-add_library(arq_pc98 STATIC src/pc98/pc98.c src/pc98/board.c src/pc98/video.c src/pc98/floppy.c src/pc98/image.c src/pc98/egc.c)
-target_link_libraries(arq_pc98 PUBLIC arqulators-x86 arqulators-intelio arqulators-upd7220 arqulators-floppy)
+add_library(arq_pc98 STATIC src/pc98/pc98.c src/pc98/board.c src/pc98/video.c src/pc98/floppy.c src/pc98/image.c src/pc98/egc.c src/pc98/sound.c)
+target_link_libraries(arq_pc98 PUBLIC arqulators-x86 arqulators-intelio arqulators-upd7220 arqulators-floppy arqulators-opna arqulators-ay8910 arq_level)
 target_include_directories(arq_pc98 PUBLIC src/pc98)
 target_compile_options(arq_pc98 PRIVATE -O3)
 include(CheckIPOSupported)

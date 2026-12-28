@@ -10,10 +10,13 @@
 // Everything runs from the display's clock, a dot of the 640 by 400 picture: 848 to a line and 440 lines a frame, 56.4 a second. Nothing
 // is taken from the host's clock.
 
+#include "ay8910.h"
 #include "i8237.h"
 #include "i8253.h"
 #include "i8255.h"
 #include "i8259.h"
+#include "level.h"
+#include "opna.h"
 #include "upd7220.h"
 #include "upd765.h"
 #include "x86.h"
@@ -37,14 +40,15 @@ enum {
 	PC98_BIOS = 0xe8000, PC98_BIOS_SIZE = 0x18000, PC98_ITF = 0xf8000, PC98_ITF_SIZE = 0x8000,
 	PC98_DISK = 0xd8000, PC98_DISK_SIZE = 0x8000,
 	PC98_DRIVES = 2,
+	PC98_FIFO = 32768,
 	PC98_FONT_SIZE = 0x46800, PC98_OWN_FONT = 2 * 128 * 32,   // the characters a program can make: rows 76h and 77h, whole ones
 	PC98_RAM_LEAST = 1 << 20, PC98_RAM_MOST = 15 << 20,
 };
 enum Pc98Processor { PC98_80386, PC98_80486, PC98_80486DX2, PC98_PROCESSORS };   // at 20, 33 and 66 MHz
 
 // The player's ROMs: the BIOS at E8000h, the self-test at F8000h that a reset starts in, the characters, and the later machines' BIOS for
-// their hard disk at D8000h, when there is one
-struct Pc98Roms { uint8_t bios[PC98_BIOS_SIZE], itf[PC98_ITF_SIZE], font[PC98_FONT_SIZE], disk[PC98_DISK_SIZE]; bool hasDisk; };
+// their hard disk at D8000h, when there is one, and the YM2608's own of its drums, without which those are silent
+struct Pc98Roms { uint8_t bios[PC98_BIOS_SIZE], itf[PC98_ITF_SIZE], font[PC98_FONT_SIZE], disk[PC98_DISK_SIZE], drums[OPNA_DRUMS]; bool hasDisk, hasDrums; };
 
 struct Pc98Keyboard {
 	uint64_t due;                    // when the code being sent has arrived, 0 none
@@ -103,6 +107,26 @@ struct Pc98Egc {
 	uint8_t reserved;
 };
 
+struct Pc98Sound {
+	uint64_t fmNext, psgNext, busy;  // the YM2608's clocks
+	uint64_t dacDue;
+	struct Opna fm;
+	struct Ay8910 psg;
+	struct PcLevel out;
+	uint32_t dacPart;
+	int16_t fmLevel[2], dac[2];
+	uint16_t first, held;            // the DAC's memory: where the next byte is, and how many there are
+	uint16_t threshold;              // it asks for more when that many 128s are left
+	uint8_t psgLevel[3];
+	uint8_t buzzer;
+	uint8_t mask;                    // port A460h: bit 0 what the YM2203 doesn't have can be reached, 1 none of the YM2608 can
+	uint8_t fifoControl, dacControl; // ports A468h and A46Ah
+	uint8_t asking, turn;
+	uint8_t volumes[8];              // 0 the loudest, 15 none
+	uint8_t reserved[5];
+	uint8_t fifo[PC98_FIFO];
+};
+
 struct Pc98Floppy {
 	uint64_t time, timer;            // nanoseconds: so far, and when the 100 ms timer ends, or 0
 	struct Upd765 chip;
@@ -127,6 +151,7 @@ struct Pc98State {
 	struct Pc98Cache cache;
 	struct Pc98Floppy floppy;
 	struct Pc98Egc egc;
+	struct Pc98Sound sound;
 	uint32_t fraction;
 	uint8_t banks[4], bankModes[4];  // the DMA channels' address bits from 16 on
 	uint8_t windows[2];              // the memory that 80000h and A0000h show, by its bits from 16 on
@@ -153,6 +178,8 @@ struct Pc98 {
 	// The host's side, in no state
 	const struct Pc98Roms* roms;
 	struct Upd765Drives drives;
+	uint8_t pads[2];                 // the joysticks, a bit each for up, down, left, right and the two buttons
+	struct PcHeard heard;            // the last frame's sound
 	uint8_t processor;               // the one it has from the next power-on
 	bool fast;                       // from then on too: switch 2-8 is on, for a graphics controller at 5 MHz, which older programs don't expect
 	void (*trace)(bool write, uint16_t port, uint8_t data);   // for finding out what a program wants of the board
@@ -184,6 +211,15 @@ uint64_t pc98FloppyNext(const struct Pc98* pc);
 bool pc98FloppyInterrupt(const struct Pc98* pc, bool oneMb);
 bool pc98FloppyIn(struct Pc98* pc, uint16_t port, uint8_t* data);
 bool pc98FloppyOut(struct Pc98* pc, uint16_t port, uint8_t data);
+
+// The sound's (sound.c)
+void pc98SoundPower(struct Pc98* pc);
+void pc98SoundRun(struct Pc98* pc, uint64_t to);
+uint64_t pc98SoundNext(const struct Pc98* pc);
+bool pc98SoundInterrupt(const struct Pc98* pc);
+void pc98SoundBuzzer(struct Pc98* pc, bool high);
+bool pc98SoundIn(struct Pc98* pc, uint16_t port, uint64_t now, uint8_t* data);
+bool pc98SoundOut(struct Pc98* pc, uint16_t port, uint64_t now, uint8_t data);
 
 // The display's (video.c)
 void pc98VideoPower(struct Pc98* pc);

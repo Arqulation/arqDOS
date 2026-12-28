@@ -6,6 +6,8 @@
 
 #include <stdint.h>
 
+enum { PC_SAMPLES_MOST = 32768 };    // more than a frame has with the longest instruction at its end
+
 // A sound card's output: two levels that change at any of the crystal's clocks. How much of each there was is added up exactly in slots
 // of a 192,000th of a second, and filtered down to the 48,000 samples, in whole numbers.
 
@@ -20,7 +22,8 @@ struct PcLevel {
 };
 
 struct Pc;
-struct PcHeard;
+// What came of it in a frame: samples of 48,000 a second, and how many of them have been mixed
+struct PcHeard { int32_t samples[PC_SAMPLES_MOST * 2]; unsigned count, mixed; };
 // The level as it is, up to a clock
 void pcLevelHold(struct PcLevel* l, struct PcHeard* heard, uint64_t to);
 // A card's samples added to the speaker's, as far as there are both

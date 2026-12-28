@@ -1,7 +1,7 @@
 /* Copyright (c) 2026 Magnominus
  *
  * SPDX-License-Identifier: GPL-2.0-or-later */
-#include "pc.h"
+#include "level.h"
 
 #include <string.h>
 
@@ -52,15 +52,6 @@ void pcLevelHold(struct PcLevel* l, struct PcHeard* heard, uint64_t to) {
 			if (++slot % 4 == 0) {
 				sample(l, heard);
 			}
-		}
-	}
-}
-
-void pcHeardMix(struct Pc* pc, struct PcHeard* heard) {
-	for (; heard->mixed < heard->count && heard->mixed < pc->soundCount; heard->mixed++) {
-		for (unsigned n = heard->mixed * 2; n < heard->mixed * 2 + 2; n++) {
-			int32_t const all = pc->sound[n] + heard->samples[n];
-			pc->sound[n] = (int16_t) (all > 32767 ? 32767 : all < -32768 ? -32768 : all);
 		}
 	}
 }

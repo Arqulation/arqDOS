@@ -44,7 +44,6 @@ enum {
 	PC_VRAM_SIZE = 2 << 20, PC_SVGA_RAM = 8 << 20,       // their memory, which a PC with that much RAM has
 	PC_GUS_SIZE = 1 << 20,           // the Gravis Ultrasound's, which such a PC has too
 	PC_SOUND_RATE = 48000,
-	PC_SAMPLES_MOST = 32768,         // more than a frame has with the longest instruction at its end
 	PC_PAGE = 12,                    // what is kept of the memory's changes: pages of 4 KB
 	PC_PLACES = 8,                   // the states kept track of, for running ahead
 	PC_FRACTIONS = 1936,
@@ -196,7 +195,6 @@ struct PcState {
 struct PcCdKept { int32_t sector; uint8_t disc; uint8_t data[2352 + 96]; };
 
 // A sound card's share of a frame's samples, and how much of it is in there
-struct PcHeard { int32_t samples[PC_SAMPLES_MOST * 2]; unsigned count, mixed; };
 
 struct Pc {
 	struct PcState m;
