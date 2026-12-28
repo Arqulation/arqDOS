@@ -7,6 +7,8 @@
 #include "keys.h"
 #include "osk.h"
 #include "cds.h"
+#include "codes.h"
+#include "nec.h"
 #include "pc/pc.h"
 
 #include <stdio.h>
@@ -24,6 +26,7 @@ static retro_log_printf_t logger;
 
 static struct Pc pc;
 static bool loaded;
+static bool nec;                      // it's the PC-98 that is on, and not the PC
 
 // --- The player's files: a zip's, or one program on its own. Small ones are kept in memory once they've been read
 
@@ -117,15 +120,14 @@ static const struct KeysHeld heldKeys[] = {
 	{ RETROK_RALT, 0x38, -1 }, { RETROK_SPACE, 0x39, -1 }, { RETROK_CAPSLOCK, 0x3a, -1 }, { RETROK_F1, 0x3b, -1 },
 	{ RETROK_F2, 0x3c, -1 }, { RETROK_F3, 0x3d, -1 }, { RETROK_F4, 0x3e, -1 }, { RETROK_F5, 0x3f, -1 }, { RETROK_F6, 0x40, -1 },
 	{ RETROK_F7, 0x41, -1 }, { RETROK_F8, 0x42, -1 }, { RETROK_F9, 0x43, -1 }, { RETROK_F10, 0x44, -1 }, { RETROK_NUMLOCK, 0x45, -1 },
-	{ RETROK_SCROLLOCK, 0x46, -1 }, { RETROK_HOME, 0x47, -1 }, { RETROK_KP7, 0x47, -1 }, { RETROK_UP, 0x48, -1 }, { RETROK_KP8, 0x48, -1 },
-	{ RETROK_PAGEUP, 0x49, -1 }, { RETROK_KP9, 0x49, -1 }, { RETROK_KP_MINUS, 0x4a, -1 }, { RETROK_LEFT, 0x4b, -1 },
-	{ RETROK_KP4, 0x4b, -1 }, { RETROK_KP5, 0x4c, -1 }, { RETROK_RIGHT, 0x4d, -1 }, { RETROK_KP6, 0x4d, -1 }, { RETROK_KP_PLUS, 0x4e, -1 },
-	{ RETROK_END, 0x4f, -1 }, { RETROK_KP1, 0x4f, -1 }, { RETROK_DOWN, 0x50, -1 }, { RETROK_KP2, 0x50, -1 }, { RETROK_PAGEDOWN, 0x51, -1 },
-	{ RETROK_KP3, 0x51, -1 }, { RETROK_INSERT, 0x52, -1 }, { RETROK_KP0, 0x52, -1 }, { RETROK_DELETE, 0x53, -1 },
-	{ RETROK_KP_PERIOD, 0x53, -1 }, { RETROK_UNKNOWN, 0, 0 },
+	{ RETROK_SCROLLOCK, 0x46, -1 }, { RETROK_HOME, 0x47, -1 }, { RETROK_KP7, PAD_7, -1 }, { RETROK_UP, 0x48, -1 }, { RETROK_KP8, PAD_8, -1 },
+	{ RETROK_PAGEUP, 0x49, -1 }, { RETROK_KP9, PAD_9, -1 }, { RETROK_KP_MINUS, 0x4a, -1 }, { RETROK_LEFT, 0x4b, -1 },
+	{ RETROK_KP4, PAD_4, -1 }, { RETROK_KP5, 0x4c, -1 }, { RETROK_RIGHT, 0x4d, -1 }, { RETROK_KP6, PAD_6, -1 }, { RETROK_KP_PLUS, 0x4e, -1 },
+	{ RETROK_END, 0x4f, -1 }, { RETROK_KP1, PAD_1, -1 }, { RETROK_DOWN, 0x50, -1 }, { RETROK_KP2, PAD_2, -1 }, { RETROK_PAGEDOWN, 0x51, -1 },
+	{ RETROK_KP3, PAD_3, -1 }, { RETROK_INSERT, 0x52, -1 }, { RETROK_KP0, PAD_0, -1 }, { RETROK_DELETE, 0x53, -1 },
+	{ RETROK_KP_PERIOD, PAD_POINT, -1 }, { RETROK_UNKNOWN, 0, 0 },
 };
-enum { MOUSE_LEFT = 0x54, MOUSE_RIGHT };   // (after the last key: what a button of the pad can be too)
-static uint8_t pressed[0x56];
+static uint8_t pressed[KEY_CODES];
 
 // The pad's buttons press keys the player picks, and there's a keyboard on the screen
 static const struct KeysName keyNames[] = {
@@ -142,6 +144,8 @@ static const struct KeysName keyNames[] = {
 	{ "W", 0x11 }, { "X", 0x2d }, { "Y", 0x15 }, { "Z", 0x2c }, { "-", 0x0c }, { "=", 0x0d }, { "[", 0x1a },
 	{ "]", 0x1b }, { ";", 0x27 }, { "'", 0x28 }, { "`", 0x29 }, { "\\", 0x2b }, { ",", 0x33 }, { ".", 0x34 },
 	{ "/", 0x35 }, { "Caps Lock", 0x3a }, { "Num Lock", 0x45 }, { "Scroll Lock", 0x46 },
+	{ "Keypad 0", PAD_0 }, { "Keypad 1", PAD_1 }, { "Keypad 2", PAD_2 }, { "Keypad 3", PAD_3 }, { "Keypad 4", PAD_4 }, { "Keypad 6", PAD_6 },
+	{ "Keypad 7", PAD_7 }, { "Keypad 8", PAD_8 }, { "Keypad 9", PAD_9 }, { "Keypad .", PAD_POINT }, { "XFER (PC-98)", PC98_XFER }, { "NFER (PC-98)", PC98_NFER },
 	{ "Mouse Left", MOUSE_LEFT }, { "Mouse Right", MOUSE_RIGHT },
 	{ NULL, 0 },
 };
@@ -167,10 +171,10 @@ static const struct OskKey keyboardKeys[] = {
 	{ "^", 5, 22, 2, 0, 0x48 }, { "}", 5, 24, 2, 0, 0x4d }, { "HOME", 5, 26, 4, 0, 0x47 }, { "END", 5, 30, 4, 0, 0x4f },
 };
 static const struct OskKey numberKeys[] = {
-	{ "7", 0, 0, 2, 0, 0x47 }, { "8", 0, 2, 2, 0, 0x48 }, { "9", 0, 4, 2, 0, 0x49 }, { "-", 0, 6, 2, 0, 0x4a },
-	{ "4", 1, 0, 2, 0, 0x4b }, { "5", 1, 2, 2, 0, 0x4c }, { "6", 1, 4, 2, 0, 0x4d }, { "+", 1, 6, 2, 0, 0x4e },
-	{ "1", 2, 0, 2, 0, 0x4f }, { "2", 2, 2, 2, 0, 0x50 }, { "3", 2, 4, 2, 0, 0x51 }, { "*", 2, 6, 2, 0, 0x37 },
-	{ "0", 3, 0, 4, 0, 0x52 }, { ".", 3, 4, 2, 0, 0x53 }, { "PGUP", 0, 9, 5, 0, 0x49 }, { "PGDN", 1, 9, 5, 0, 0x51 },
+	{ "7", 0, 0, 2, 0, PAD_7 }, { "8", 0, 2, 2, 0, PAD_8 }, { "9", 0, 4, 2, 0, PAD_9 }, { "-", 0, 6, 2, 0, 0x4a },
+	{ "4", 1, 0, 2, 0, PAD_4 }, { "5", 1, 2, 2, 0, 0x4c }, { "6", 1, 4, 2, 0, PAD_6 }, { "+", 1, 6, 2, 0, 0x4e },
+	{ "1", 2, 0, 2, 0, PAD_1 }, { "2", 2, 2, 2, 0, PAD_2 }, { "3", 2, 4, 2, 0, PAD_3 }, { "*", 2, 6, 2, 0, 0x37 },
+	{ "0", 3, 0, 4, 0, PAD_0 }, { ".", 3, 4, 2, 0, PAD_POINT }, { "PGUP", 0, 9, 5, 0, 0x49 }, { "PGDN", 1, 9, 5, 0, 0x51 },
 	{ "NUM", 2, 9, 5, 0, 0x45 }, { "SCRL", 3, 9, 5, 0, 0x46 },
 };
 static const struct OskPage keyboardPage = { "KEYBOARD", keyboardKeys, sizeof(keyboardKeys) / sizeof(*keyboardKeys) };
@@ -179,11 +183,20 @@ static const struct OskPage numberPage = { "NUMBER PAD", numberKeys, sizeof(numb
 static struct retro_core_option_v2_category categories[] = {
 	{ "system", "System", "The PC's processor and cards." },
 	{ "system_performance", "System: Performance", "What makes the emulation faster." },
+	{ "pc98", "PC-98", "NEC's PC-9801, which is another machine than the PC." },
 	{ "input", "Input", "The keyboard on the screen." },
 	{ "input_keys", "Input: Keys", "The keys controller 1's buttons press, or the mouse's buttons. The right stick moves the mouse." },
 	{ NULL, NULL, NULL },
 };
 static struct retro_core_option_v2_definition optionDefinitions[] = {
+	{ "arq_dos_machine", "Machine", NULL, "Automatic is the PC, and NEC's PC-98 for that machine's disk images (.d88, .fdi, .hdm, .fdd, .nfd) and zips of them. The PC-98 needs BIOS.ROM, ITF.ROM and FONT.ROM in the folder np2kai of the system folder. Applies when a game is opened.", NULL,
+		"system", { { "auto", "Automatic" }, { "pc", "PC" }, { "pc98", "PC-98" }, { NULL, NULL } }, "auto" },
+	{ "arq_dos_pc98_cpu", "PC-98 Processor", NULL, "Most games are for this machine's processors of 1986 to 1993. Choose a faster one only for a game that is slow. Applies on Restart.", NULL,
+		"pc98", { { "80386", "80386 (20 MHz)" }, { "80486", "80486 (33 MHz)" }, { "80486dx2", "80486 DX2 (66 MHz)" }, { NULL, NULL } }, "80486" },
+	{ "arq_dos_pc98_drive2", "PC-98 Second Disk Drive", NULL, "The disk in the second drive. Automatic is the game's second disk, while that isn't in the first. Change the first drive's disk in the frontend's disk control. What a game writes is kept apart from its images, and there is a blank disk for it to save on.", NULL,
+		"pc98", { { "auto", "Automatic" }, { "1", "Disk 1" }, { "2", "Disk 2" }, { "3", "Disk 3" }, { "4", "Disk 4" }, { "5", "Disk 5" }, { "6", "Disk 6" }, { "7", "Disk 7" }, { "8", "Disk 8" }, { "9", "Disk 9" }, { "10", "Disk 10" }, { "none", "Empty" }, { NULL, NULL } }, "auto" },
+	{ "arq_dos_pc98_gdc", "PC-98 Graphics Clock", NULL, "A switch of the machine's own. A few later games ask for 5 MHz, and older ones are drawn wrong with it. Applies on Restart.", NULL,
+		"pc98", { { "2.5", "2.5 MHz" }, { "5", "5 MHz" }, { NULL, NULL } }, "2.5" },
 	{ "arq_dos_cpu", "Processor", NULL, "The 8088 is the first PC's, and early games are timed for it. The others are much faster, for later ones, and some games need the 80386 or 80486. The Pentium is for the 3D games of 1996 and later, and a few of 1997 want MMX. From 66 MHz on it takes a fast device: choose no more than the game needs. Applies on Restart.", NULL,
 		"system", { { "8088", "8088 (4.77 MHz)" }, { "80286", "80286 (8 MHz)" }, { "80386", "80386 (33 MHz)" }, { "80486", "80486 DX (33 MHz)" }, { "80486dx2", "80486 DX2 (66 MHz)" }, { "80486dx4", "80486 DX4 (100 MHz)" }, { "pentium90", "Pentium (90 MHz)" }, { "pentium133", "Pentium (133 MHz)" }, { "pentium166", "Pentium (166 MHz)" }, { "pentium200", "Pentium (200 MHz)" }, { "mmx166", "Pentium MMX (166 MHz)" }, { "mmx233", "Pentium MMX (233 MHz)" }, { NULL, NULL } }, "8088" },
 	{ "arq_dos_memory", "Memory", NULL, "Automatic gives each processor what was usual with it: 1 MB with the 8088, 4 MB with the 80286, 16 MB with the 80386 and 80486, and 32 MB with the Pentium. A few 3D games want 64 MB. More memory makes save states larger. The 8088 and 80286 can't use more. Applies when a game is opened.", NULL,
@@ -379,7 +392,13 @@ static bool wantsVoodoo(void) {
 	struct retro_variable v = { "arq_dos_voodoo", NULL };
 	return environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &v) && v.value && !strcmp(v.value, "enabled");
 }
+static void readInputOptions(void);
 static void readOptions(void) {
+	if (nec) {
+		necOptions();
+		readInputOptions();
+		return;
+	}
 	struct retro_variable thread = { "arq_dos_voodoo_thread", NULL };
 	pcVoodooThread(&pc, pc.voodooSize && !(environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &thread) && thread.value && !strcmp(thread.value, "disabled")));
 	pc.processor = chosenProcessor();
@@ -408,10 +427,14 @@ static void readOptions(void) {
 		!strcmp(midi.value, "mt32") || !strcmp(midi.value, "cm32l") ? PC_MIDI_MT32 : PC_MIDI_NONE;
 	cm32l = asked && !strcmp(midi.value, "cm32l");
 	midiReady();
-	struct retro_variable osk = { "arq_dos_osk", NULL };
-	bool const wanted = !environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &osk) || !osk.value || strcmp(osk.value, "disabled");
 	struct retro_variable display = { "arq_dos_cga_display", NULL };
 	pc.composite = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &display) && display.value && !strcmp(display.value, "composite");
+	readInputOptions();
+}
+
+static void readInputOptions(void) {
+	struct retro_variable osk = { "arq_dos_osk", NULL };
+	bool const wanted = !environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &osk) || !osk.value || strcmp(osk.value, "disabled");
 	struct retro_variable stick = { "arq_dos_joystick", NULL };
 	joystick = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &stick) && stick.value && !strcmp(stick.value, "enabled");
 	static const struct OskPage* const pages[] = { &keyboardPage, &numberPage };
@@ -429,7 +452,7 @@ static void readOptions(void) {
 		buttonKeys[n] = keysOption(environ_cb, buttons[n].option, keyNames, buttons[n].key);
 		for (const struct KeysName* k = keyNames; k->name; k++) {
 			if (k->key == buttonKeys[n]) {
-				snprintf(texts[n], sizeof(texts[n]), k->key >= MOUSE_LEFT ? "%s" : "Key %s", k->name);
+				snprintf(texts[n], sizeof(texts[n]), k->key == MOUSE_LEFT || k->key == MOUSE_RIGHT ? "%s" : "Key %s", k->name);
 				d[count++] = (struct retro_input_descriptor) { 0, RETRO_DEVICE_JOYPAD, 0, buttons[n].id, texts[n] };
 				break;
 			}
@@ -504,21 +527,23 @@ static void readJoystick(void) {
 
 // The keyboard is drawn in 16 bits a dot, so the picture goes there and back while it's open
 static void drawOsk(void) {
+	const uint32_t* const picture = nec ? necPicture() : pc.picture;
+	unsigned const across = nec ? NEC_WIDTH : pc.width, down = nec ? NEC_HEIGHT : pc.height;
 	static uint16_t frame[PC_PICTURE_WIDTH * PC_PICTURE_HEIGHT];
 	static uint32_t shown[PC_PICTURE_WIDTH * PC_PICTURE_HEIGHT];
-	if (pc.width != width || pc.height != height) {
+	if (across != width || down != height) {
 		struct retro_system_av_info info;
 		retro_get_system_av_info(&info);
 		environ_cb(RETRO_ENVIRONMENT_SET_GEOMETRY, &info.geometry);
-		width = pc.width;
-		height = pc.height;
+		width = across;
+		height = down;
 	}
 	if (!oskOpen()) {
-		video_cb(pc.picture, width, height, width * sizeof(uint32_t));
+		video_cb(picture, width, height, width * sizeof(uint32_t));
 		return;
 	}
 	for (unsigned n = 0; n < width * height; n++) {
-		uint32_t const c = pc.picture[n];
+		uint32_t const c = picture[n];
 		frame[n] = (uint16_t) ((c >> 8 & 0xf800) | (c >> 5 & 0x07e0) | (c >> 3 & 0x1f));
 	}
 	oskDraw(frame, width, width, height);
@@ -535,6 +560,14 @@ static void readKeys(void) {
 	keysRead(input_state_cb, heldKeys, press);
 	readPad();
 	readStick();
+	if (nec) {
+		return;
+	}
+	// (The PC's number pad has the arrows' codes)
+	static const uint8_t pads[] = { 0x47, 0x48, 0x49, 0x4b, 0x4d, 0x4f, 0x50, 0x51, 0x52, 0x53 };
+	for (unsigned n = 0; n < sizeof(pads); n++) {
+		pressed[pads[n]] |= pressed[PAD_7 + n];
+	}
 	for (uint8_t n = 1; n < MOUSE_LEFT; n++) {
 		if (pressed[n] != (pc.m.keyboard.down[n >> 3] >> (n & 7) & 1)) {
 			pcKey(&pc, n, pressed[n]);
@@ -548,11 +581,28 @@ static int stickSpeed(unsigned id) {
 	int const speed = size < 160 ? 0 : 1 + size * size * 10 / (1024 * 1024);
 	return at < 0 ? -speed : speed;
 }
-static void readMouse(void) {
+static void readMouse(int* across, int* down, uint8_t* held) {
 	int const x = input_state_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_X), y = input_state_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_Y);
 	bool const left = input_state_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_LEFT) || pressed[MOUSE_LEFT];
 	bool const right = input_state_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_RIGHT) || pressed[MOUSE_RIGHT];
-	pcMouse(&pc, x + stickSpeed(RETRO_DEVICE_ID_ANALOG_X), y + stickSpeed(RETRO_DEVICE_ID_ANALOG_Y), (uint8_t) (left | right << 1));
+	*across = x + stickSpeed(RETRO_DEVICE_ID_ANALOG_X);
+	*down = y + stickSpeed(RETRO_DEVICE_ID_ANALOG_Y);
+	*held = (uint8_t) (left | right << 1);
+}
+
+static void runNec(void) {
+	struct NecInput input = { .keys = pressed };
+	readMouse(&input.x, &input.y, &input.buttons);
+	if (joystick && !oskTakesPad()) {
+		uint8_t const x = axis(RETRO_DEVICE_ID_ANALOG_X, RETRO_DEVICE_ID_JOYPAD_LEFT, RETRO_DEVICE_ID_JOYPAD_RIGHT);
+		uint8_t const y = axis(RETRO_DEVICE_ID_ANALOG_Y, RETRO_DEVICE_ID_JOYPAD_UP, RETRO_DEVICE_ID_JOYPAD_DOWN);
+		input.stick = (uint8_t) ((y < 64) | (y > 192) << 1 | (x < 64) << 2 | (x > 192) << 3 | button(RETRO_DEVICE_ID_JOYPAD_A) << 4 | button(RETRO_DEVICE_ID_JOYPAD_B) << 5);
+	}
+	necFrame(&input);
+	size_t count;
+	const int16_t* const sound = necSound(&count);
+	audio_batch_cb(sound, count);
+	drawOsk();
 }
 
 static void giveOptions(void);
@@ -583,19 +633,19 @@ void retro_get_system_info(struct retro_system_info* info) {
 	memset(info, 0, sizeof(*info));
 	info->library_name = "arqDOS";
 	info->library_version = "0.1";
-	info->valid_extensions = "zip|exe|com|bat|img|ima|" CDS_KINDS;
+	info->valid_extensions = "zip|exe|com|bat|img|ima|" CDS_KINDS "|" NEC_DISKS;
 	info->need_fullpath = true;    // (a zip can be a CD's size)
 	info->block_extract = true;    // (a zip's files belong together)
 }
 
 void retro_get_system_av_info(struct retro_system_av_info* info) {
 	memset(info, 0, sizeof(*info));
-	info->geometry.base_width = loaded ? pc.width : PC_WIDTH;
+	info->geometry.base_width = loaded && nec ? NEC_WIDTH : loaded ? pc.width : PC_WIDTH;
 	info->geometry.max_width = PC_PICTURE_WIDTH;
-	info->geometry.base_height = loaded ? pc.height : PC_HEIGHT;
+	info->geometry.base_height = loaded && nec ? NEC_HEIGHT : loaded ? pc.height : PC_HEIGHT;
 	info->geometry.max_height = PC_PICTURE_HEIGHT;
 	info->geometry.aspect_ratio = 4.f / 3.f;
-	info->timing.fps = PC_CLOCK_RATE / PC_FRAME_CLOCKS;
+	info->timing.fps = loaded && nec ? necRate() : PC_CLOCK_RATE / PC_FRAME_CLOCKS;
 	info->timing.sample_rate = PC_SOUND_RATE;
 }
 
@@ -608,7 +658,14 @@ void retro_run(void) {
 	}
 	input_poll_cb();
 	readKeys();
-	readMouse();
+	if (nec) {
+		runNec();
+		return;
+	}
+	int x, y;
+	uint8_t held;
+	readMouse(&x, &y, &held);
+	pcMouse(&pc, x, y, held);
 	readJoystick();
 	pcRunFrame(&pc);
 	if (midiSent && midiOut.flush) {
@@ -620,6 +677,10 @@ void retro_run(void) {
 }
 
 void retro_reset(void) {
+	if (nec) {
+		necReset();
+		return;
+	}
 	midiQuiet();
 	mt32Ready();
 	pcPower(&pc);
@@ -634,6 +695,21 @@ bool retro_load_game(const struct retro_game_info* game) {
 	}
 	// (Read only, always: what a game writes is in the save file)
 	arqSetFopen(arqVfsOpen);
+	const char* const path = game ? game->path : NULL;
+	struct retro_variable machine = { "arq_dos_machine", NULL };
+	bool const chosen = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &machine) && machine.value;
+	nec = !(chosen && !strcmp(machine.value, "pc")) && necIs(path, chosen && !strcmp(machine.value, "pc98"));
+	if (nec) {
+		if (!necOpen(environ_cb, logger, path)) {
+			nec = false;
+			return false;
+		}
+		readInputOptions();
+		loaded = true;
+		width = NEC_WIDTH;
+		height = NEC_HEIGHT;
+		return true;
+	}
 	if (game && game->path && !openFiles(game->path)) {
 		closeFiles();
 		arqLoadError(environ_cb, logger, "arqDOS", "the game's file can't be read");
@@ -663,7 +739,9 @@ bool retro_load_game_special(unsigned type, const struct retro_game_info* info, 
 }
 
 void retro_unload_game(void) {
-	if (loaded) {
+	if (loaded && nec) {
+		necClose();
+	} else if (loaded) {
 		midiQuiet();
 		pcVoodooThread(&pc, false);
 		pcDestroy(&pc);
@@ -675,16 +753,22 @@ void retro_unload_game(void) {
 		mt32Forget();
 	}
 	loaded = false;
+	nec = false;
 	oskUse(NULL, 0);
 }
 
 // --- Save states and memory
 
-size_t retro_serialize_size(void) { return loaded ? pcStateSize(&pc) + OSK_STATE_SIZE : 0; }
+static size_t machineSize(void) { return nec ? necStateSize() : pcStateSize(&pc); }
+size_t retro_serialize_size(void) { return loaded ? machineSize() + OSK_STATE_SIZE : 0; }
 
 bool retro_serialize(void* data, size_t size) {
-	if (!loaded || size < pcStateSize(&pc) + OSK_STATE_SIZE) {
+	if (!loaded || size < machineSize() + OSK_STATE_SIZE) {
 		return false;
+	}
+	if (nec) {
+		oskSave((uint8_t*) data + machineSize());
+		return necSave(data);
 	}
 	// Run-ahead's states are only for this core as it runs, and made every frame
 	enum retro_savestate_context context = RETRO_SAVESTATE_CONTEXT_NORMAL;
@@ -698,12 +782,14 @@ bool retro_serialize(void* data, size_t size) {
 }
 
 bool retro_unserialize(const void* data, size_t size) {
-	size_t const own = loaded ? pcStateSize(&pc) : 0;
-	if (!loaded || size < own + OSK_STATE_SIZE || !pcLoadState(&pc, data, size)) {
+	size_t const own = loaded ? machineSize() : 0;
+	if (!loaded || size < own + OSK_STATE_SIZE || !(nec ? necLoad(data, own) : pcLoadState(&pc, data, size))) {
 		return false;
 	}
 	oskLoad((const uint8_t*) data + own, OSK_STATE_SIZE);
-	cdsLoaded();
+	if (!nec) {
+		cdsLoaded();
+	}
 	return true;
 }
 
@@ -712,10 +798,19 @@ void retro_cheat_set(unsigned index, bool enabled, const char* code) {
 	(void) index, (void) enabled, (void) code;
 }
 
-// The save file is what the game changed on drive C
+// The save file is what the game changed on drive C, or what the PC-98's battery keeps
 void* retro_get_memory_data(unsigned id) {
+	size_t size;
+	if (loaded && nec) {
+		return necMemory(id, &size);
+	}
 	return !loaded ? NULL : id == RETRO_MEMORY_SYSTEM_RAM ? pc.ram : id == RETRO_MEMORY_SAVE_RAM ? pc.ram + pc.ramSize : NULL;
 }
 size_t retro_get_memory_size(unsigned id) {
+	size_t size = 0;
+	if (loaded && nec) {
+		necMemory(id, &size);
+		return size;
+	}
 	return !loaded ? 0 : id == RETRO_MEMORY_SYSTEM_RAM ? pc.ramSize : id == RETRO_MEMORY_SAVE_RAM ? PC_DISK_SIZE : 0;
 }

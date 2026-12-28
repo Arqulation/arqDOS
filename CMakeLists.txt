@@ -50,11 +50,11 @@ if(ipo)
 endif()
 
 # The libretro core, with Arqulators' libretro pieces
-add_library(arq_dos_libretro SHARED libretro/libretro.c libretro/cds.c)
+add_library(arq_dos_libretro SHARED libretro/libretro.c libretro/cds.c libretro/nec.c)
 if(ANDROID)
 	set_target_properties(arq_dos_libretro PROPERTIES OUTPUT_NAME arq_dos_libretro_android)
 endif()
-target_link_libraries(arq_dos_libretro arq_dos arqulators-libretro arqulators-zip ZLIB::ZLIB m)
+target_link_libraries(arq_dos_libretro arq_dos arq_pc98 arqulators-disks arqulators-libretro arqulators-zip ZLIB::ZLIB m)
 set_target_properties(arq_dos_libretro PROPERTIES PREFIX "")
 target_link_options(arq_dos_libretro PRIVATE -Wl,--version-script=${ARQULATORS_LINK_SCRIPT} -Wl,--no-undefined)
 
