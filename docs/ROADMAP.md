@@ -330,7 +330,12 @@ Its parts, in this order (begun 2026-12-28):
    has the game's second disk or one chosen. The hard disk (done 2026-12-28: `io/ata` in Arqulators, `src/pc98/ide.c`, `libretro/hard.c`) is one
    of the core's own in the save folder, for all games, or an .hdi or .nhd image, which isn't changed. NEC's BIOS takes it, and their DOS
    6.2 partitions it, formats it, installs itself from its eight disks and starts from it. Only 512 bytes to a sector, and save states
-   don't have it in them. Then the CD, on the second connector: the CD games want DOS and its CD driver on a hard disk.
+   don't have it in them. The CD-ROM drive (done 2026-12-28: `io/atapi` in Arqulators, by SFF-8020 revision 1.2) is on the second
+   connector. NEC's driver takes only a drive of NEC's name, and has its times in BCD both ways, which isn't the specification's. No machine
+   starts from it: the games want NEC's DOS and its driver on the hard disk, installed by the player. The core takes a CD for a PC-98's when
+   it is in a folder named pc98, or when the machine is chosen. The CD's music goes through the sound card's own volume for it. Real discs
+   are read, two games run from theirs and a third installs itself, and a track plays where NEC's driver is told to; no game that plays one has been found yet.
+   Not here: a CD's own program starting by itself, CDs with floppies beside them, and the 256 colours of the PC-9821, which some CD games want.
 5. Sound (done 2026-12-28): the 86 card, with its YM2608 (`snd/opna` and `snd/ay8910`), its samples by interrupt, its joysticks, and the
    buzzer. The older cards' YM2203 is what programs find in it. How loud the parts are to each other isn't measured, and the drums need the
    YM2608's own ROM from the player. The card says 3 for interrupt 5 in its joystick port, where the notes have 2: learned from a program.
