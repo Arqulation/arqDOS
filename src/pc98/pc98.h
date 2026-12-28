@@ -77,7 +77,10 @@ struct Pc98Video {
 	uint8_t codeLow, codeHigh, codeLine;   // the character whose dots are asked for
 	uint8_t lines[6];                // the text's line counter: ports 70h to 7Ah
 	uint8_t armed, waiting;          // the vertical sync is to interrupt, and does
-	uint8_t reserved[5];
+	uint8_t clocks;                  // port 6Ah's 82h to 85h: both of these two bits for the graphics controller's clock of 5 MHz
+	uint8_t deep, deepIndex;         // the later machines' 256 colours are on, whose palette has the same ports
+	uint8_t deepColors[256][3];
+	uint8_t reserved[2];
 	uint32_t frames;
 };
 
@@ -140,6 +143,7 @@ struct Pc98 {
 	const struct Pc98Roms* roms;
 	struct Upd765Drives drives;
 	uint8_t processor;               // the one it has from the next power-on
+	bool fast;                       // from then on too: switch 2-8 is on, for a graphics controller at 5 MHz, which older programs don't expect
 	void (*trace)(bool write, uint16_t port, uint8_t data);   // for finding out what a program wants of the board
 	uint32_t picture[PC98_WIDTH * PC98_HEIGHT];
 };

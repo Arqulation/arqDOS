@@ -28,6 +28,12 @@ void pc98Power(struct Pc98* pc) {
 	memset(pc->text, 0, sizeof(pc->text));
 	memset(pc->planes, 0, sizeof(pc->planes));
 	memcpy(pc->text + PC98_SWITCHES, switches, sizeof(switches));
+	// (The switches have a battery too, once the self-test has set them: the second one's bit 4 makes the number of its ones odd)
+	uint8_t* const second = &pc->switches[0][1];
+	if (__builtin_popcount(*second) & 1) {
+		uint8_t const is = (uint8_t) ((*second & 0x6f) | (pc->fast ? 0 : 0x80));
+		*second = (uint8_t) (is | (__builtin_popcount(is) & 1 ? 0 : 0x10));
+	}
 	pc->m = (struct Pc98State) { .processor = pc->processor, .frameEnd = PC98_FRAME_CLOCKS };
 	pc98FloppyPower(pc);
 	pc98BoardPower(pc);

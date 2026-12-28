@@ -27,7 +27,8 @@ void pc98VideoPower(struct Pc98* pc) {
 
 // --- What a character looks like
 
-// Its dots in one line, from the code as the text memory has it: the first byte is the character's own, or the row of a two-byte one
+// Its dots in one line, from the code as the text memory has it: the first byte is the character's own, or the row of a two-byte one less
+// 20h, and the second its column, as JIS has them
 static uint8_t dots(const struct Pc98* pc, unsigned low, unsigned high, unsigned line, bool right) {
 	uint8_t const* const font = pc->roms->font;
 	if (line >= 16) {
@@ -40,10 +41,10 @@ static uint8_t dots(const struct Pc98* pc, unsigned low, unsigned high, unsigned
 	if (row >= 0x56 && row <= 0x57) {
 		return pc->ownFont[((row - 0x56) * 128 + column) * 32 + (right ? 16 : 0) + line];
 	}
-	if (row < 1 || row > 92 || column >= 96) {
+	if (row < 1 || row > 92 || column < 32) {
 		return 0;
 	}
-	return font[0x1800 + ((row - 1) * 96 + column) * 32 + (right ? 16 : 0) + line];
+	return font[0x1800 + ((row - 1) * 96 + column - 32) * 32 + (right ? 16 : 0) + line];
 }
 
 // --- The picture
@@ -61,6 +62,19 @@ static uint32_t colorOf(const struct Pc98Video* v, unsigned color) {
 	return digital(color & 4 ? two : two >> 4);
 }
 
+// The dots' controller has a word of 16 dots where the text's has a character, or two of its words with the clock of 5 MHz
+static unsigned graphicsClock(const struct Pc98* pc) { return pc->m.video.clocks == 3 ? 4 : 8; }
+
+// (With 5 MHz a line has twice the words for the same dots, and so has the pitch)
+static struct Upd7220Line graphicsLine(struct Pc98* pc, unsigned y) {
+	struct Upd7220* const g = &pc->m.video.graphics;
+	uint16_t const pitch = g->pitch;
+	g->pitch = graphicsClock(pc) == 4 ? pitch / 2 : pitch;
+	struct Upd7220Line const line = upd7220Line(g, y);
+	g->pitch = pitch;
+	return line;
+}
+
 static void drawLine(struct Pc98* pc, unsigned y) {
 	struct Pc98Video const* const v = &pc->m.video;
 	uint32_t* const out = pc->picture + y * PC98_WIDTH;
@@ -69,7 +83,7 @@ static void drawLine(struct Pc98* pc, unsigned y) {
 		return;
 	}
 	if (v->graphics.shown) {
-		struct Upd7220Line const line = upd7220Line(&v->graphics, y);
+		struct Upd7220Line const line = graphicsLine(pc, y);
 		if (line.shown && !(v->modes & HIDES_ODD && y & 1)) {
 			uint32_t colors[16];
 			for (unsigned n = 0; n < 16; n++) {
@@ -103,7 +117,12 @@ static void drawLine(struct Pc98* pc, unsigned y) {
 		uint8_t const how = pc->text[0x2000 + place * 2];
 		unsigned bits = 0;
 		if (how & SHOWN && !(how & BLINKS && slow && v->frames & 16)) {
-			bits = dots(pc, cell[0], cell[1], line.scan, cell[1] & 0x80);
+			bits = dots(pc, cell[0], cell[1], line.scan, cell[0] & 0x80);
+			if (how & BESIDE && v->modes & SIMPLE) {
+				// The code's bits are blocks, as the PC-8001's: 0 to 3 down the left half, 4 to 7 down the right one
+				unsigned const n = line.scan >> 2 & 3;
+				bits = (cell[0] >> n & 1 ? 0xf0u : 0) | (cell[0] >> (n + 4) & 1 ? 0x0fu : 0);
+			}
 			if (how & UNDER && line.scan == v->lines[1]) {
 				bits = 0xff;
 			}
@@ -169,9 +188,6 @@ static uint16_t drawText(void* on, uint32_t place, uint16_t mask, uint16_t patte
 	}
 	return was;
 }
-
-// The dots' controller has a word of 16 dots where the text's has a character, or two of its words with the clock of 5 MHz
-static unsigned graphicsClock(const struct Pc98* pc) { return pc->m.video.graphics.across > 60 ? 4 : 8; }
 
 void pc98VideoRun(struct Pc98* pc, uint64_t to) {
 	struct Pc98Video* const v = &pc->m.video;
@@ -316,6 +332,11 @@ bool pc98VideoOut(struct Pc98* pc, uint16_t port, uint8_t data) {
 	case 0x6a:
 		if (data < 16) {
 			v->modes2 = (uint8_t) ((v->modes2 & ~(1u << (data >> 1))) | (data & 1u) << (data >> 1));
+		} else if ((data & 0xfe) == 0x20) {
+			v->deep = data & 1;
+		} else if (data >= 0x82 && data < 0x86) {
+			unsigned const bit = data >> 1 & 1 ? 1 : 2;
+			v->clocks = (uint8_t) (data & 1 ? v->clocks | bit : v->clocks & ~bit);
 		}
 		return true;
 	case 0x70: case 0x72: case 0x74: case 0x76: case 0x78: case 0x7a: v->lines[(port - 0x70) >> 1] = data; return true;
@@ -334,7 +355,13 @@ bool pc98VideoOut(struct Pc98* pc, uint16_t port, uint8_t data) {
 	case 0xa4: v->shown = data & 1; return true;
 	case 0xa6: v->drawn = data & 1; return true;
 	case 0xa8: case 0xaa: case 0xac: case 0xae:
-		if (!(v->modes2 & SIXTEEN)) {
+		if (v->deep) {
+			if (port == 0xa8) {
+				v->deepIndex = data;
+			} else {
+				v->deepColors[v->deepIndex][(port - 0xaa) >> 1] = data;
+			}
+		} else if (!(v->modes2 & SIXTEEN)) {
 			v->digital[(port - 0xa8) >> 1] = data;
 		} else if (port == 0xa8) {
 			v->index = data & 15;

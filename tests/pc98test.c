@@ -360,6 +360,55 @@ static void floppy(void) {
 	}
 }
 
+// A kanji in the text, its two halves told apart by the first byte's bit 7, and the simple graphics
+static void written(void) {
+	begin();
+	unsigned const glyph = 0x1800 + ((0x46 - 0x20 - 1) * 96 + 0x7c - 0x20) * 32;
+	roms.font[glyph] = 0x81;
+	roms.font[glyph + 16] = 0x42;
+	bytes("b800a0 8ec0 26c7060000267c 26c7060200a67c 26c70604000900");
+	bytes("26c6060020e1 26c6060220e1 26c6060420f1");
+	static uint8_t const sync[8] = { 0x10, 0x4e, 0x07, 0x25, 0x07, 0x07, 0x90, 0x65 };
+	out(0x62, 0x0e);
+	for (unsigned n = 0; n < 8; n++) {
+		out(0x60, sync[n]);
+	}
+	out(0x62, 0x47); out(0x60, 80);
+	out(0x62, 0x4b); out(0x60, 0x0f); out(0x60, 0x00); out(0x60, 0x7b);
+	out(0x68, 0x0f); out(0x68, 0x01); out(0x62, 0x6f); out(0x62, 0x0d);
+	run(4);
+	unsigned got = 0, blocks = 0;
+	for (unsigned x = 0; x < 16; x++) {
+		got = got << 1 | (pc.picture[x] != 0);
+	}
+	for (unsigned x = 16; x < 24; x++) {
+		blocks = blocks << 1 | (pc.picture[x] != 0);
+	}
+	is("a kanji's first line", got, 0x8142);
+	is("simple graphics", blocks, 0xf0);
+	is("and three blocks on", pc.picture[12 * 640 + 16] ? 1 : 0, 1);
+}
+
+// Switch 2-8 in what the battery keeps, with its byte's parity; and the 256 colours' palette is another than the eight's
+static void clocked(void) {
+	for (unsigned fast = 0; fast < 2; fast++) {
+		pc.fast = fast;
+		pc.switches[0][1] = fast ? 0xf2 : 0x73;
+		begin();
+		bytes("b021 e66a b0ff e6a8 e6aa e6ae b020 e66a");
+		out(0x6a, 0x83); out(0x6a, 0x85); out(0x6a, 0x82 + fast);
+		in(0x31, 0x1900);
+		run(1);
+		is("switch 2-8", pc.ram[0x1900] >> 7, !fast);
+		is("its byte's parity", __builtin_popcount(pc.switches[0][1]) & 1, 1);
+		is("the eight colours", pc.m.video.digital[0], 0x37);
+		is("the 256 colours", pc.m.video.deepColors[255][2], 0xff);
+		is("the clock", pc.m.video.clocks, 2 + fast);
+	}
+	pc.fast = false;
+	memset(pc.switches, 0, sizeof(pc.switches));
+}
+
 // Port 43Dh written as it was read: the self-test's ROM stays
 static void same(void) {
 	begin();
@@ -445,6 +494,8 @@ int main(void) {
 		restarted();
 		banked();
 		diskless();
+		clocked();
+		written();
 		if (pc.processor >= PC98_80486) {
 			same();
 		}
