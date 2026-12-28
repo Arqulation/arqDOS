@@ -351,7 +351,8 @@ Its parts, in this order (begun 2026-12-28):
 8. The PC-9821's 256 colours (done 2026-12-28 but for the rest named here): a byte to a dot in 512 KB, by two windows of 32 KB or all at
    once at 15 MB and at the end of the addresses, two pages or one, and its colours of 8 bits a part. NEC's self-test finds nothing wrong with
    it, and three CD games show their pictures in it, one of them through the core. The display's start is taken as 16 dots to a word, which the
-   notes don't say. Still to come: the way to it by planes, whose switch is only kept, and pictures of 480 lines.
+   notes don't say. A 3D game in it as a 486 at 66 MHz, through the core, runs at 0.49 of full speed on an RG353M and at 6 on a Retroid Pocket 5's
+   fastest core. Still to come: the way to it by planes, whose switch is only kept, and pictures of 480 lines.
 
 ## Before a GitHub repository
 
