@@ -46,9 +46,13 @@ static bool isPlain(const struct Pc98* pc, uint32_t at) {
 	return at < PC98_LOW_RAM || (at >= 1 << 20 && at < pc->ramSize) || (pc->m.expanded && at >= 0xb0000 && at < 0xc0000);
 }
 static bool isDisplay(uint32_t at) { return at < 1 << 20 && pc98IsVideo(at); }
+static bool isDeep(const struct Pc98* pc, uint32_t at) { return pc->m.video.deep && (at - 0xe0000 < PC98_PLANE || pc98DeepAt(pc, at) != UINT32_MAX); }
 static uint8_t dmaRead(struct Pc98* pc, uint32_t at) {
 	if (isPlain(pc, at)) {
 		return pc->ram[at];
+	}
+	if (isDeep(pc, at)) {
+		return pc98DeepRead(pc, at);
 	}
 	if (!isDisplay(at)) {
 		return 0xff;
@@ -59,6 +63,8 @@ static void dmaWrite(struct Pc98* pc, uint32_t at, uint8_t data) {
 	if (isPlain(pc, at)) {
 		pc->ram[at] = data;
 		pc98BoardWrote(pc, at, 1);
+	} else if (isDeep(pc, at)) {
+		pc98DeepWrite(pc, at, data);
 	} else if (!isDisplay(at)) {
 		return;
 	} else if (pc98EgcOn(pc) && at >= 0xa8000) {

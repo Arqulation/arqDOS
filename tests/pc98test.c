@@ -349,13 +349,17 @@ static bool put(unsigned drive, const uint8_t* data, size_t size) {
 }
 static void floppy(void) {
 	static uint8_t file[2 << 20];
-	for (unsigned form = 0; form < 9; form++) {
-		// (6 reads into the blue plane, 7 writes, and 8 reads that after a restart)
-		unsigned const over = form & 1, screen = form == 6, writes = form == 7, again = form == 8, what = again ? 0x5a : 83;
+	for (unsigned form = 0; form < 10; form++) {
+		// (6 reads into the blue plane, 7 writes, 8 reads that after a restart, and 9 reads into the memory of 256 colours)
+		unsigned const over = form & 1, deep = form == 9, screen = form == 6 || deep, writes = form == 7, again = form == 8, what = again ? 0x5a : 83;
 		begin();
 		disk();
 		if (!again) {
 			is("the disk is one", put(0, file, formed(form % 6, file)), 1);
+		}
+		if (deep) {
+			out(0x6a, 7); out(0x6a, 0x21);
+			bytes("b800e0 8ec0 26c70604000300");     // the first window at the fourth 32 KB
 		}
 		if (writes) {
 			bytes("b8e01f 8ec0 31ff b05a b90004 f3aa");   // 1 KB of 5ah at 1fe00h, and of 5bh after it
@@ -399,6 +403,14 @@ static void floppy(void) {
 		is("the disk's program is through", pc.ram[0x1aff], 1);
 		is("ready, back and on", (unsigned long) pc.ram[0x1a12] << 24 | (unsigned) pc.ram[0x1a13] << 16 | (unsigned) pc.ram[0x1a14] << 8 | pc.ram[0x1a15], 0x20002005);
 		is("the reading's end", (unsigned) pc.ram[0x1a16] << 16 | (unsigned) pc.ram[0x1a17] << 8 | pc.ram[0x1a18], 0);
+		if (deep) {
+			is("the first sector in 256 colours", pc.deep[0x19000], 83);
+			is("the second one", pc.deep[0x19400], 84);
+			is("nothing after those there", pc.deep[0x19800], 0);
+			is("nor in the plane", pc.planes[0][0][0x1000], 0);
+			put(0, NULL, 0);
+			continue;
+		}
 		if (screen) {
 			is("the first sector's start on the screen", pc.planes[0][0][0x1000], 83);
 			is("its end", pc.planes[0][0][0x13ff], 83);

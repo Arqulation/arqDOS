@@ -334,8 +334,8 @@ Its parts, in this order (begun 2026-12-28):
    connector. NEC's driver takes only a drive of NEC's name, and has its times in BCD both ways, which isn't the specification's. No machine
    starts from it: the games want NEC's DOS and its driver on the hard disk, installed by the player. The core takes a CD for a PC-98's when
    it is in a folder named pc98, or when the machine is chosen. The CD's music goes through the sound card's own volume for it. Real discs
-   are read, two games run from theirs and a third installs itself, and a track plays where NEC's driver is told to; no game that plays one has been found yet.
-   Not here: a CD's own program starting by itself, CDs with floppies beside them, and the 256 colours of the PC-9821, which some CD games want.
+   are read, two games run from theirs and a third installs itself, and a track plays where NEC's driver is told to; a game plays its
+   own in its opening. Not here: a CD's own program starting by itself, and CDs with floppies beside them.
 5. Sound (done 2026-12-28): the 86 card, with its YM2608 (`snd/opna` and `snd/ay8910`), its samples by interrupt, its joysticks, and the
    buzzer. The older cards' YM2203 is what programs find in it. How loud the parts are to each other isn't measured, and the drums need the
    YM2608's own ROM from the player. The card says 3 for interrupt 5 in its joystick port, where the notes have 2: learned from a program.
@@ -348,7 +348,10 @@ Its parts, in this order (begun 2026-12-28):
    With it, and with less work for waits, status reads and lines, the 386 runs three games at 1.6 to 2.0 on the RG353M (the machine alone,
    without a frontend). The 486 isn't measured there again.
 7. The mouse (done 2026-12-28): its counters and its interrupt. That the interrupt's line falls when it is taken is ours; the notes don't say.
-8. Later: the PC-9821's 256 colours and CDs.
+8. The PC-9821's 256 colours (done 2026-12-28 but for the rest named here): a byte to a dot in 512 KB, by two windows of 32 KB or all at
+   once at 15 MB and at the end of the addresses, two pages or one, and its colours of 8 bits a part. NEC's self-test finds nothing wrong with
+   it, and three CD games show their pictures in it, one of them through the core. The display's start is taken as 16 dots to a word, which the
+   notes don't say. Still to come: the way to it by planes, whose switch is only kept, and pictures of 480 lines.
 
 ## Before a GitHub repository
 
