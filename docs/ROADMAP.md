@@ -312,11 +312,13 @@ Its parts, in this order (begun 2026-12-28):
    how long it takes to understand a command isn't known).
 2. The board (begun 2026-12-28, `src/pc98`): machines with a 386 or 486, from the shared CPU: two interrupt controllers, the timer, the DMA
    controller with its banks, the keyboard's serial chip, the calendar, the system's ports, both kinds of switches, and the ROMs. As a 486 at
-   66 MHz the self-tests of two machines' ROMs find nothing wrong and hand over to their BIOS, which gets lost soon after. Learned from
-   them, and not in the notes or the other way round there: port 43Dh takes 0 for the self-test's ROM and 2 for the BIOS, and its bit 2 is set
-   for what was not in the cache; the characters' memory has a battery, with a mark of the self-test's in it; a port's access ends with the
-   timer's clock (taken from what the test wants, at 66 MHz; not measured). Still to come: the BIOS's first screen, the DMA's transfers, and
-   the recompiler, which this machine doesn't use yet.
+   66 MHz the self-tests of two machines' ROMs find nothing wrong and hand over to their BIOS, which starts a program of ours from a 1 MB
+   floppy disk, through the controller, its DMA and its interrupts. Without a disk both wait with an empty screen; whether a real one says
+   something there isn't known. Learned from them, and not in the notes or the other way round there: port 43Dh takes 0 for the self-test's
+   ROM and 2 for the BIOS, reads that bit back, and its bit 2 is set for what was not in the cache; the characters' memory has a battery, with
+   a mark of the self-test's in it; the BIOS stays in its place when the processor is started again; bit 4 of port 94h isn't needed for the
+   DMA; a port's access ends with the timer's clock (taken from what the test wants, at 66 MHz; not measured). Still to come: 1.44 MB disks,
+   hard disks, writing to a disk tried, 640 KB disks tried, and the recompiler, which this machine doesn't use yet.
 3. The picture: text with its kanji ROM and attributes, 640 by 400 in 8 and 16 of 4096 colours, two pages, and what stands between the CPU
    and the memory: the GRCG and then the EGC.
 4. Disks: Arqulators' `floppy/disk` reads .d88 already, and `floppy/upd765` is the controller; then the hard disk.
