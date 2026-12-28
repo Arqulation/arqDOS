@@ -212,6 +212,9 @@ void cdsGiveTo(void (*insert)(struct Disc* disc), retro_environment_t environmen
 }
 unsigned cdsIn(void) { return ejected || chosen >= count ? 0 : chosen + 1; }
 void cdsPut(unsigned number) {
+	if (!other) {
+		return;                      // (a game on floppies)
+	}
 	ejected = !number || number > count;
 	chosen = ejected ? chosen : number - 1;
 	put();
