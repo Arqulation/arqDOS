@@ -196,8 +196,8 @@ static struct retro_core_option_v2_category categories[] = {
 static struct retro_core_option_v2_definition optionDefinitions[] = {
 	{ "arq_dos_machine", "Machine", NULL, "Automatic is the PC, and NEC's PC-98 for that machine's disk images (.d88, .fdi, .hdm, .fdd, .nfd) and zips of them. The PC-98 needs BIOS.ROM, ITF.ROM and FONT.ROM in the folder np2kai of the system folder. Applies when a game is opened.", NULL,
 		"system", { { "auto", "Automatic" }, { "pc", "PC" }, { "pc98", "PC-98" }, { NULL, NULL } }, "auto" },
-	{ "arq_dos_pc98_cpu", "PC-98 Processor", NULL, "Most games are for this machine's processors of 1986 to 1993. Choose a faster one only for a game that is slow. Applies on Restart.", NULL,
-		"pc98", { { "80386", "80386 (20 MHz)" }, { "80486", "80486 (33 MHz)" }, { "80486dx2", "80486 DX2 (66 MHz)" }, { NULL, NULL } }, "80486" },
+	{ "arq_dos_pc98_cpu", "PC-98 Processor", NULL, "The 80386 suits most games. The others are for games of about 1993 and later that are slow with it, and take a much faster device. Applies on Restart.", NULL,
+		"pc98", { { "80386", "80386 (20 MHz)" }, { "80486", "80486 (33 MHz)" }, { "80486dx2", "80486 DX2 (66 MHz)" }, { NULL, NULL } }, "80386" },
 	{ "arq_dos_pc98_drive2", "PC-98 Second Disk Drive", NULL, "The disk in the second drive. Automatic is the game's second disk, while that isn't in the first. Change the first drive's disk in the frontend's disk control. What a game writes is kept apart from its images, and there is a blank disk for it to save on.", NULL,
 		"pc98", { { "auto", "Automatic" }, { "1", "Disk 1" }, { "2", "Disk 2" }, { "3", "Disk 3" }, { "4", "Disk 4" }, { "5", "Disk 5" }, { "6", "Disk 6" }, { "7", "Disk 7" }, { "8", "Disk 8" }, { "9", "Disk 9" }, { "10", "Disk 10" }, { "none", "Empty" }, { NULL, NULL } }, "auto" },
 	{ "arq_dos_pc98_gdc", "PC-98 Graphics Clock", NULL, "A switch of the machine's own. A few later games ask for 5 MHz, and older ones are drawn wrong with it. Applies on Restart.", NULL,

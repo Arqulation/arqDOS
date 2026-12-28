@@ -333,6 +333,8 @@ Its parts, in this order (begun 2026-12-28):
    ROMs are looked for in a few folders of the system folder, and a BIOS or self-test that fails NEC's own checksum isn't taken. The first
    time, it shows the self-test, which sets the battery's switches, and then starts again with the disks in. The save file has the battery's
    memory, and save states have all but the images. The PC's key codes become the PC-98's by where the keys are; Print and Copy have none.
+   Without the recompiler the 386, which is what it starts with, runs at 0.9 to 0.96 of full speed on an RG353M and the 486 at half that,
+   measured from switching on into two games; on a Retroid Pocket 5's fastest core they are at 5 and 2.3 times or more.
 7. The mouse (done 2026-12-28): its counters and its interrupt. That the interrupt's line falls when it is taken is ours; the notes don't say.
 8. Later: the PC-9821's 256 colours and CDs.
 

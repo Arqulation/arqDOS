@@ -181,7 +181,7 @@ static const char* option(const char* key) {
 
 void necOptions(void) {
 	const char* const processor = option("arq_dos_pc98_cpu");
-	pc.processor = !strcmp(processor, "80386") ? PC98_80386 : !strcmp(processor, "80486dx2") ? PC98_80486DX2 : PC98_80486;
+	pc.processor = !strcmp(processor, "80486") ? PC98_80486 : !strcmp(processor, "80486dx2") ? PC98_80486DX2 : PC98_80386;
 	pc.fast = !strcmp(option("arq_dos_pc98_gdc"), "5");
 	static int before = -1;
 	const char* const second = option("arq_dos_pc98_drive2");
