@@ -87,6 +87,12 @@ static struct Upd7220Line graphicsLine(struct Pc98* pc, unsigned y) {
 	return line;
 }
 
+// A byte's bits, a byte for each with the leftmost first
+static uint64_t apart(unsigned byte) {
+	uint64_t const each = (byte * 0x0101010101010101u) & 0x0102040810204080u;
+	return ((each + 0x7f7f7f7f7f7f7f7fu) >> 7 | each >> 7) & 0x0101010101010101u;
+}
+
 static void drawLine(struct Pc98* pc, unsigned y) {
 	struct Pc98Video const* const v = &pc->m.video;
 	uint32_t* const out = pc->picture + y * PC98_WIDTH;
@@ -106,9 +112,9 @@ static void drawLine(struct Pc98* pc, unsigned y) {
 			for (unsigned x = 0; x < 80; x++) {
 				unsigned const at = (line.place * 2 + x) & (PC98_PLANE - 1);
 				unsigned const b = planes[0][at], r = planes[1][at], g = planes[2][at], i = four ? planes[3][at] : 0;
+				uint64_t const eight = apart(b) | apart(r) << 1 | apart(g) << 2 | apart(i) << 3;
 				for (unsigned n = 0; n < 8; n++) {
-					unsigned const s = 7 - n;
-					out[x * 8 + n] = colors[(b >> s & 1) | (r >> s & 1) << 1 | (g >> s & 1) << 2 | (i >> s & 1) << 3];
+					out[x * 8 + n] = colors[eight >> 8 * n & 15];
 				}
 			}
 		}

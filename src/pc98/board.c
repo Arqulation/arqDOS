@@ -526,6 +526,16 @@ static uint8_t inNow(uint16_t port) {
 	}
 }
 static uint8_t in(uint16_t port) {
+	// (What programs ask most is of one chip, that has nothing due yet and isn't changed by it: the others needn't be there)
+	bool const display = port == 0x60 || port == 0xa0;
+	if ((display || port == 0x188 || port == 0x18a) && !on->trace) {
+		if (display) {
+			pc98VideoRun(on, now);
+		} else {
+			pc98SoundRun(on, now);
+		}
+		return inNow(port);
+	}
 	catchUp();
 	uint8_t const data = inNow(port);
 	if (__builtin_expect(on->trace != NULL, 0)) {
@@ -537,6 +547,13 @@ static uint8_t in(uint16_t port) {
 
 static void out(uint16_t port, uint8_t data) {
 	struct Pc98State* const m = &on->m;
+	if (port == 0x5f && !on->trace) {
+		now += WAIT_TIME;
+		if (now >= due) {
+			catchUp();
+		}
+		return;
+	}
 	catchUp();
 	if (__builtin_expect(on->trace != NULL, 0)) {
 		on->trace(true, port, data);
