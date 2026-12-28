@@ -56,6 +56,7 @@ static uint8_t dmaRead(struct Pc98* pc, uint32_t at) {
 static void dmaWrite(struct Pc98* pc, uint32_t at, uint8_t data) {
 	if (isPlain(pc, at)) {
 		pc->ram[at] = data;
+		pc98BoardWrote(pc, at, 1);
 	} else if (!isDisplay(at)) {
 		return;
 	} else if (pc98EgcOn(pc) && at >= 0xa8000) {

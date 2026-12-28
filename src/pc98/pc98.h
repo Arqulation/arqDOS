@@ -192,6 +192,8 @@ struct Pc98 {
 	struct PcHeard heard;            // the last frame's sound
 	uint8_t processor;               // the one it has from the next power-on
 	bool fast;                       // from then on too: switch 2-8 is on, for a graphics controller at 5 MHz, which older programs don't expect
+	bool interpreted;                // never to be compiled, for comparing
+	uint8_t* code;                   // a byte for each 4 KB of the memory: whether there is compiled code from it. NULL without any
 	void (*trace)(bool write, uint16_t port, uint8_t data);   // for finding out what a program wants of the board
 	uint32_t picture[PC98_WIDTH * PC98_HEIGHT];
 };
@@ -228,6 +230,9 @@ uint8_t* pc98Image(const uint8_t* data, size_t size, size_t* made);
 // The board's side
 void pc98BoardPower(struct Pc98* pc);
 void pc98BoardRun(struct Pc98* pc, uint64_t until);
+void pc98BoardWrote(struct Pc98* pc, uint32_t at, uint32_t n);   // the memory was written to, and not by the processor
+void pc98BoardForget(struct Pc98* pc);                           // or all of it
+void pc98BoardEnd(struct Pc98* pc);
 void pc98BoardLoaded(struct Pc98* pc);   // brings all that a state said into range
 void pc98FloppyLoaded(struct Pc98* pc);
 void pc98SoundLoaded(struct Pc98* pc);

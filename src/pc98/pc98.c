@@ -13,6 +13,7 @@ bool pc98Create(struct Pc98* pc, uint32_t ramSize, const struct Pc98Roms* roms) 
 }
 
 void pc98Destroy(struct Pc98* pc) {
+	pc98BoardEnd(pc);
 	free(pc->ram);
 	pc->ram = NULL;
 }
@@ -22,6 +23,7 @@ void pc98Power(struct Pc98* pc) {
 	uint8_t switches[PC98_TEXT_SIZE - PC98_SWITCHES];
 	memcpy(switches, pc->text + PC98_SWITCHES, sizeof(switches));
 	memset(pc->ram, 0, pc->ramSize);
+	pc98BoardForget(pc);
 	memset(pc->text, 0, sizeof(pc->text));
 	memset(pc->planes, 0, sizeof(pc->planes));
 	memcpy(pc->text + PC98_SWITCHES, switches, sizeof(switches));
@@ -88,7 +90,14 @@ bool pc98LoadState(struct Pc98* pc, const uint8_t* in, size_t size) {
 	memcpy(&pc->m, in, sizeof(pc->m));
 	in += sizeof(pc->m);
 	memcpy(pc->planes, in, MEMORIES);
-	memcpy(pc->ram, in + MEMORIES, pc->ramSize);
+	in += MEMORIES;
+	// (What is compiled stays where the memory is the same)
+	for (uint32_t at = 0; at < pc->ramSize && pc->code; at += 4096) {
+		if (pc->code[at >> 12] && memcmp(pc->ram + at, in + at, 4096)) {
+			pc98BoardWrote(pc, at, 4096);
+		}
+	}
+	memcpy(pc->ram, in, pc->ramSize);
 	pc98BoardLoaded(pc);
 	pc98VideoLoaded(pc);
 	pc98FloppyLoaded(pc);

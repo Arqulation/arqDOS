@@ -30,6 +30,15 @@ static struct Pc98* on;
 static uint64_t now, due, ending;
 static uint32_t fraction, clocksTo, lines, slow;
 static uint32_t lowTop, highTop;     // up to where the memory is plain, below 640 KB and from 1 MB on
+static struct Pc98* coded;           // whose memory it is compiled from
+static uint32_t codedTop;            // and what lowTop was then
+
+static void codeWritten(uint32_t at, uint32_t n);
+static inline void wrote(uint32_t at, uint32_t n) {
+	if (__builtin_expect(on->code && (on->code[at >> 12] | on->code[(at + n - 1) >> 12]), 0)) {
+		codeWritten(at, n);
+	}
+}
 
 static void catchUp(void);
 static uint8_t in(uint16_t port);
@@ -102,6 +111,7 @@ static void slowWrite(uint32_t at, uint8_t data) {
 	uint32_t const ram = ramAt(at, true);
 	if (ram != UINT32_MAX) {
 		on->ram[ram] = data;
+		wrote(ram, 1);
 	} else if (at < 1 << 20 && pc98IsVideo(at)) {
 		spend(slow);
 		pc98VideoRun(on, now);
@@ -154,6 +164,7 @@ static inline void memoryWrite(uint32_t at, unsigned n, uint32_t data) {
 	uint32_t const place = at & lines;
 	if (__builtin_expect(isRam(place), 1)) {
 		memcpy(on->ram + place, &data, n);
+		wrote(place, n);
 		return;
 	}
 	if (__builtin_expect(isEgc(place), 0)) {
@@ -235,13 +246,75 @@ static void doze(void) {
 #define X86P_TIME() ((now * FRACTIONS + fraction) / clocksTo)
 #include "x86p.inc"
 #include "x86e.inc"
+
+// --- What the recompiler asks of the board
+
+// The clocks to go before anything is due
+static inline int32_t clocksLeft(void) {
+	uint64_t const end = due < ending ? due : ending;
+	return end > now ? (int32_t) (((end - now < 1 << 20 ? end - now : 1 << 20) * FRACTIONS - 1 - fraction) / clocksTo) : 0;
+}
+// Those that do nothing to the processor but its interrupt line: not those that start it again, turn an address line off or put other
+// memory or another ROM in a place
+static inline bool portIsPlain(unsigned port) { return port < 0x50 || (port > 0x53 && port < 0xf0) || port - 0x188 < 8 || (port & ~6u) == 0x7fd9 || (port & ~15u) == 0xa460; }
+#define X86J_RAM on->ram
+#define X86J_RAM_SIZE on->ramSize
+#define X86J_IS_RAM(at) isRam(at)
+#define X86J_LINES lines
+#define X86J_LEFT() clocksLeft()
+#define X86J_SLACK ((int32_t) (4 * slow + 1))
+#define X86J_TOUCHED(page) ((void) (page))
+#define X86J_PORT(port, write) portIsPlain(port)
+#include "x86j.inc"
 #undef x86
+
+static void codeWritten(uint32_t at, uint32_t n) { x86jWritten(at, n); }
+void pc98BoardWrote(struct Pc98* pc, uint32_t at, uint32_t n) {
+	if (coded == pc && pc->code) {
+		x86jWritten(at, n);
+	}
+}
+void pc98BoardForget(struct Pc98* pc) {
+	if (coded == pc) {
+		x86jForget();
+	}
+}
+void pc98BoardEnd(struct Pc98* pc) {
+	if (coded == pc) {
+		x86jEnd();
+		pc->code = NULL;
+		coded = NULL;
+	}
+}
+static bool compiles(struct Pc98* pc) {
+	if (pc->interpreted) {
+		return false;
+	}
+	if (coded != pc) {
+		if (coded) {
+			pc98BoardEnd(coded);
+		}
+		coded = pc;
+		codedTop = lowTop;
+	}
+	bool const yes = x86jReady();
+	pc->code = x86jPages();
+	if (yes && codedTop != lowTop) {
+		x86jRemap();
+		codedTop = lowTop;
+	}
+	return yes;
+}
 
 static void gates(void) {
 	struct Pc98State const* const m = &on->m;
+	uint32_t const was = lowTop;
 	lines = 0xffffffff & ~(m->a20 ? 0u : 1u << 20);
 	lowTop = m->cache.watched ? 3 : (m->windows[0] & 0xfe) == 8 ? PC98_LOW_RAM : 0x80000;
 	highTop = m->cache.watched ? 0 : on->ramSize - 3;
+	if (lowTop != was) {
+		ending = now;                // (for pc98BoardRun to see how to go on)
+	}
 }
 // (What ROM is at the end stays: the BIOS starts the processor again to change its mode, and finds itself there by port 35h's bit 7)
 static void resetProcessor(void) {
@@ -612,10 +685,17 @@ void pc98BoardRun(struct Pc98* pc, uint64_t until) {
 	fraction = m->fraction;
 	clocksTo = kinds[m->processor].clock;
 	slow = SLOW * kinds[m->processor].times;
-	ending = until;
 	gates();
+	ending = until;
 	catchUp();
-	x86eRun();
+	while (now < until) {
+		ending = until;
+		if (!m->cache.watched && compiles(pc)) {
+			x86jRun();
+		} else {
+			x86eRun();
+		}
+	}
 	catchUp();
 	m->cpu = cpu;
 	m->clock = now;

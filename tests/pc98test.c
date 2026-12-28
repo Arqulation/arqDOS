@@ -626,6 +626,48 @@ static void stated(void) {
 	free(spoilt);
 }
 
+// Compiled and interpreted, a program does the same to the clock: with the timer's interrupt, ports, both displays' memory, the memory's window
+// at 80000h put elsewhere and back, and code that is written over
+static uint32_t runs(bool interpreted, uint32_t* counted) {
+	pc.interpreted = interpreted;
+	begin();
+	bytes("c70620000005 c706220000f8");
+	out(0x00, 0x11); out(0x02, 0x08); out(0x02, 0x80); out(0x02, 0x1d); out(0x02, 0xfe);
+	out(0x77, 0x36); out(0x71, 0x37); out(0x71, 0x13);
+	// The program goes to 1000:0, where the memory is plain, and runs there
+	bytes("b80010 8ec0 0e 1f be0006 31ff b90001 f3a4 31c0 8ed8 ea00000010");
+	uint8_t* const main = at;
+	at = roms.itf + 0x500;
+	bytes("50 ff060010 b020 e600 58 cf");
+	at = roms.itf + 0x600;
+	bytes("fb b800a8 8ec0 31ff 31db"               // es = a800h
+		"b91200 01cb d1c3 31db 01c3 8907 268805 268a25 47 81e7ff3f e2ea"
+		"66ff060410 e460 2401 00060810"           // counts, and the display's status
+		"2efe063b00 b000 00060910"                // (the byte at 3bh is the one the instruction before writes)
+		"ba6104 b008 ee a10010 2ea3f000"
+		"ebc3");
+	at = main;
+	uint32_t sum = 2166136261;
+	pc.trace = NULL;
+	bytes("f4 ebfd");
+	pc98Power(&pc);
+	for (unsigned n = 0; n < 40; n++) {
+		pc98RunFrame(&pc);
+		struct X86 const* const c = &pc.m.cpu;
+		sum = sumOf(c->r, sizeof(c->r), sumOf(&c->ip, 4, sumOf(&pc.m.clock, 8, sumOf(pc.ram, 0x20000, sumOf(pc.planes, sizeof(pc.planes), sum)))));
+	}
+	memcpy(counted, pc.ram + 0x1004, 4);
+	pc.interpreted = false;
+	return sum;
+}
+static void compiled(void) {
+	uint32_t counted[2];
+	uint32_t const own = runs(true, &counted[0]), other = runs(false, &counted[1]);
+	is("the program runs", counted[0] > 500, 1);
+	is("as often when compiled", counted[1], counted[0]);
+	is("and does all the same", other == own, 1);
+}
+
 // The EGC moves dots of all four planes from any place to any other, and fills with a colour: against the same done dot by dot
 static unsigned dot(unsigned plane, unsigned x) { return pc.planes[0][plane][x >> 3] >> (7 - (x & 7)) & 1; }
 static void moved(void) {
@@ -810,6 +852,7 @@ int main(int argc, char** argv) {
 		asked();
 		pointed();
 		told();
+		compiled();
 			stated();
 			sparse();
 		apart();
