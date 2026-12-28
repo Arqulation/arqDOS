@@ -6,6 +6,7 @@
 //
 // Not here: 1.44 MB disks (port 4BEh says that no drive reads them), and a drive made to look ready (bit 6 of the control port).
 #include "pc98.h"
+#include <stdlib.h>
 
 enum { PORT_1MB = 1, DISK_1MB = 2, MOTOR_CONTROLLED = 4 };                         // port BEh
 enum { RESET = 0x80, MOTOR = 8, TIMER_ON = 4, TIMER_START = 1 };    // ports 94h and CCh
@@ -168,7 +169,10 @@ bool pc98FloppyOut(struct Pc98* pc, uint16_t port, uint8_t data) {
 }
 
 bool pc98Insert(struct Pc98* pc, unsigned drive, const uint8_t* image, size_t size) {
-	struct ArqDisk* const disk = image ? arqDiskOpenHigh(image, size) : NULL;
+	size_t made = size;
+	uint8_t* const own = image ? pc98Image(image, size, &made) : NULL;
+	struct ArqDisk* const disk = image ? arqDiskOpenHigh(own ? own : image, made) : NULL;
+	free(own);
 	if (image && !disk) {
 		return false;
 	}

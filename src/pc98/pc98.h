@@ -154,6 +154,9 @@ void pc98Key(struct Pc98* pc, uint8_t code, bool down);
 // Puts a copy of a disk's image in a drive (0 or 1), or takes the disk out when image is NULL; false when it isn't one
 bool pc98Insert(struct Pc98* pc, unsigned drive, const uint8_t* image, size_t size);
 
+// The PC-98's own kinds of images as a .d88, which is the caller's to free; NULL for any other
+uint8_t* pc98Image(const uint8_t* data, size_t size, size_t* made);
+
 // The board's side
 void pc98BoardPower(struct Pc98* pc);
 void pc98BoardRun(struct Pc98* pc, uint64_t until);

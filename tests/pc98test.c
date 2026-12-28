@@ -240,6 +240,64 @@ static void disk(void) {
 		}
 	}
 }
+// The same disk in another form
+static size_t formed(unsigned form, uint8_t* to) {
+	size_t at = 0;
+	if (form == 0) {
+		memcpy(to, image, sizeof(image));
+		return sizeof(image);
+	}
+	memset(to, 0, 0x20000);
+	if (form == 2) {                 // .fdi
+		uint32_t const header[8] = { 0, 0x90, 4096, 1261568, 1024, 8, 2, 77 };
+		for (unsigned n = 0; n < 8; n++) {
+			put32(to + 4 * n, header[n]);
+		}
+		at = 4096;
+	} else if (form == 3) {          // .fdd
+		memcpy(to, "VFD1.00", 7);
+		memset(to + 0xdc, 0xff, 12 * 26 * 160);
+		at = 0xdc + 12 * 26 * 160;
+	} else if (form >= 4) {          // .nfd, of both kinds
+		memcpy(to, form == 4 ? "T98FDDIMAGE.R0" : "T98FDDIMAGE.R1", 14);
+		memset(to + 0x120, form == 4 ? 0xff : 0, 16 * 26 * 163);
+		at = 0x120 + 16 * 26 * 163;
+		put32(to + 0x110, (uint32_t) at);
+	}
+	for (unsigned track = 0; track < 154; track++) {
+		uint32_t const own = 0x120 + 4 * 164 + track * 16 * 9;
+		if (form == 5) {
+			put32(to + 0x120 + 4 * track, own);
+			to[own] = 8;
+		}
+		for (unsigned s = 0; s < 8; s++) {
+			uint8_t const* const from = image + 0x2b0 + (track * 8 + s) * 1040;
+			if (form == 3) {
+				uint8_t* const e = to + 0xdc + 12 * (26 * track + s);
+				memcpy(e, from, 4);
+				e[4] = from[16];
+				e[5] = 0;
+				e[6] = e[7] = 1;
+				put32(e + 8, s & 1 ? UINT32_MAX : (uint32_t) at);
+				if (s & 1) {
+					continue;        // (full of one byte)
+				}
+			} else if (form >= 4) {
+				uint8_t* const e = to + (form == 4 ? 0x120 + 16 * (26 * track + s) : own + 16 + 16 * s);
+				memset(e, 0, 16);
+				memcpy(e, from, 4);
+				e[4] = 1;
+				e[10] = form == 5 && s == 0 ? 2 : 0x90 * (form == 4);
+				if (e[10] == 2) {
+					memset(to + at + 1024, 0, 2048);     // (two more readings)
+				}
+			}
+			memcpy(to + at, from + 16, 1024);
+			at += form == 5 && s == 0 ? 3072 : 1024;
+		}
+	}
+	return at;
+}
 static void command(const char* hex) {
 	for (; *hex; hex += 2) {
 		char const byte[3] = { hex[0], hex[1], 0 };
@@ -249,10 +307,12 @@ static void command(const char* hex) {
 }
 // The controller with its DMA channel: back to cylinder 0, on to 5, and two sectors of it to 1FE00h, over the end of a bank or not
 static void floppy(void) {
-	for (unsigned over = 0; over < 2; over++) {
+	static uint8_t file[2 << 20];
+	for (unsigned form = 0; form < 6; form++) {
+		unsigned const over = form & 1;
 		begin();
 		disk();
-		is("the disk is one", pc98Insert(&pc, 0, image, sizeof(image)), 1);
+		is("the disk is one", pc98Insert(&pc, 0, file, formed(form, file)), 1);
 		// The slave's interrupt 3 counts at 0:1A00h
 		bytes("c7064c000005 c7064e0000f8");
 		out(0x00, 0x11); out(0x02, 0x08); out(0x02, 0x80); out(0x02, 0x1d); out(0x02, 0x7f);
