@@ -14,6 +14,7 @@ enum {
 	CODE_TIME = 12100,               // eleven bits at 19,200 a second
 	SLOW = 4,                        // the bus's own clocks for a port or the display's memory
 	WAIT_TIME = 13,                  // a write to port 5Fh: 0.6 us and a little, whatever the processor
+	PORT_LEAST = 2,                  // what a port takes besides waiting for the bus
 	SELF_TEST = 210526,              // how long after its reset the keyboard has nothing to say
 };
 // Its clock in those fractions, how many of them to one of the bus's, and what it says it is
@@ -122,21 +123,30 @@ static inline void memoryWrite(uint32_t at, unsigned n, uint32_t data) {
 }
 // The later machines' counter, 307,200 a second from the reset on: its lower 16 bits at 5Ch and its upper ones at 5Eh
 static uint32_t stamp(void) { return (uint32_t) (now * TIMER_UP / TIMER_DOWN >> 3) & 0xffffff; }
+// The bus and the timer have one clock, so an access to a port ends with one of the timer's. How they stand to each other is in no document:
+// this is from the self-test of a 486's, which writes a count, latches it at once and wants it back as it was, so that just one of the timer's
+// clocks has to be in between each time. It is so at 66 MHz; at 33 and with the 80386 the instructions alone take longer than that here
+static void portTime(void) {
+	uint64_t const next = (now + PORT_LEAST) * TIMER_UP / TIMER_DOWN + 1;
+	now = (next * TIMER_DOWN + TIMER_UP - 1) / TIMER_UP;
+	fraction = 0;
+	spend(0);
+}
 static uint32_t ins(uint16_t port, unsigned n) {
 	uint32_t data = 0;
 	if (n == 2 && (port & ~2u) == 0x5c) {
-		spend(slow);                 // (a word of it is of one moment)
+		portTime();                  // (a word of it is of one moment)
 		return stamp() >> (port & 2 ? 8 : 0) & 0xffff;
 	}
 	for (unsigned i = 0; i < n; i++) {
-		spend(slow);
+		portTime();
 		data |= (uint32_t) in((uint16_t) (port + i)) << 8 * i;
 	}
 	return data;
 }
 static void outs(uint16_t port, unsigned n, uint32_t data) {
 	for (unsigned i = 0; i < n; i++) {
-		spend(slow);
+		portTime();
 		out((uint16_t) (port + i), (uint8_t) (data >> 8 * i));
 	}
 }

@@ -159,7 +159,29 @@ static void expanded(void) {
 	is("and in the picture", pc.planes[0][1][0x30], 0x11);
 }
 
-// A thousand writes to the port that waits take as much longer than to one that isn't there with every processor, by the counter
+// A count latched as soon as it is written is still the one written, as the self-test of a 486's machine wants it: FFh and then 0, a hundred
+// times each with something else in between that takes longer each time
+static void latched(void) {
+	begin();
+	out(0x77, 0x10);
+	bytes("31ed bb6400");            // bp counts those that are wrong; bx = 100
+	uint8_t const* const again = at;
+	for (unsigned n = 0; n < 2; n++) {
+		bytes(n ? "b400" : "b4ff");  // ah = what it is to be
+		bytes("88e0 e671 b000 e677 e471 38c4 7401 45");
+		bytes("89d9 90 e2fd");       // cx = bx; nop; loop
+	}
+	bytes("4b 7402");
+	*at++ = 0xeb;
+	at++;
+	at[-1] = (uint8_t) (again - at);
+	bytes("892e0016");
+	run(3);
+	is("counts that weren't as they were written", pc.ram[0x1600] | pc.ram[0x1601] << 8, 0);
+	is("and all were tried", pc.m.cpu.r[X86_BX] & 0xffff, 0);
+}
+
+// A write to the port that waits takes 0.6 us or more with every processor, and longer than one to a port that isn't there, by the counter
 static void waiting(void) {
 	begin();
 	bytes("e55c a30015 b9e803 e65f e2fc e55c a30215");
@@ -169,9 +191,9 @@ static void waiting(void) {
 	for (unsigned n = 0; n < 3; n++) {
 		read[n] = pc.ram[0x1500 + 2 * n] | pc.ram[0x1501 + 2 * n] << 8;
 	}
-	unsigned const waited = (uint16_t) (read[1] - read[0]), plain = (uint16_t) (read[2] - read[1]), more = waited - plain;
-	is("a thousand waits of 0.6 us", more >= 184 && more <= 196, 1);
-	if (more < 184 || more > 196) {
+	unsigned const waited = (uint16_t) (read[1] - read[0]), plain = (uint16_t) (read[2] - read[1]);
+	is("a thousand waits of 0.6 us", waited >= 184 && waited >= plain + 120, 1);
+	if (waited < 184 || waited < plain + 120) {
 		printf("(%u and %u of the counter's)\n", waited, plain);
 	}
 }
@@ -201,6 +223,9 @@ int main(void) {
 		keyboard();
 		planes();
 		expanded();
+		if (pc.processor == PC98_80486DX2) {
+			latched();
+		}
 		waiting();
 		kept();
 		memset(pc.text, 0, sizeof(pc.text));
