@@ -340,6 +340,8 @@ Its parts, in this order (begun 2026-12-28):
    memory, and save states have all but the images. The PC's key codes become the PC-98's by where the keys are; Print and Copy have none.
    Without the recompiler (it has it since) the 386, which is what it starts with, ran at 0.9 to 0.96 of full speed on an RG353M and the 486 at half that,
    measured from switching on into two games; on a Retroid Pocket 5's fastest core they are at 5 and 2.3 times or more.
+   With it, and with less work for waits, status reads and lines, the 386 runs three games at 1.6 to 2.0 on the RG353M (the machine alone,
+   without a frontend). The 486 isn't measured there again.
 7. The mouse (done 2026-12-28): its counters and its interrupt. That the interrupt's line falls when it is taken is ours; the notes don't say.
 8. Later: the PC-9821's 256 colours and CDs.
 
