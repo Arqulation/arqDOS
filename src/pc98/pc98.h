@@ -11,6 +11,7 @@
 // is taken from the host's clock.
 
 #include "ata.h"
+#include "atapi.h"
 #include "ay8910.h"
 #include "i8237.h"
 #include "i8253.h"
@@ -111,11 +112,13 @@ struct Pc98Egc {
 struct Pc98Sound {
 	uint64_t fmNext, psgNext, busy;  // the YM2608's clocks
 	uint64_t dacDue;
+	uint64_t cdDue;                  // when the CD's next sample is
 	struct Opna fm;
 	struct Ay8910 psg;
 	struct PcLevel out;
 	uint32_t dacPart;
-	int16_t fmLevel[2], dac[2];
+	uint32_t cdPart;
+	int16_t fmLevel[2], dac[2], cd[2];
 	uint16_t first, held;            // the DAC's memory: where the next byte is, and how many there are
 	uint16_t threshold;              // it asks for more when that many 128s are left
 	uint8_t psgLevel[3];
@@ -164,6 +167,7 @@ struct Pc98State {
 	struct Pc98Sound sound;
 	struct Pc98Mouse mouse;
 	struct Ata hard;
+	struct Atapi cd;
 	uint32_t fraction;
 	uint8_t banks[4], bankModes[4];  // the DMA channels' address bits from 16 on
 	uint8_t windows[2];              // the memory that 80000h and A0000h show, by its bits from 16 on
@@ -192,6 +196,7 @@ struct Pc98 {
 	const struct Pc98Roms* roms;
 	struct Upd765Drives drives;
 	struct AtaDisk* hard;            // the hard disk, which is the caller's, or NULL; from a power-on to the next it stays
+	struct AtapiDrive* cd;           // and so is the CD-ROM drive: zeroed, with a disc or without
 	uint8_t pads[2];                 // the joysticks, a bit each for up, down, left, right and the two buttons
 	struct PcHeard heard;            // the last frame's sound
 	uint8_t processor;               // the one it has from the next power-on
@@ -215,6 +220,9 @@ void pc98Mouse(struct Pc98* pc, int x, int y, uint8_t buttons);
 struct ArqDisk* pc98Disk(const uint8_t* image, size_t size);
 // Puts a disk in a drive (0 or 1), which stays the caller's, or takes it out (NULL)
 void pc98Give(struct Pc98* pc, unsigned drive, struct ArqDisk* disk);
+
+// Puts a CD in the drive, which stays the caller's, or takes it out (NULL)
+void pc98GiveCd(struct Pc98* pc, struct Disc* disc);
 
 // What a battery keeps: the memory switches, the characters' memory and the later machines' switches
 enum { PC98_BATTERY = PC98_TEXT_SIZE - PC98_SWITCHES + 2 * PC98_OWN_FONT + 24 };

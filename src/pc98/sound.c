@@ -5,6 +5,8 @@
 // which programs for the older boards' YM2203 take for theirs, with the two joysticks at its ports, and a DAC behind 32 KB of memory that the
 // processor fills and that asks for more by interrupt. Its memory for the YM2608's own samples was sold apart, and isn't there.
 //
+// The CD's music goes through the board too, by one of its volumes.
+//
 // Everything is on interrupt 5. How loud the parts are to each other is in none of the notes: it is by ear's rule here, not measured.
 #include "pc98.h"
 
@@ -22,7 +24,7 @@ enum {
 	CHIP = 79872, DOTS = 210526,     // the YM2608's clocks to the display's
 	FM_SAMPLE = 144, PSG_STEP = 32, BUSY = 192,
 	BUZZER = 3000,
-	DAC_RATE = 44100, DAC_PARTS = 32,
+	DAC_RATE = 44100, DAC_PARTS = 32, CD_RATE = 44100,
 	HAS_86 = 0x40,                   // the board's number, at the ports from 188h on
 };
 static uint8_t const rates[8] = { 32, 24, 16, 12, 8, 6, 4, 3 };   // of 44.1 kHz, in 32nds
@@ -50,7 +52,8 @@ static void mix(struct Pc98Sound* s) {
 	}
 	for (unsigned n = 0; n < 2; n++) {
 		int32_t const music = (s->fmLevel[n] * 5 / 8 + psg) * (15 - s->volumes[0]) / 15;
-		int32_t const all = music + s->dac[n] * 5 / 8 * (15 - s->volumes[5]) / 15 + (s->buzzer ? BUZZER : 0);
+		int32_t const all = music + s->dac[n] * 5 / 8 * (15 - s->volumes[5]) / 15 + s->cd[n] * 5 / 8 * (15 - s->volumes[2]) / 15
+			+ (s->buzzer ? BUZZER : 0);
 		s->out.level[n] = all > 32767 ? 32767 : all < -32768 ? -32768 : all;
 	}
 }
@@ -111,6 +114,19 @@ void pc98SoundRun(struct Pc98* pc, uint64_t to) {
 	for (;;) {
 		uint64_t const music = s->fmNext < s->psgNext ? s->fmNext : s->psgNext;
 		uint64_t const dac = dacRuns(s) ? s->dacDue : UINT64_MAX;
+		if (pc->cd && (atapiPlays(&pc->m.cd) || s->cd[0] || s->cd[1])) {
+			if (s->cdDue <= to && s->cdDue <= dac && s->cdDue <= dotClock(music)) {
+				hold(pc, s->cdDue);
+				atapiSample(pc->cd, &pc->m.cd, s->cd);
+				uint32_t const all = PC98_CLOCK_RATE + s->cdPart;
+				s->cdDue += all / CD_RATE;
+				s->cdPart = all % CD_RATE;
+				mix(s);
+				continue;
+			}
+		} else {
+			s->cdDue = to;
+		}
 		if (dac <= to && dac <= dotClock(music)) {
 			hold(pc, dac);
 			dacStep(s);
@@ -287,6 +303,8 @@ void pc98SoundLoaded(struct Pc98* pc) {
 		s->dacDue = pc->m.clock;
 		dacNext(s);
 	}
+	s->cdDue = s->cdDue + PC98_CLOCK_RATE / CD_RATE > pc->m.clock && s->cdDue <= pc->m.clock + PC98_CLOCK_RATE / CD_RATE + 1 ? s->cdDue : pc->m.clock;
+	s->cdPart %= CD_RATE;
 	s->first %= PC98_FIFO;
 	s->held = s->held <= PC98_FIFO ? s->held : PC98_FIFO;
 	s->threshold &= 0xff;

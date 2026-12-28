@@ -747,6 +747,189 @@ static void hardDisk(void) {
 	pc.hard = NULL;
 }
 
+// The CD-ROM drive by its ports: a disc of a data track and a music track, made here
+static uint64_t cdNow;
+static unsigned cdPort(unsigned reg) { uint16_t data = 0; pc98IdeIn(&pc, (uint16_t) (0x640 + 2 * reg), reg ? 1 : 2, cdNow, &data); return data; }
+static void cdTell(unsigned reg, unsigned data) { pc98IdeOut(&pc, (uint16_t) (0x640 + 2 * reg), cdNow, (uint16_t) data); }
+static void cdWait(void) {
+	while (cdPort(7) & 0x80 && pc98IdeNext(&pc) != UINT64_MAX) {
+		cdNow = pc98IdeNext(&pc);
+		pc98IdeRun(&pc, cdNow);
+		if (pc98IdeInterrupt(&pc)) {
+			break;
+		}
+	}
+}
+static uint8_t cdGot[65536];
+static unsigned cdParts;
+// How many bytes came of a packet, or the error's register with 10000h
+static unsigned packet(const char* hex, unsigned limit) {
+	uint8_t p[12] = { 0 };
+	for (unsigned n = 0; hex[0] && n < 12; n++, hex += hex[2] ? 3 : 2) {
+		p[n] = (uint8_t) strtoul(hex, NULL, 16);
+	}
+	cdTell(6, 0xe0); cdTell(4, limit & 255); cdTell(5, limit >> 8); cdTell(7, 0xa0);
+	cdWait();
+	if (pc98IdeInterrupt(&pc) || (cdPort(7) & 0x88) != 8 || cdPort(2) != 1) {
+		return 0x20000;
+	}
+	for (unsigned n = 0; n < 12; n += 2) {
+		cdTell(0, p[n] | p[n + 1] << 8);
+	}
+	unsigned got = 0;
+	for (cdParts = 0;; cdParts++) {
+		cdWait();
+		if (!pc98IdeInterrupt(&pc)) {
+			return 0x30000;
+		}
+		unsigned const status = cdPort(7);
+		if (!(status & 8)) {
+			return status & 1 ? 0x10000 | cdPort(1) : got;
+		}
+		unsigned const size = cdPort(4) | cdPort(5) << 8;
+		for (unsigned n = 0; n < size; n += 2) {
+			if (cdPort(2) & 2) {
+				unsigned const data = cdPort(0);
+				cdGot[(got + n) & 65535] = (uint8_t) data, cdGot[(got + n + 1) & 65535] = (uint8_t) (data >> 8);
+			} else {
+				cdTell(0, cdGot[n] | cdGot[n + 1] << 8);
+			}
+		}
+		got += size;
+	}
+}
+static void cdRom(void) {
+	enum { DATA = 40, MUSIC = 150 };
+	static char const sheet[] = "FILE \"pc98test.bin\" BINARY\n TRACK 01 MODE1/2352\n  INDEX 01 00:00:00\n TRACK 02 AUDIO\n  INDEX 01 00:00:40\n";
+	static uint8_t raw[2352];
+	static struct AtapiDrive drive;
+	FILE* file = fopen("pc98test.bin", "wb");
+	for (unsigned s = 0; file && s < DATA + MUSIC; s++) {
+		for (unsigned n = 0; n < sizeof(raw); n++) {
+			raw[n] = (uint8_t) (s < DATA ? n * 5 + s * 3 : n & 1 ? (n & 2 ? 0x10 : 0x20) : 0);   // (2000h on the left, 1000h on the right)
+		}
+		if (s < DATA) {
+			memset(raw, 255, 12), raw[0] = raw[11] = 0, raw[12] = 0, raw[13] = 2, raw[14] = (uint8_t) (s / 10 << 4 | s % 10), raw[15] = 1;
+		}
+		fwrite(raw, 1, sizeof(raw), file);
+	}
+	if (file) {
+		fclose(file);
+	}
+	file = fopen("pc98test.cue", "w");
+	if (file) {
+		fputs(sheet, file);
+		fclose(file);
+	}
+	struct Disc* const disc = discOpen("pc98test.cue");
+	is("the test's own disc opens", disc != NULL, 1);
+	if (!disc) {
+		return;
+	}
+	begin();
+	bytes("fa ebfe");
+	pc.cd = &drive;
+	drive.disc = disc;
+	pc98Power(&pc);
+	pc98GiveCd(&pc, disc);
+	cdNow = 0;
+	is("nothing is on the first connector", cdPort(7), 0x7f);
+	pc98IdeOut(&pc, 0x432, cdNow, 1);
+	is("a drive by packets is on the second", cdPort(4) | cdPort(5) << 8, 0xeb14);
+	is("which a hard disk's program doesn't take for one", cdPort(7), 0);
+	cdTell(7, 0xec);
+	is("nor by asking it", cdPort(7) & 1, 1);
+	cdTell(7, 8);
+	cdWait();
+	is("a reset makes it ready", cdPort(7), 0x50);
+	cdTell(7, 0xa1);
+	cdWait();
+	is("it says that it is a CD-ROM drive", cdPort(0), 0x85c0);
+	for (unsigned n = 1; n < 256; n++) {
+		cdPort(0);
+	}
+	is("and that is all", cdPort(7), 0x50);
+	is("it tells of the reset", packet("00", 0), 0x10060);
+	is("why", packet("03 00 00 00 12", 18), 18);
+	is("by its number", cdGot[2] << 8 | cdGot[12], 0x629);
+	is("then of the disc", packet("00", 0), 0x10060);
+	is("then nothing", packet("00", 0), 0);
+	is("its table of contents", packet("43 02 00 00 00 00 00 01 00", 4096), 28);
+	is("has two tracks", cdGot[0] << 24 | cdGot[1] << 16 | cdGot[2] << 8 | cdGot[3], 0x1a0102);
+	is("the second is music", cdGot[13], 0x10);
+	is("from 2 seconds and 40 on", cdGot[17] << 16 | cdGot[18] << 8 | cdGot[19], 0x000228);
+	is("and the end comes after", cdGot[22] << 24 | cdGot[25] << 16 | cdGot[26] << 8 | cdGot[27], (int) 0xaa000428);
+	is("how much it has", packet("25", 8), 8);
+	is("to its last sector", cdGot[2] << 8 | cdGot[3], DATA + MUSIC - 1);
+	is("three sectors", packet("28 00 00 00 00 05 00 00 03", 0x140), 3 * 2048);
+	is("are three parts", cdParts, 3);
+	unsigned wrong = 0;
+	for (unsigned n = 0; n < 3 * 2048; n++) {
+		wrong += cdGot[n] != (uint8_t) ((16 + (n & 2047)) * 5 + (5 + (n >> 11)) * 3);
+	}
+	is("with what is on the disc", wrong, 0);
+	is("music isn't data", packet("28 00 00 00 00 28 00 00 01", 2048), 0x10050);
+	is("which it says", packet("03 00 00 00 12", 18), 18);
+	is("by a number too", cdGot[2] << 8 | cdGot[12], 0x564);
+	is("after the end there is nothing", packet("28 00 00 00 01 00 00 00 01", 2048), 0x10050);
+	is("a sector with its header, as NEC asks", packet("d4 00 00 00 00 07 00 00 01", 2048), 2340);
+	is("in one part", cdParts << 8 | cdGot[2], 1 << 8 | 7);
+	is("music as data", packet("be 04 00 00 00 28 00 00 02 10", 2352), 2 * 2352);
+	is("is what it is", cdGot[1] << 8 | cdGot[3], 0x2010);
+	is("a command that there isn't", packet("ff", 0), 0x10054);
+	// The music: 100 sectors from the second track on, with the right side's volume at the half
+	is("the volumes are asked for", packet("5a 00 0e 00 00 00 00 00 18", 24), 24);
+	memset(cdGot, 0, 8);
+	cdGot[17] = 255, cdGot[19] = 128;
+	is("and set", packet("55 10 0e 00 00 00 00 00 18", 24), 24);
+	is("it plays", packet("47 00 00 00 02 28 00 03 41", 0), 0);
+	pc.m.clock = pc.m.clock > cdNow ? pc.m.clock : cdNow;
+	is("and says so", packet("42 02 40 01 00 00 00 00 10", 16), 16);
+	is("where it is", cdGot[1] << 24 | cdGot[5] << 16 | cdGot[6] << 8 | cdGot[7], 0x11100201);
+	int most[2] = { 0 };
+	static uint8_t state[8 << 20];
+	uint32_t sum = 0;
+	int32_t from = 0;
+	for (unsigned again = 0; again < 2; again++) {
+		for (unsigned f = 0; f < 40; f++) {
+			pc98RunFrame(&pc);
+			for (unsigned n = 0; n < pc.heard.count; n++) {
+				for (unsigned side = 0; side < 2; side++) {
+					most[side] = pc.heard.samples[2 * n + side] > most[side] ? pc.heard.samples[2 * n + side] : most[side];
+				}
+			}
+			if (!again && f == 20) {
+				pc98SaveState(&pc, state);
+				from = pc.m.cd.play;
+			}
+		}
+		if (!again) {
+			sum = (uint32_t) pc.m.cd.play << 16 | pc.m.cd.sample;
+			is("a state is taken back with it", pc98LoadState(&pc, state, pc98StateSize(&pc)), 1);
+			for (unsigned f = 21; f < 40; f++) {
+				pc98RunFrame(&pc);
+			}
+			is("and it plays on from there", (uint32_t) pc.m.cd.play << 16 | pc.m.cd.sample, sum);
+			is("a second has 75 sectors", pc.m.cd.play - from >= 24 && pc.m.cd.play - from <= 27, 1);
+		}
+	}
+	is("it is heard on the left", most[0] > 4000 && most[0] < 6500, 1);
+	is("and half as loud on the right", most[1] > most[0] / 5 && most[1] < most[0] / 3, 1);
+	for (unsigned f = 0; f < 40; f++) {
+		pc98RunFrame(&pc);
+	}
+	cdNow = pc.m.clock;
+	is("it ends by itself", packet("42 02 40 01 00 00 00 00 10", 16), 16);
+	is("which it says once", cdGot[1], 0x13);
+	pc98GiveCd(&pc, NULL);
+	is("the disc is out", packet("00", 0), 0x10060);
+	is("and there's none", packet("00", 0), 0x10020);
+	pc.cd = NULL;
+	discClose(disc);
+	remove("pc98test.bin");
+	remove("pc98test.cue");
+}
+
 // The EGC moves dots of all four planes from any place to any other, and fills with a colour: against the same done dot by dot
 static unsigned dot(unsigned plane, unsigned x) { return pc.planes[0][plane][x >> 3] >> (7 - (x & 7)) & 1; }
 static void moved(void) {
@@ -933,6 +1116,7 @@ int main(int argc, char** argv) {
 		told();
 		compiled();
 		hardDisk();
+		cdRom();
 		speed();
 			stated();
 			sparse();
