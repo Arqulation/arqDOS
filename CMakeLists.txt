@@ -160,6 +160,7 @@ add_test(NAME protection486 COMMAND prottest386 486)
 add_executable(x87test tests/x87test.c)
 target_link_libraries(x87test arqulators-x86 m)
 add_test(NAME x87 COMMAND x87test)
+add_test(NAME x87quick COMMAND x87test quick)
 add_executable(cputest286 tests/cputest286.c)
 target_link_libraries(cputest286 arqulators-x86 ZLIB::ZLIB)
 # The recompiler against the interpreter

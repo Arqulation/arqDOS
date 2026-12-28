@@ -175,7 +175,7 @@ static void instruction(void) {
 	case 15: case 16: put(0x88 | any(2) << 1 | w, 1); operand(any(8), false); break;
 	case 17: { unsigned const r = any(8); put(0xb8 | (r == 4 ? 0 : r), 1); put(number(), size); break; }
 	case 18: put(0xb0 | any(8), 1); put(any(256), 1); break;
-	case 19: case 20: put(0xc0 | w, 1); operand(4 + any(4), false); put(any(4) ? any(32) : any(256), 1); break;
+	case 19: case 20: put(0xc0 | w, 1); operand(any(8), false); put(any(4) ? any(32) : any(256), 1); break;
 	case 21: put(0xd0 | w, 1); operand(any(8), false); break;
 	case 22: put(0xf6 | w, 1); { unsigned const r = any(6); operand(r, false); if (r < 2) { put(number(), n); } } break;
 	case 23: put(0xfe | w, 1); operand(any(2), false); break;
@@ -261,9 +261,20 @@ static void instruction(void) {
 			if (any(4) == 0) {
 				put(0xfd, 1);
 			}
+			// (Now and then to the device, from it, or both)
+			unsigned const away = wide ? any(8) : 0;
+			for (unsigned k = 0; k < 2; k++) {
+				if (away & 1u << k && away < 4) {
+					put(0xbe + k, 1); put(0xa1000 + any(0x8000), 4);
+				}
+			}
 			put(0xf2 | (any(4) != 0), 1);
 			put(which[any(3)] | (any(3) != 0), 1);
 			put(0xfc, 1);
+			if (away && away < 4) {
+				put(0xbe, 1); put(DATA + any(0x1000), 4);
+				put(0xbf, 1); put(DATA + any(0x1000), 4);
+			}
 		} else {
 			put(which[any(3)] | w, 1);
 		}

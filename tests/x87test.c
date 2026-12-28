@@ -4,6 +4,7 @@
 
 // The floating-point unit's arithmetic (Arqulators' x87.inc), on numbers of every kind with every rounding, precision and mask:
 //   x87test                    whether the results are those it gave when they were compared with a chip's, on any machine
+//   x87test quick [times]      whether the recompiler's shortest way comes to what the long one does
 //   x87test chip [each [part parts]]    compares them now, with the x87 of the PC this runs on
 // The transcendental instructions' results are compared to a last place or two: chips differ among themselves there.
 
@@ -275,7 +276,92 @@ static int compare(unsigned each, unsigned part, unsigned parts) {
 }
 #endif
 
+// The recompiler's shortest way against the long one: what it does do has to be the same to the bit
+static struct X87Real some(void) {
+	unsigned const how = below(16);
+	// (Exponents near each other, near the ends of the formats, or any; significands with few bits, many, or all ones)
+	unsigned const e = how < 8 ? 0x3fff - 40 + below(80) : how < 10 ? 0x3fff - 1080 + below(120) : how < 12 ? 0x3fff + 1000 + below(60) : how == 12 ? 0x3fff - 160 + below(60) : how == 13 ? 0x3fff + 110 + below(40) : below(0x8000);
+	uint64_t m = next();
+	switch (below(6)) {
+	case 0: m &= ~(uint64_t) 0 << 40; break;
+	case 1: m &= ~(uint64_t) 0 << 11; break;
+	case 2: m |= ~(uint64_t) 0 >> 1 >> below(63); break;
+	case 3: m = (uint64_t) 1 << 63 | (uint64_t) 1 << below(63); break;
+	default: break;
+	}
+	if (below(40) == 0) {
+		return (struct X87Real) { 0, (uint16_t) (below(2) << 15) };
+	}
+	return (struct X87Real) { below(60) ? m | (uint64_t) 1 << 63 : m, (uint16_t) (below(2) << 15 | (e & 0x7fff)) };
+}
+static unsigned quick(unsigned times) {
+	unsigned wrong = 0, done = 0, tried = 0;
+	for (unsigned t = 0; t < times; t++) {
+		seed = (uint64_t) 77 << 40 | t;
+		memset(&x86.fpu, 0, sizeof(x86.fpu));
+		x86.fpu.control = (uint16_t) (0x40 | below(4) << 8 | (below(8) ? 3 * below(2) : below(4)) << 10 | (below(4) ? 0x3f : below(64)));
+		x86.fpu.status = (uint16_t) (below(8) << 11 | (next() & 0x4700) | (below(2) ? 0 : 0x20));
+		// (Mostly all there but the last, which is where the next goes)
+		x86.fpu.used = (uint8_t) (below(8) ? 0xff & ~(1u << x87Place_(7)) : next());
+		for (unsigned n = 0; n < 8; n++) {
+			struct X87Real const r = some();
+			x86.fpu.m[n] = r.m;
+			x86.fpu.se[n] = r.se;
+		}
+		if (!x87QuickMode_()) {
+			continue;
+		}
+		static uint8_t const ops[] = { 0, 1, 4, 5, 6 };
+		unsigned const op = ops[below(5)], byte = 0xc0 | below(64), all = op << 3 | (byte >> 3 & 7);
+		bool const memory_ = op != 6 && below(2), gives = memory_ && op & 1 && (all & 6) == 2;
+		if (memory_ && op & 1 && all & 7 && !gives) {
+			continue;
+		}
+		uint64_t low = next(), other = 0;
+		if (memory_ && !gives && below(16)) {
+			// (An ordinary number of its format)
+			low = op & 4 ? (low & 0x800fffffffffffff) | (uint64_t) (1023 - 30 + below(60)) << 52 : (low & 0x807fffff) | (127 - 30 + below(60)) << 23;
+		}
+		low = memory_ && !(op & 4) ? (uint32_t) low : low;
+		tried++;
+		struct X87 const was = x86.fpu;
+		unsigned clocks = 0;
+		uint32_t const seen = !memory_ ? x87QuickRegisters_(op, byte) : gives ? x86fQuickGive_(all, &low, &clocks) : x86fQuickTake_(all, low, &clocks);
+		struct X87 got = x86.fpu;
+		if (seen == X87_LONG) {
+			if (memcmp(&got, &was, sizeof(got))) {
+				wrong++;
+				printf("quick %u: op %o left something done\n", t, all);
+			}
+			continue;
+		}
+		x87QuickEnd_(seen);
+		got = x86.fpu;
+		clocks = memory_ ? clocks : x87QuickTime_(op, byte);
+		done++;
+		x86.fpu = was;
+		uint32_t high = 0;
+		x87Begin_();
+		unsigned const right = !memory_ ? x87Registers_(op, byte) : gives ? x86fGive_(all, &other, &high) : x86fTake_(all, low, high);
+		if (gives && x87Stores_()) {
+			x86fGiven_(all);
+		}
+		x87End_();
+		if (memcmp(&got, &x86.fpu, sizeof(got)) || (gives && low != other) || clocks != right) {
+			wrong++;
+			if (wrong < 20) {
+				printf("quick %u: op %o memory %d control %x: status %x not %x, clocks %u not %u\n", t, all, memory_, was.control, got.status, x86.fpu.status, clocks, right);
+			}
+		}
+	}
+	printf("%u of %u the shortest way, %u wrong\n", done, tried, wrong);
+	return wrong + (done < tried / 4);
+}
+
 int main(int argc, char** argv) {
+	if (argc > 1 && !strcmp(argv[1], "quick")) {
+		return quick(argc > 2 ? (unsigned) atoi(argv[2]) : 2000000) != 0;
+	}
 #ifdef __x86_64__
 	if (argc > 1 && !strcmp(argv[1], "chip")) {
 		return compare(argc > 2 ? (unsigned) atoi(argv[2]) : 200000, argc > 4 ? (unsigned) atoi(argv[3]) : 0, argc > 4 ? (unsigned) atoi(argv[4]) : 1);
