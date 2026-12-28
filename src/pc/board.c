@@ -251,6 +251,9 @@ static __attribute__((noinline)) void busWrite(uint32_t at, unsigned n, uint32_t
 	}
 	if (local && pcIsVideo(at & lines)) {
 		spend(LOCAL_WRITE * times);
+		if (pcEgaWriteWhole(on, at & lines, n, data, now)) {
+			return;
+		}
 	}
 	if (on->m.ega.s3.mapped && (at & lines) - 0xa0000 <= 0x10000 - n) {
 		pcEgaRun(on, now);
@@ -873,7 +876,9 @@ static void out(uint16_t port, uint8_t data) {
 		break;
 	case 29: case 30:
 		if (pcHasEga(on)) {
-			pcEgaRun(on, now);
+			if (!pcEgaPortIsApart(on, port & 0x3ff)) {
+				pcEgaRun(on, now);
+			}
 			pcEgaOut(on, port & 0x3ff, data);
 		} else if (pcHasHerc(on)) {
 			if ((port & 0x3f0) == 0x3b0) {

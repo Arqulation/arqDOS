@@ -63,6 +63,10 @@ bool pcSvgaAt(const struct Pc* pc, uint32_t address, unsigned size, uint32_t* at
 void pcEgaPower(struct Pc* pc);
 void pcEgaRun(struct Pc* pc, uint64_t to);
 // Writes a byte at a time, the picture drawn up to it first if it could be in that
+// Whether a port only says how the processor writes to the memory: then the picture needn't be drawn up to it
+bool pcEgaPortIsApart(const struct Pc* pc, unsigned port);
+// The same as bytes one after the other, if they go to the memory as they are
+bool pcEgaWriteWhole(struct Pc* pc, uint32_t address, unsigned n, uint32_t data, uint64_t to);
 void pcEgaWriteAt(struct Pc* pc, uint32_t address, uint8_t data, uint64_t to);
 uint8_t pcEgaIn(struct Pc* pc, unsigned port);
 void pcEgaOut(struct Pc* pc, unsigned port, uint8_t data);

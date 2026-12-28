@@ -692,6 +692,54 @@ static inline void store(struct Pc* pc, uint32_t address, uint8_t data, bool tim
 	uint32_t const mask = pcPlanes(planes);
 	put(pc, at, (get(pc, at) & ~mask) | (value & mask));
 }
+
+// Most programs of 256 colours write bytes as they are, to all planes by the address's two lowest bits or to some of them at once
+enum { ASK, MANY, CHAINED, APART };
+static __attribute__((noinline)) void ask(struct Pc* pc) {
+	struct PcEga const* const e = &pc->m.ega;
+	uint8_t const* const g = e->graphics;
+	bool const plain = e->vga && e->misc & 2 && (g[6] & 14) == 4 && e->sequencer[4] & 2 && !e->s3.window && !(g[5] & 3) && !(g[3] & 31) && !(g[1] & 15) && g[8] == 0xff;
+	pc->simplePlanes = pcPlanes(e->sequencer[2]);
+	pc->simple = !plain ? MANY : isChained(e) ? (e->sequencer[2] & 15) == 15 ? CHAINED : MANY : e->sequencer[4] & 4 ? APART : MANY;
+}
+bool pcEgaWriteWhole(struct Pc* pc, uint32_t address, unsigned n, uint32_t data, uint64_t to) {
+	if (pc->simple == ASK) {
+		ask(pc);
+	}
+	uint32_t const offset = address - 0xa0000;
+	if (pc->simple == MANY || offset >= 0x10000 || pc->m.ega.s3.mapped) {
+		return false;
+	}
+	if (pc->simple == CHAINED) {
+		if ((offset & 3) + n > 4) {
+			return false;
+		}
+		uint32_t const at = pcPlanesAt(pc) + (offset & ~3u) * 4;
+		before(pc, at, to);
+		if (n == 4) {
+			memcpy(pc->ram + at, &data, 4);
+		} else {
+			for (unsigned i = 0; i < n; i++) {
+				pc->ram[at + (offset & 3) + i] = (uint8_t) (data >> 8 * i);
+			}
+		}
+		pc->touched[at >> PC_PAGE] = 0xff;
+		return true;
+	}
+	if (n > 1) {
+		return false;
+	}
+	uint32_t const at = pcPlanesAt(pc) + offset * 4, mask = pc->simplePlanes;
+	before(pc, at, to);
+	put(pc, at, (get(pc, at) & ~mask) | ((data & 0xff) * 0x01010101u & mask));
+	return true;
+}
+
+bool pcEgaPortIsApart(const struct Pc* pc, unsigned port) {
+	struct PcEga const* const e = &pc->m.ega;
+	return port == 0x3c4 || port == 0x3ce || (port == 0x3c5 && e->sequencerAt == 2) || (port == 0x3cf && (e->graphicsAt < 5 || e->graphicsAt == 8));
+}
+
 void pcEgaWrite(struct Pc* pc, uint32_t address, uint8_t data) { store(pc, address, data, false, 0); }
 void pcEgaWriteAt(struct Pc* pc, uint32_t address, uint8_t data, uint64_t to) { store(pc, address, data, true, to); }
 
@@ -861,6 +909,11 @@ void pcEgaOut(struct Pc* pc, unsigned port, uint8_t data) {
 		return;
 	}
 	// (The part of a clock it is ahead is counted by the dots' own rate)
+	pc->simple = ASK;
+	if (pcEgaPortIsApart(pc, port)) {
+		write(pc, port, data);
+		return;
+	}
 	pc->quiet = 0;
 	uint32_t const was = rate(e).dots;
 	write(pc, port, data);
@@ -890,7 +943,7 @@ void pcEgaBack(struct Pc* pc, const uint8_t* from) {
 	struct PcEga* const e = &pc->m.ega;
 	uint32_t const was = rate(e).dots;
 	uint8_t const* const more = from + 88;
-	pc->quiet = 0;
+	pc->quiet = pc->simple = 0;
 	pcEgaColorBits(pc, more[7] & 1);
 	memcpy(e->crtc, from, 32);
 	memcpy(e->sequencer, from + 32, 8);
@@ -946,7 +999,7 @@ void pcEgaColorBits(struct Pc* pc, bool fine) {
 
 void pcEgaPower(struct Pc* pc) {
 	struct PcEga* const e = &pc->m.ega;
-	pc->quiet = 0;
+	pc->quiet = pc->simple = 0;
 	e->period = PC_FRAME_CLOCKS;
 	e->vga = pcHasVga(pc);
 	e->dacMask = 0xff;
@@ -956,7 +1009,7 @@ void pcEgaPower(struct Pc* pc) {
 
 void pcEgaLoaded(struct Pc* pc) {
 	struct PcEga* const e = &pc->m.ega;
-	pc->quiet = 0;
+	pc->quiet = pc->simple = 0;
 	e->vga = pcHasVga(pc);
 	pcS3Loaded(pc);
 	e->svga = e->svga && pcHasSvga(pc);
