@@ -152,6 +152,7 @@ static void operand(unsigned reg, bool memoryOnly) {
 		put(DATA + any(0x1000), 4);
 	}
 }
+static void keep(void);
 static void instruction(void) {
 	unsigned const big = wide ? any(8) != 0 : any(6) == 0;
 	unsigned const size = big ? 4 : 2;
@@ -159,7 +160,8 @@ static void instruction(void) {
 		put(0x66, 1);
 	}
 	unsigned const w = any(3) != 0, n = w ? size : 1;
-	switch (any(vectors ? 50 : 47)) {
+	unsigned const kind = any(vectors ? 51 : 48);
+	switch (kind == 47 && !vectors ? 50 : kind) {
 	case 0 ... 5: put(any(8) << 3 | any(2) << 1 | w, 1); operand(any(8), false); break;
 	case 6: case 7: put(any(8) << 3 | 4 | w, 1); put(number(), n); break;
 	case 8 ... 10: {
@@ -310,6 +312,20 @@ static void instruction(void) {
 		}
 		break;
 	case 31: { bool const whole = any(2); put(whole ? 0x69 : 0x6b, 1); operand(any(8), false); put(number(), whole ? size : 1); break; }
+	case 50: {
+		unsigned const what = any(4);
+		if (what < 2) {
+			// (POPA takes what there is on the stack: the pointers are put back)
+			put(0x60 | what, 1);
+			if (what) {
+				keep();
+			}
+		} else {
+			put(0xc8, 1); put(any(3) ? any(64) : any(0x2000), 2); put(any(4) ? 0 : any(3), 1);
+			if (any(2)) { put(0xc9, 1); }
+		}
+		break;
+	}
 	case 32: put(any(2) ? 0x68 : 0x6a, 1); put(number(), start[at - 1] == 0x68 ? size : 1); break;
 	default: if (later) { put(0x0f, 1); put(0xc8 | any(4), 1); } else { put(0x90, 1); } break;
 	}
