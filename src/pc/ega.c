@@ -539,6 +539,26 @@ void pcEgaRun(struct Pc* pc, uint64_t to) {
 	}
 }
 
+// Until the end of this line nothing is drawn but it, and of the memory only what it is from can matter to that
+static void hush(struct Pc* pc) {
+	struct PcEga const* const e = &pc->m.ega;
+	struct Rate const r = rate(e);
+	unsigned const all = across(e), rest = e->column < all ? all - e->column : 1;
+	pc->quiet = e->run + ((uint64_t) rest * characterDots(e) * r.clocks + e->part) / r.dots;
+	pc->quietFrom = pc->quietSize = 0;
+	if (e->svga || e->line >= displayed(e)) {
+		return;
+	}
+	uint8_t const mode = e->crtc[MODE], under = e->vga ? e->crtc[UNDERLINE] : 0;
+	unsigned const reach = e->sequencer[4] & 2 ? 0xffff : 0x3fff, slow = under & 0x20 ? 2 : mode >> 3 & 1;
+	unsigned const first = e->row + (e->vga && !isPinned(e) ? e->crtc[PRESET] >> 5 & 3 : 0), last = first + ((e->crtc[DISPLAYED] + 2u) >> slow);
+	unsigned const shift = under & 0x40 ? 2 : mode & 0x40 ? 0 : 1, end = ((last + 1) << shift) - 1;
+	// (Text is from its fonts too, and the CGA's modes and what goes round the memory's end from more than one place: then it's all of it)
+	bool const simple = e->attribute[PALETTE] & 1 && (mode & 3) == 3 && end <= reach;
+	pc->quietFrom = simple ? pcPlanesAt(pc) + (first << shift) * 4 : 0;
+	pc->quietSize = simple ? (end + 1 - (first << shift)) * 4 : UINT32_MAX;
+}
+
 // --- The memory
 
 static inline bool isChained(const struct PcEga* e) { return e->vga && e->sequencer[4] & 8; }
@@ -608,20 +628,39 @@ uint8_t pcEgaRead(const struct Pc* pc, uint32_t address) {
 	return (uint8_t) (data >> 8 * plane);
 }
 
-void pcEgaWrite(struct Pc* pc, uint32_t address, uint8_t data) {
+// (The place is 4 bytes', one of each plane, or one's)
+static inline void before(struct Pc* pc, uint32_t at, uint64_t to) {
+	if (to >= pc->quiet || at - pc->quietFrom < pc->quietSize) {
+		pcEgaRun(pc, to);
+		if (to >= pc->quiet) {
+			hush(pc);
+		}
+	}
+}
+
+static inline void store(struct Pc* pc, uint32_t address, uint8_t data, bool timed, uint64_t to) {
 	struct PcEga const* const e = &pc->m.ega;
 	uint32_t at;
 	if (e->s3.mapped && address - 0xa0000 < 0x10000) {
+		if (timed) {
+			pcEgaRun(pc, to);
+		}
 		pcS3Write(pc, address & 0xffff, 1, data);
 		return;
 	}
 	if (pcSvgaAt(pc, address, 1, &at)) {
+		if (timed) {
+			before(pc, at, to);
+		}
 		pc->ram[at] = data;
 		pcTouch(pc, at);
 		return;
 	}
 	if (!decode(pc, address, &at)) {
 		return;
+	}
+	if (timed) {
+		before(pc, at, to);
 	}
 	uint32_t const latch = get(pc, pcLatch(pc));
 	uint32_t value = latch;
@@ -653,6 +692,8 @@ void pcEgaWrite(struct Pc* pc, uint32_t address, uint8_t data) {
 	uint32_t const mask = pcPlanes(planes);
 	put(pc, at, (get(pc, at) & ~mask) | (value & mask));
 }
+void pcEgaWrite(struct Pc* pc, uint32_t address, uint8_t data) { store(pc, address, data, false, 0); }
+void pcEgaWriteAt(struct Pc* pc, uint32_t address, uint8_t data, uint64_t to) { store(pc, address, data, true, to); }
 
 // --- The ports: 3C0h to 3CFh, and 3D0h to 3DFh or 3B0h to 3BFh as the card is set
 
@@ -820,6 +861,7 @@ void pcEgaOut(struct Pc* pc, unsigned port, uint8_t data) {
 		return;
 	}
 	// (The part of a clock it is ahead is counted by the dots' own rate)
+	pc->quiet = 0;
 	uint32_t const was = rate(e).dots;
 	write(pc, port, data);
 	uint32_t const is = rate(e).dots;
@@ -848,6 +890,7 @@ void pcEgaBack(struct Pc* pc, const uint8_t* from) {
 	struct PcEga* const e = &pc->m.ega;
 	uint32_t const was = rate(e).dots;
 	uint8_t const* const more = from + 88;
+	pc->quiet = 0;
 	pcEgaColorBits(pc, more[7] & 1);
 	memcpy(e->crtc, from, 32);
 	memcpy(e->sequencer, from + 32, 8);
@@ -903,6 +946,7 @@ void pcEgaColorBits(struct Pc* pc, bool fine) {
 
 void pcEgaPower(struct Pc* pc) {
 	struct PcEga* const e = &pc->m.ega;
+	pc->quiet = 0;
 	e->period = PC_FRAME_CLOCKS;
 	e->vga = pcHasVga(pc);
 	e->dacMask = 0xff;
@@ -912,6 +956,7 @@ void pcEgaPower(struct Pc* pc) {
 
 void pcEgaLoaded(struct Pc* pc) {
 	struct PcEga* const e = &pc->m.ega;
+	pc->quiet = 0;
 	e->vga = pcHasVga(pc);
 	pcS3Loaded(pc);
 	e->svga = e->svga && pcHasSvga(pc);

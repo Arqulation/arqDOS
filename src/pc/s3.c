@@ -493,6 +493,7 @@ static void byteTo(struct Pc* pc, unsigned n, unsigned which, bool high, uint8_t
 	}
 }
 void pcS3Out(struct Pc* pc, unsigned port, uint8_t data) {
+	pc->quiet = 0;
 	struct PcS3* const s = &pc->m.ega.s3;
 	unsigned const n = port >> 10, which = port >> 1 & 1;
 	bool const high = port & 1;
@@ -559,6 +560,7 @@ static void mapped(struct Pc* pc, unsigned at, uint8_t data) {
 	}
 }
 void pcS3Write(struct Pc* pc, unsigned at, unsigned size, uint32_t data) {
+	pc->quiet = 0;
 	// (Both commands at once: the second is there before the first starts)
 	bool const both = size == 4 && at == 0x8118;
 	for (unsigned n = 0; n < size; n++) {

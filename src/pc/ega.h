@@ -62,6 +62,8 @@ void pcEgaBack(struct Pc* pc, const uint8_t* from);
 bool pcSvgaAt(const struct Pc* pc, uint32_t address, unsigned size, uint32_t* at);
 void pcEgaPower(struct Pc* pc);
 void pcEgaRun(struct Pc* pc, uint64_t to);
+// Writes a byte at a time, the picture drawn up to it first if it could be in that
+void pcEgaWriteAt(struct Pc* pc, uint32_t address, uint8_t data, uint64_t to);
 uint8_t pcEgaIn(struct Pc* pc, unsigned port);
 void pcEgaOut(struct Pc* pc, unsigned port, uint8_t data);
 void pcEgaLoaded(struct Pc* pc);

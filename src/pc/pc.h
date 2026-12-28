@@ -231,6 +231,8 @@ struct Pc {
 	const struct GmFont* font;       // the synthesizer's sounds, or NULL
 	const struct Mt32Roms* mt32;     // the MT-32's ROMs, or NULL
 	void (*midiSend)(uint8_t data);  // or where the cable's bytes go
+	uint64_t quiet;                  // until when the EGA or VGA draws nothing but a line that is from the bytes here, 0 if not known
+	uint32_t quietFrom, quietSize;
 	bool composite;                  // the CGA's picture is from its composite output
 	uint8_t phosphor;                // enum PcPhosphor
 	unsigned width, height;          // the picture's, its lines one behind the other

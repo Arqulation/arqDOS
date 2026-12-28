@@ -54,6 +54,10 @@ static inline uint16_t read16(uint32_t at) { return (uint16_t) (pcRead8(on, at) 
 // (The picture is drawn up to here before its memory changes)
 static inline void write8(uint32_t at, uint8_t data) {
 	if (__builtin_expect(pcIsVideo(at), 0)) {
+		if (pcHasEga(on)) {
+			pcEgaWriteAt(on, at, data, now);
+			return;
+		}
 		videoRun(on, now);
 	}
 	pcWrite8(on, at, data);
