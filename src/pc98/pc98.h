@@ -95,7 +95,9 @@ struct Pc98Floppy {
 	struct Upd765 chip;
 	uint8_t mode, control;           // ports BEh, and 94h or CCh
 	uint8_t timed;                   // the timer's interrupt
-	uint8_t reserved[5];
+	uint8_t byProcessor;             // no DMA
+	uint8_t specify;                 // the bytes to come of that command
+	uint8_t reserved[3];
 };
 
 struct Pc98State {

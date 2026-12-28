@@ -8,8 +8,9 @@
 #include "pc98.h"
 
 enum { PORT_1MB = 1, DISK_1MB = 2, MOTOR_CONTROLLED = 4 };                         // port BEh
-enum { RESET = 0x80, DMA_ON = 0x10, MOTOR = 8, TIMER_ON = 4, TIMER_START = 1 };    // ports 94h and CCh
-enum { EXECUTING = 0x20, TO_PROCESSOR = 0x40, READY = 0x80 };                      // the controller's status
+enum { RESET = 0x80, MOTOR = 8, TIMER_ON = 4, TIMER_START = 1 };    // ports 94h and CCh
+// (Bit 4 of the control ports, which the notes have as the DMA's, isn't needed: the BIOS reads 1 MB disks without it)
+enum { COMMAND_UNDER_WAY = 0x10, EXECUTING = 0x20, TO_PROCESSOR = 0x40, READY = 0x80 };                      // the controller's status
 enum {
 	STEP = 8000,                 // nanoseconds: less than any byte takes, for none to be missed
 	TIMER = 100000000,
@@ -79,7 +80,7 @@ void pc98FloppyRun(struct Pc98* pc, uint64_t to) {
 		uint32_t const part = left < step ? (uint32_t) left : step;
 		upd765Run(&f->chip, &pc->drives, part);
 		f->time += part;
-		if (busy && f->control & DMA_ON) {
+		if (busy && !f->byProcessor) {
 			transfer(pc);
 		}
 	}
@@ -99,7 +100,7 @@ bool pc98FloppyInterrupt(const struct Pc98* pc, bool oneMb) {
 	if (oneMb != (bool) (f->mode & PORT_1MB)) {
 		return false;
 	}
-	bool const moving = f->control & DMA_ON && upd765Status(&f->chip) & EXECUTING;
+	bool const moving = !f->byProcessor && upd765Status(&f->chip) & EXECUTING;
 	return f->timed || (!moving && upd765Interrupt(&f->chip));
 }
 
@@ -141,10 +142,19 @@ bool pc98FloppyOut(struct Pc98* pc, uint16_t port, uint8_t data) {
 	}
 	switch (port & 6) {
 	case 0: break;
-	case 2: upd765Write(&f->chip, &pc->drives, data); break;
+	case 2:
+		// (The last bit of the SPECIFY command's says who moves the bytes, the DMA or the processor with an interrupt for each)
+		if (f->specify) {
+			f->byProcessor = --f->specify ? f->byProcessor : data & 1;
+		} else if ((upd765Status(&f->chip) & (READY | TO_PROCESSOR | COMMAND_UNDER_WAY)) == READY && (data & 31) == 3) {
+			f->specify = 2;
+		}
+		upd765Write(&f->chip, &pc->drives, data);
+		break;
 	default:
 		if (data & RESET) {
 			upd765Reset(&f->chip);
+			f->specify = 0;
 		}
 		f->control = data;
 		f->timed = 0;
