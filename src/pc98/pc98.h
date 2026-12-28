@@ -137,7 +137,7 @@ struct Pc98 {
 	uint32_t ramSize;
 	uint8_t text[PC98_TEXT_SIZE];
 	uint8_t planes[2][4][PC98_PLANE];
-	uint8_t ownFont[PC98_OWN_FONT];
+	uint8_t ownFont[2][PC98_OWN_FONT];   // the characters programs make, and in the same place, by bit 2 of port 8E1Eh, what the self-test keeps
 	uint8_t switches[2][12];         // ports 841Eh to 8F1Eh: the later machines' switches, which have a battery as the memory switches do
 	// The host's side, in no state
 	const struct Pc98Roms* roms;

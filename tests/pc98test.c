@@ -409,6 +409,15 @@ static void clocked(void) {
 	memset(pc.switches, 0, sizeof(pc.switches));
 }
 
+// What the battery keeps in the characters' memory is in a bank of its own
+static void apart(void) {
+	begin();
+	out(0xa1, 0x20); out(0xa3, 0x56); out(0xa5, 8);
+	bytes("ba1e8e b004 ee b0aa e6a9 b000 ee b033 e6a9 b004 ee e4a9 a20019 b000 ee e4a9 a20119");
+	run(1);
+	is("the kept one and the usual one", pc.ram[0x1900] << 8 | pc.ram[0x1901], 0xaa33);
+}
+
 // Port 43Dh written as it was read: the self-test's ROM stays
 static void same(void) {
 	begin();
@@ -495,6 +504,7 @@ int main(void) {
 		banked();
 		diskless();
 		clocked();
+		apart();
 		written();
 		if (pc.processor >= PC98_80486) {
 			same();

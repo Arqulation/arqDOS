@@ -27,6 +27,8 @@ void pc98VideoPower(struct Pc98* pc) {
 
 // --- What a character looks like
 
+static bool kept(const struct Pc98* pc) { return pc->switches[0][(0x8e1e - 0x841e) >> 8] & 4; }
+
 // Its dots in one line, from the code as the text memory has it: the first byte is the character's own, or the row of a two-byte one less
 // 20h, and the second its column, as JIS has them
 static uint8_t dots(const struct Pc98* pc, unsigned low, unsigned high, unsigned line, bool right) {
@@ -39,7 +41,7 @@ static uint8_t dots(const struct Pc98* pc, unsigned low, unsigned high, unsigned
 	}
 	unsigned const row = low & 0x7f, column = high & 0x7f;
 	if (row >= 0x56 && row <= 0x57) {
-		return pc->ownFont[((row - 0x56) * 128 + column) * 32 + (right ? 16 : 0) + line];
+		return pc->ownFont[kept(pc)][((row - 0x56) * 128 + column) * 32 + (right ? 16 : 0) + line];
 	}
 	if (row < 1 || row > 92 || column < 32) {
 		return 0;
@@ -267,7 +269,7 @@ static void ownWrite(struct Pc98* pc, unsigned line, uint8_t data) {
 	struct Pc98Video const* const v = &pc->m.video;
 	unsigned const row = v->codeLow & 0x7f, column = v->codeHigh & 0x7f;
 	if (row >= 0x56 && row <= 0x57) {
-		pc->ownFont[((row - 0x56) * 128 + column) * 32 + (v->codeLine & 0x20 ? 0 : 16) + (line & 15)] = data;
+		pc->ownFont[kept(pc)][((row - 0x56) * 128 + column) * 32 + (v->codeLine & 0x20 ? 0 : 16) + (line & 15)] = data;
 	}
 }
 
