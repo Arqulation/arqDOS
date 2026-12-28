@@ -218,6 +218,7 @@ static void gates(void) {
 	lowTop = m->cache.watched ? 3 : (m->windows[0] & 0xfe) == 8 ? PC98_LOW_RAM : 0x80000;
 	highTop = m->cache.watched ? 0 : on->ramSize - 3;
 }
+// (What ROM is at the end stays: the BIOS starts the processor again to change its mode, and finds itself there by port 35h's bit 7)
 static void resetProcessor(void) {
 	struct Pc98State* const m = &on->m;
 	x86ePower((enum X86Model) kinds[m->processor].model);
@@ -225,7 +226,6 @@ static void resetProcessor(void) {
 	cpu.cr0 = X86_ET;
 	cpu.base[X86_CS] = 0xf0000;      // (the ROM is only at the end of the first megabyte)
 	cpu.irq = i8259Output(&m->pics[0]);
-	m->itf = 1;
 	m->a20 = 0;
 	gates();
 }
@@ -500,6 +500,7 @@ void pc98BoardPower(struct Pc98* pc) {
 	i8259Power(&m->pics[1]);
 	i8255Power(&m->system);
 	i8255Power(&m->printer);
+	m->itf = 1;
 	m->speed = 12;
 	m->windows[0] = 8;
 	m->windows[1] = 10;

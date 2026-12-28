@@ -193,6 +193,23 @@ static void handed(void) {
 	is("and is in its place", pc.m.itf, 0);
 }
 
+// The BIOS starts the processor again, with where to go on on its stack, and is still in its place after it
+static void restarted(void) {
+	begin();
+	bytes("ba3d04 c7060005eeea c70602050000 c7060405ffff b002 ea00050000");
+	memcpy(roms.bios + 0x17ff0, (uint8_t[]) { 0xea, 0, 0, 0x80, 0xfd }, 5);
+	at = roms.bios + 0x15800;
+	bytes("fa 31c0 8ed8 e435 a880 740a");   // port 35h's bit 7 clear: the stack is at 0:404h, and back
+	bytes("b092 e637 b00e e637 eb0a");
+	bytes("8e160604 8b260404 cb 90");
+	bytes("b83000 8ed0 bcfe00 0e 684000 8c160604 89260404 31c0 e6f0 f4");
+	at = roms.bios + 0x15840;
+	bytes("c70600189598");
+	run(1);
+	is("on after a restart", pc.ram[0x1800] | pc.ram[0x1801] << 8, 0x9895);
+	is("the BIOS still there", pc.m.itf, 0);
+}
+
 // The cache as port 43Dh tells of it: emptied, the first word of each line isn't there and the others are, and again they all are
 static void cached(void) {
 	begin();
@@ -257,6 +274,7 @@ int main(void) {
 			cached();
 		}
 		handed();
+		restarted();
 		waiting();
 		kept();
 		memset(pc.text, 0, sizeof(pc.text));
