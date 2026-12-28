@@ -299,8 +299,22 @@ The PC-98 (decided 2026-12-25) and the FM Towns and Marty (decided 2026-12-26), 
 own with the same CPUs, disk code and, where they fit, sound chips.
 
 The PC-98 comes after the PC's milestones, beside it and not in its place, so the PC's chips, memory map, video and BIOS services stay
-apart from the CPU. Before writing any part of it: the YM2608 and .d88 disks are in arqZ80's PC-88, the uPD765 in Arqulators, and arqCADE or
-arqZ80 may have a uPD7220. Its ROMs are the player's own, found by hash.
+apart from the CPU. Its ROMs are the player's own, found by hash, and it starts from them as the real one does: its games are mostly disks
+that start by themselves, with a DOS of their own. Its documents are the PC-9800 series' technical data book (hardware, 1993), the port and
+memory notes of 1994 to 1997 that go further, and NEC's data sheets.
+
+Its parts, in this order (begun 2026-12-28):
+
+1. The graphics display controller, of which it has two (done 2026-12-28: `vdp/upd7220` in Arqulators, from NEC's manuals. Its test has their
+   worked line, character and rectangle, every circle to a radius of 300 by their own program, and a picture's time. No DMA, no light pen, and
+   how long it takes to understand a command isn't known).
+2. The board: a VX of 1986 and later ones with a 386 or 486, from the shared CPU: two interrupt controllers, the timer, the DMA controller
+   with its banks, the keyboard's serial chip, the clock, the system ports, and the ROMs, to the first screen of its BIOS.
+3. The picture: text with its kanji ROM and attributes, 640 by 400 in 8 and 16 of 4096 colours, two pages, and what stands between the CPU
+   and the memory: the GRCG and then the EGC.
+4. Disks: Arqulators' `floppy/disk` reads .d88 already, and `floppy/upd765` is the controller; then the hard disk.
+5. Sound: the 26K card's YM2203, then the 86 card's YM2608 (`snd/opna`) with its samples.
+6. Later: the PC-9821's 256 colours and CDs, and the mouse and joysticks where games look for them.
 
 ## Before a GitHub repository
 
