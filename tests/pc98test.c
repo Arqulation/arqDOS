@@ -538,7 +538,7 @@ static void asked(void) {
 	pc.pads[0] = 0x11;
 	pc98SoundOut(&pc, 0x188, 0, 14);
 	pc98SoundIn(&pc, 0x18a, 0, &flags);
-	is("up, the first button and interrupt 5", flags, 0xae);
+	is("up, the first button and interrupt 5", flags, 0xee);
 	begin();
 	run(1);
 	uint64_t const from = pc.m.clock;

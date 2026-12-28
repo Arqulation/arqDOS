@@ -36,8 +36,9 @@ static uint64_t dotClock(uint64_t chip) { return chip / CHIP * DOTS + (chip % CH
 static uint64_t levelClock(uint64_t clock) { return clock / 1157893 * 787500 + clock % 1157893 * 787500 / 1157893; }
 
 static uint8_t joystick(int port) {
-	// Port A: the first or, by bit 6 of port B, the second one, all of whose lines are low when they are on; and the board's interrupt, 5
-	return port ? 0xff : (uint8_t) (0x80 | (~on->pads[on->m.sound.psg.regs[15] >> 6 & 1] & 0x3f));
+	// Port A: the first or, by bit 6 of port B, the second one, all of whose lines are low when they are on; and the board's interrupt.
+	// (The notes have 2 there for interrupt 5 and 3 for 6. A program that goes by it puts its handler at 5 for 3, and at none for 2)
+	return port ? 0xff : (uint8_t) (0xc0 | (~on->pads[on->m.sound.psg.regs[15] >> 6 & 1] & 0x3f));
 }
 
 static void hold(struct Pc98* pc, uint64_t to) { pcLevelHold(&pc->m.sound.out, &pc->heard, levelClock(to)); }

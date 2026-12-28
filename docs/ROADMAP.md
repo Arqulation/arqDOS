@@ -326,7 +326,7 @@ Its parts, in this order (begun 2026-12-28):
 4. Disks: .d88, .fdi, .hdm, .fdd and .nfd images start (done 2026-12-28); then changing them, and the hard disk.
 5. Sound (done 2026-12-28): the 86 card, with its YM2608 (`snd/opna` and `snd/ay8910`), its samples by interrupt, its joysticks, and the
    buzzer. The older cards' YM2203 is what programs find in it. How loud the parts are to each other isn't measured, and the drums need the
-   YM2608's own ROM from the player.
+   YM2608's own ROM from the player. The card says 3 for interrupt 5 in its joystick port, where the notes have 2: learned from a program.
 6. Later: the PC-9821's 256 colours and CDs, and the mouse.
 
 ## Before a GitHub repository
