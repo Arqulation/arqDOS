@@ -259,6 +259,12 @@ by default. Our CPU stays the default and the reference, and the core builds and
   of instructions, and reading the whole CPU state out for a save state.
 - **Cost:** a large C++ library, so an optional part of the build with its licence file. ARM64 only.
 - **If it can't be repeatable to the cycle,** the option says so and it is off in netplay and run-ahead.
+- **Measured 2026-12-27,** FEX's core (commit 7a1cbc1) in a program of its own on a fast handheld core, against our recompiler left to run a
+  million clocks at a time, the same bytes in both: whole numbers with a rotate in them 0.03 s to our 0.38, a column of a texture 0.022 to
+  0.035, calls 0.07 to 0.12, floating point of 80 bits 2.0 to 4.3 and of 64 bits (whose results differ) 0.15. It has none of what a PC
+  needs of each access: the memory at a place of its own, the video card, and code that is written over, which ours pays for in those
+  times. Nor has it 16-bit code, segments' limits, page tables, or a count of clocks. The heaviest game tried in floating point has page
+  tables. In games 10 to 21% of the time is compiled code's, so that is the most FEX could gain on, and the rest is ours to make faster.
 - **Order:** after milestone 2, when there is a 386 to compare it with. Our recompiler is still needed for
   32-bit ARM, x86-64 and 16-bit code, so FEX's gain is measured against it before more is built on it.
 
