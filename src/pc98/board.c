@@ -483,6 +483,8 @@ static void out(uint16_t port, uint8_t data) {
 	catchUp();
 }
 
+const struct X86* pc98Now(void) { return &cpu; }
+
 void pc98BoardPower(struct Pc98* pc) {
 	struct Pc98State* const m = &pc->m;
 	on = pc;

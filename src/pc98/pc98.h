@@ -136,6 +136,7 @@ void pc98Key(struct Pc98* pc, uint8_t code, bool down);
 // The board's side
 void pc98BoardPower(struct Pc98* pc);
 void pc98BoardRun(struct Pc98* pc, uint64_t until);
+const struct X86* pc98Now(void);     // the processor while the board runs, for a trace
 
 // The display's (video.c)
 void pc98VideoPower(struct Pc98* pc);

@@ -310,8 +310,13 @@ Its parts, in this order (begun 2026-12-28):
 1. The graphics display controller, of which it has two (done 2026-12-28: `vdp/upd7220` in Arqulators, from NEC's manuals. Its test has their
    worked line, character and rectangle, every circle to a radius of 300 by their own program, and a picture's time. No DMA, no light pen, and
    how long it takes to understand a command isn't known).
-2. The board: a VX of 1986 and later ones with a 386 or 486, from the shared CPU: two interrupt controllers, the timer, the DMA controller
-   with its banks, the keyboard's serial chip, the clock, the system ports, and the ROMs, to the first screen of its BIOS.
+2. The board (begun 2026-12-28, `src/pc98`): machines with a 386 or 486, from the shared CPU: two interrupt controllers, the timer, the DMA
+   controller with its banks, the keyboard's serial chip, the calendar, the system's ports, both kinds of switches, and the ROMs. As a 486 at
+   66 MHz the self-tests of two machines' ROMs find nothing wrong and hand over to their BIOS, which gets lost soon after. Learned from
+   them, and not in the notes or the other way round there: port 43Dh takes 0 for the self-test's ROM and 2 for the BIOS, and its bit 2 is set
+   for what was not in the cache; the characters' memory has a battery, with a mark of the self-test's in it; a port's access ends with the
+   timer's clock (taken from what the test wants, at 66 MHz; not measured). Still to come: the BIOS's first screen, the DMA's transfers, and
+   the recompiler, which this machine doesn't use yet.
 3. The picture: text with its kanji ROM and attributes, 640 by 400 in 8 and 16 of 4096 colours, two pages, and what stands between the CPU
    and the memory: the GRCG and then the EGC.
 4. Disks: Arqulators' `floppy/disk` reads .d88 already, and `floppy/upd765` is the controller; then the hard disk.
