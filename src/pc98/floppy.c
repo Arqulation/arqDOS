@@ -4,12 +4,12 @@
 // The PC-98's floppy disks: one controller that's at either of two places, each with its own ports, interrupt and DMA channel, as the
 // drives with 1 MB disks and those with 640 KB ones had before one drive read both. Port BEh says which, and how the disk is read.
 //
-// Not here: 1.44 MB disks (port 4BEh says that no drive reads them), and a drive made to look ready (bit 6 of the control port).
+// Not here: 1.44 MB disks (port 4BEh says that no drive reads them).
 #include "pc98.h"
 #include <stdlib.h>
 
 enum { PORT_1MB = 1, DISK_1MB = 2, MOTOR_CONTROLLED = 4 };                         // port BEh
-enum { RESET = 0x80, MOTOR = 8, TIMER_ON = 4, TIMER_START = 1 };    // ports 94h and CCh
+enum { RESET = 0x80, LOOK_READY = 0x40, MOTOR = 8, TIMER_ON = 4, TIMER_START = 1 };    // ports 94h and CCh
 // (Bit 4 of the control ports, which the notes have as the DMA's, isn't needed: the BIOS reads 1 MB disks without it)
 enum { COMMAND_UNDER_WAY = 0x10, EXECUTING = 0x20, TO_PROCESSOR = 0x40, READY = 0x80 };                      // the controller's status
 enum {
@@ -20,17 +20,19 @@ enum {
 
 static unsigned channel(const struct Pc98Floppy* f) { return f->mode & PORT_1MB ? 2 : 3; }
 
-static void motor(struct Pc98Floppy* f) {
+static void motor(struct Pc98* pc) {
+	struct Pc98Floppy* const f = &pc->m.floppy;
 	bool const always = f->mode & PORT_1MB && !(f->mode & MOTOR_CONTROLLED);
 	upd765Motor(&f->chip, always || f->control & MOTOR);
 	upd765Density(&f->chip, f->mode & DISK_1MB);
+	pc->drives.forced = f->control & LOOK_READY;     // (which is how the BIOS finds the drives there are, with nothing in them)
 }
 
 void pc98FloppyPower(struct Pc98* pc) {
 	struct Pc98Floppy* const f = &pc->m.floppy;
 	upd765Reset(&f->chip);
 	f->mode = PORT_1MB | DISK_1MB;
-	motor(f);
+	motor(pc);
 	for (unsigned n = 0; n < PC98_DRIVES; n++) {
 		pc->drives.heads[n] = 2;
 	}
@@ -161,7 +163,7 @@ bool pc98FloppyOut(struct Pc98* pc, uint16_t port, uint8_t data) {
 	struct Pc98Floppy* const f = &pc->m.floppy;
 	if (port == 0xbe) {
 		f->mode = data & 7;
-		motor(f);
+		motor(pc);
 		return true;
 	}
 	if (!isOurs(f, port)) {
@@ -188,7 +190,7 @@ bool pc98FloppyOut(struct Pc98* pc, uint16_t port, uint8_t data) {
 		if (data & TIMER_START) {
 			f->timer = f->time + TIMER;
 		}
-		motor(f);
+		motor(pc);
 		break;
 	}
 	return true;
@@ -216,5 +218,5 @@ void pc98FloppyLoaded(struct Pc98* pc) {
 	f->mode &= 7;
 	f->specify = f->specify > 2 ? 0 : f->specify;
 	upd765Loaded(&f->chip, &pc->drives);
-	motor(f);
+	motor(pc);
 }

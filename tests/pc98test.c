@@ -771,6 +771,36 @@ static void boxed(void) {
 	}
 }
 
+// A drive with nothing in it is only there for the chip while the board holds its ready line
+static void emptyDrive(void) {
+	begin();
+	run(2);
+	for (unsigned forced = 0; forced < 2; forced++) {
+		uint8_t data;
+		pc98FloppyOut(&pc, 0x94, 0x98);
+		pc98FloppyOut(&pc, 0x94, forced ? 0x58 : 0x18);
+		for (unsigned n = 0; n < 40; n++) {
+			pc98RunFrame(&pc);
+		}
+		for (unsigned n = 0; n < 8; n++) {           // (what it told of so far)
+			pc98FloppyOut(&pc, 0x92, 8);
+			pc98FloppyIn(&pc, 0x92, &data);
+			if (data == 0x80) {
+				break;
+			}
+			pc98FloppyIn(&pc, 0x92, &data);
+		}
+		pc98FloppyOut(&pc, 0x92, 7);
+		pc98FloppyOut(&pc, 0x92, 1);
+		for (unsigned n = 0; n < 60; n++) {
+			pc98RunFrame(&pc);
+		}
+		pc98FloppyOut(&pc, 0x92, 8);
+		pc98FloppyIn(&pc, 0x92, &data);
+		is("an empty drive", data, forced ? 0x21 : 0x69);
+	}
+}
+
 // The CD-ROM drive by its ports: a disc of a data track and a music track, made here
 static uint64_t cdNow;
 static unsigned cdPort(unsigned reg) { uint16_t data = 0; pc98IdeIn(&pc, (uint16_t) (0x640 + 2 * reg), reg ? 1 : 2, cdNow, &data); return data; }
@@ -884,7 +914,7 @@ static void cdRom(void) {
 	is("has two tracks", cdGot[0] << 24 | cdGot[1] << 16 | cdGot[2] << 8 | cdGot[3], 0x1a0102);
 	is("the second is music", cdGot[13], 0x10);
 	is("from 2 seconds and 40 on", cdGot[17] << 16 | cdGot[18] << 8 | cdGot[19], 0x000228);
-	is("and the end comes after", cdGot[22] << 24 | cdGot[25] << 16 | cdGot[26] << 8 | cdGot[27], (int) 0xaa000428);
+	is("and the end comes after", (uint32_t) cdGot[22] << 24 | cdGot[25] << 16 | cdGot[26] << 8 | cdGot[27], 0xaa000428);
 	is("how much it has", packet("25", 8), 8);
 	is("to its last sector", cdGot[2] << 8 | cdGot[3], DATA + MUSIC - 1);
 	is("three sectors", packet("28 00 00 00 00 05 00 00 03", 0x140), 3 * 2048);
@@ -1146,6 +1176,7 @@ int main(int argc, char** argv) {
 		hardDisk();
 		cdRom();
 		boxed();
+		emptyDrive();
 		speed();
 			stated();
 			sparse();
