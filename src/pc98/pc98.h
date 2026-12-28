@@ -1,0 +1,145 @@
+/* Copyright (c) 2026 Magnominus
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later */
+#ifndef ARQ_DOS_PC98_H
+#define ARQ_DOS_PC98_H
+
+// NEC's PC-9801, from the VX on: another machine than the PC, with the same processors. From NEC's technical data book for the
+// series (hardware, 1993; BIOS, 1992) and the port and memory notes of 1994 to 1997. Its ROMs are the player's own.
+//
+// Everything runs from the display's clock, a dot of the 640 by 400 picture: 848 to a line and 440 lines a frame, 56.4 a second. Nothing
+// is taken from the host's clock.
+
+#include "i8237.h"
+#include "i8253.h"
+#include "i8255.h"
+#include "i8259.h"
+#include "upd7220.h"
+#include "x86.h"
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+enum {
+	PC98_WIDTH = 640, PC98_HEIGHT = 400,
+	PC98_FRAME_CLOCKS = 848 * 440,
+	PC98_CLOCK_RATE = 21052600,
+	PC98_LOW_RAM = 640 << 10,
+	PC98_TEXT = 0xa0000, PC98_TEXT_SIZE = 0x4000, PC98_CG_WINDOW = 0xa4000,
+	PC98_SWITCHES = 0x3fe2,          // the memory switches, at the text memory's end
+	PC98_PLANE = 0x8000,
+	PC98_BIOS = 0xe8000, PC98_BIOS_SIZE = 0x18000, PC98_ITF = 0xf8000, PC98_ITF_SIZE = 0x8000,
+	PC98_FONT_SIZE = 0x46800, PC98_OWN_FONT = 2 * 128 * 32,   // the characters a program can make: rows 76h and 77h, whole ones
+	PC98_RAM_LEAST = 1 << 20, PC98_RAM_MOST = 15 << 20,
+};
+enum Pc98Processor { PC98_80386, PC98_80486, PC98_80486DX2, PC98_PROCESSORS };   // at 20, 33 and 66 MHz
+
+// The player's ROMs: the BIOS at E8000h, the self-test at F8000h that a reset starts in, and the characters
+struct Pc98Roms { uint8_t bios[PC98_BIOS_SIZE], itf[PC98_ITF_SIZE], font[PC98_FONT_SIZE]; };
+
+struct Pc98Keyboard {
+	uint64_t due;                    // when the code being sent has arrived, 0 none
+	uint8_t codes[16];               // to be sent, the first first
+	uint8_t count;
+	uint8_t latch, full;
+	uint8_t command, set;            // the 8251's: its last command, and whether its next byte is one and not the mode
+	uint8_t parameter;               // the keyboard's own command that has a byte to come
+	uint8_t down[16];                // a bit for each key held
+	uint8_t reserved[2];
+};
+// NEC's uPD4990A: 48 bits of time as BCD, shifted out and in
+struct Pc98Calendar {
+	uint64_t shift;
+	uint64_t base;                   // seconds since 1980 when the clock was at 0
+	uint8_t extended;                // the serial command's four bits
+	uint8_t port;                    // what was written last
+	uint8_t mode;
+	uint8_t reserved[5];
+};
+struct Pc98Video {
+	struct Upd7220 text, graphics;
+	uint64_t ran[2];                 // the clock each has been run to
+	uint8_t modes, modes2;           // port 68h's and 6Ah's flip-flops, a bit each
+	uint8_t shown, drawn;            // the page that is displayed, and the one the processor sees
+	uint8_t index;                   // the 16 colours' port
+	uint8_t digital[4];              // the 8 colours', two to a byte
+	uint8_t analog[16][3];           // green, red, blue
+	uint8_t charge, tile, tiles[4];  // the GRCG's mode, which of its registers is next, and those
+	uint8_t codeLow, codeHigh, codeLine;   // the character whose dots are asked for
+	uint8_t lines[6];                // the text's line counter: ports 70h to 7Ah
+	uint8_t armed, waiting;          // the vertical sync is to interrupt, and does
+	uint8_t reserved[5];
+	uint32_t frames;
+};
+
+// What a save state has besides the memory: flat, with nothing in it that points outside
+struct Pc98State {
+	uint64_t clock, frameEnd;
+	uint64_t timed;                  // the timer's own clocks so far
+	struct X86 cpu;
+	struct I8253 pit;
+	struct I8237 dma;
+	struct I8259 pics[2];
+	struct I8255 system, printer;
+	struct Pc98Keyboard keyboard;
+	struct Pc98Calendar calendar;
+	struct Pc98Video video;
+	uint32_t fraction;
+	uint8_t banks[4], bankModes[4];  // the DMA channels' address bits from 16 on
+	uint8_t windows[2];              // the memory that 80000h and A0000h show, by its bits from 16 on
+	uint8_t itf;                     // the self-test's ROM is there
+	uint8_t shadow;                  // port 53Dh
+	uint8_t nmiOn, a20, control;     // (the last is port 439h)
+	uint8_t processor;               // enum Pc98Processor
+	uint8_t back;                    // the second twelve of the switches are at the ports
+	uint8_t speed;                   // port 534h: bit 0 a slower processor
+	uint8_t reserved[6];
+};
+
+struct Pc98 {
+	struct Pc98State m;
+	uint8_t* ram;                    // from address 0 on; what is between 640 KB and 1 MB is the ROM's copy
+	uint32_t ramSize;
+	uint8_t text[PC98_TEXT_SIZE];
+	uint8_t planes[2][4][PC98_PLANE];
+	uint8_t ownFont[PC98_OWN_FONT];
+	uint8_t switches[2][12];         // ports 841Eh to 8F1Eh: the later machines' switches, which have a battery as the memory switches do
+	// The host's side, in no state
+	const struct Pc98Roms* roms;
+	uint8_t processor;               // the one it has from the next power-on
+	void (*trace)(bool write, uint16_t port, uint8_t data);   // for finding out what a program wants of the board
+	uint32_t picture[PC98_WIDTH * PC98_HEIGHT];
+};
+
+bool pc98Create(struct Pc98* pc, uint32_t ramSize, const struct Pc98Roms* roms);
+void pc98Destroy(struct Pc98* pc);
+void pc98Power(struct Pc98* pc);
+void pc98RunFrame(struct Pc98* pc);
+// A key goes down or up, between frames, by the code the machine's own keyboard gives it
+void pc98Key(struct Pc98* pc, uint8_t code, bool down);
+
+// The board's side
+void pc98BoardPower(struct Pc98* pc);
+void pc98BoardRun(struct Pc98* pc, uint64_t until);
+
+// The display's (video.c)
+void pc98VideoPower(struct Pc98* pc);
+void pc98VideoRun(struct Pc98* pc, uint64_t to);
+uint64_t pc98VideoNext(const struct Pc98* pc);
+bool pc98VideoIn(struct Pc98* pc, uint16_t port, uint8_t* data);
+bool pc98VideoOut(struct Pc98* pc, uint16_t port, uint8_t data);
+// The memory from A0000h to C0000h and E0000h to E8000h
+uint8_t pc98VideoRead(struct Pc98* pc, uint32_t address);
+void pc98VideoWrite(struct Pc98* pc, uint32_t address, uint8_t data);
+static inline bool pc98IsVideo(uint32_t at) { return at - PC98_TEXT < 0x20000 || at - 0xe0000 < PC98_PLANE; }
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

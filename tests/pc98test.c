@@ -1,0 +1,183 @@
+/* Copyright (c) 2026 Magnominus
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later */
+// The PC-98's board with a ROM of our own in place of NEC's: a few instructions that a reset starts, which set a chip up and leave what
+// they find in the memory.
+
+#include "pc98.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static struct Pc98 pc;
+static struct Pc98Roms roms;
+static unsigned bad, checks;
+static void is(const char* what, unsigned long got, unsigned long wanted) {
+	checks++;
+	if (got != wanted) {
+		bad++;
+		printf("%s: %lx, not %lx\n", what, got, wanted);
+	}
+}
+
+static uint8_t* at;
+static void bytes(const char* hex) {
+	for (; *hex; hex++) {
+		if (*hex != ' ') {
+			*at++ = (uint8_t) strtoul((char[]) { hex[0], hex[1], 0 }, NULL, 16);
+			hex++;
+		}
+	}
+}
+static void out(unsigned port, unsigned data) {
+	*at++ = 0xb0;                    // mov al, data; out port, al
+	*at++ = (uint8_t) data;
+	*at++ = 0xe6;
+	*at++ = (uint8_t) port;
+}
+static void in(unsigned port, unsigned to) {
+	*at++ = 0xe4;                    // in al, port; mov [to], al
+	*at++ = (uint8_t) port;
+	*at++ = 0xa2;
+	*at++ = (uint8_t) to;
+	*at++ = (uint8_t) (to >> 8);
+}
+static void begin(void) {
+	memset(&roms, 0, sizeof(roms));
+	memcpy(roms.itf + 0x7ff0, (uint8_t[]) { 0xea, 0, 0, 0, 0xf8 }, 5);
+	at = roms.itf;
+	bytes("fa 31c0 8ed8 8ed0 bc0070");   // cli; ds = ss = 0; sp = 7000h
+}
+static void run(unsigned frames) {
+	bytes("f4 ebfd");                // hlt; and again
+	pc98Power(&pc);
+	for (unsigned n = 0; n < frames; n++) {
+		pc98RunFrame(&pc);
+	}
+}
+
+static void memory(void) {
+	begin();
+	bytes("b85aa5 a30010");          // [1000h] = a55ah
+	bytes("b80080 8ec0 26c70600003412");   // [80000h] = 1234h
+	out(0xf2, 0);                    // address line 20
+	run(1);
+	is("low memory", pc.ram[0x1000] | pc.ram[0x1001] << 8, 0xa55a);
+	is("memory at 80000h", pc.ram[0x80000] | pc.ram[0x80001] << 8, 0x1234);
+	is("address line 20", pc.m.a20, 1);
+	is("a reset starts in the self-test", pc.m.itf, 1);
+}
+
+// The timer's 100 interrupts a second, and the display's 56
+static void interrupts(void) {
+	begin();
+	bytes("c70620000002 c70622000000 c70628002002 c7062a000000");   // vectors 8 and 10: 200h and 220h
+	bytes("c7060002ff06 c70602020011 c7060402b020 c7060602e600 c6060802cf");   // inc word [1100h]; mov al, 20h; out 0, al; iret
+	bytes("c7062002ff06 c70622020211 c7062402e664 c7062602b020 c7062802e600 c6062a02cf");   // inc word [1102h]; out 64h, al; and so on
+	out(0x00, 0x11);
+	out(0x02, 0x08);
+	out(0x02, 0x80);
+	out(0x02, 0x1d);
+	out(0x08, 0x11);
+	out(0x0a, 0x10);
+	out(0x0a, 0x07);
+	out(0x0a, 0x09);
+	out(0x0a, 0xff);
+	out(0x02, 0xfa);
+	out(0x77, 0x36);
+	out(0x71, 0x00);
+	out(0x71, 0x60);                 // 2457600 / 24576
+	static uint8_t const sync[8] = { 0x10, 0x4e, 0x07, 0x25, 0x07, 0x07, 0x90, 0x65 };   // 80 characters, 400 lines, 848 by 440 with the rest
+	out(0x62, 0x0e);
+	for (unsigned n = 0; n < 8; n++) {
+		out(0x60, sync[n]);
+	}
+	out(0x62, 0x6f);
+	out(0x64, 0);
+	bytes("fb");
+	run(113);                        // two seconds
+	unsigned const ticks = pc.ram[0x1100] | pc.ram[0x1101] << 8, frames = pc.ram[0x1102] | pc.ram[0x1103] << 8;
+	is("the timer's interrupts in two seconds", ticks >= 199 && ticks <= 201, 1);
+	is("the display's in 113 frames", frames >= 112 && frames <= 114, 1);
+	if (bad) {
+		printf("(%u and %u)\n", ticks, frames);
+	}
+}
+
+static void keyboard(void) {
+	begin();
+	bytes("e443 a802 74fa");         // until there is a code
+	in(0x41, 0x1200);
+	bytes("e443 a802 74fa");
+	in(0x41, 0x1201);
+	in(0x43, 0x1202);
+	bytes("f4 ebfd");
+	pc98Power(&pc);
+	pc98RunFrame(&pc);
+	pc98Key(&pc, 0x1c, true);
+	pc98Key(&pc, 0x1c, true);        // (held, it says nothing more)
+	pc98Key(&pc, 0x1c, false);
+	pc98RunFrame(&pc);
+	is("a key down", pc.ram[0x1200], 0x1c);
+	is("and up", pc.ram[0x1201], 0x9c);
+	is("and nothing more", pc.ram[0x1202] & 2, 0);
+}
+
+// The planes, plainly and through the GRCG
+static void planes(void) {
+	begin();
+	bytes("b800a8 8ec0");            // the blue plane
+	out(0x6a, 0x01);                 // 16 colours
+	bytes("26c606100081");
+	out(0x7c, 0xc0);                 // the tiles where the processor's bits are
+	out(0x7e, 0xff);
+	out(0x7e, 0x00);
+	out(0x7e, 0xf0);
+	out(0x7e, 0x0f);
+	bytes("26c60620003c");
+	out(0x7c, 0x80);                 // and compared with them
+	bytes("26a02000 a20013");
+	out(0x7c, 0x00);
+	bytes("26a02000 a20113");
+	run(1);
+	is("a plane", pc.planes[0][0][0x10], 0x81);
+	is("the GRCG's first plane", pc.planes[0][0][0x20], 0x3c);
+	is("its second", pc.planes[0][1][0x20], 0x00);
+	is("its third", pc.planes[0][2][0x20], 0x30);
+	is("its fourth", pc.planes[0][3][0x20], 0x0c);
+	is("compared", pc.ram[0x1300], 0x3c);
+	is("read plainly", pc.ram[0x1301], 0x3c);
+}
+
+// The switches of both kinds are kept, and the memory's are locked
+static void kept(void) {
+	begin();
+	bytes("ba1e84 b05a ee");         // out 841Eh, 5ah
+	bytes("b800a0 8ec0 26c606e23f77");   // locked
+	out(0x68, 0x0d);
+	bytes("26c606e63f66");
+	run(1);
+	is("the setup's switches", pc.switches[0][0], 0x5a);
+	is("a memory switch, locked", pc.text[0x3fe2], 0);
+	is("and unlocked", pc.text[0x3fe6], 0x66);
+	pc98Power(&pc);
+	is("after a restart", pc.switches[0][0] << 8 | pc.text[0x3fe6], 0x5a66);
+}
+
+int main(void) {
+	if (!pc98Create(&pc, 4 << 20, &roms)) {
+		return 1;
+	}
+	for (pc.processor = 0; pc.processor < PC98_PROCESSORS; pc.processor++) {
+		memory();
+		interrupts();
+		keyboard();
+		planes();
+		kept();
+		memset(pc.text, 0, sizeof(pc.text));
+	}
+	pc98Destroy(&pc);
+	printf("%u checks, %u wrong\n", checks, bad);
+	return bad != 0;
+}

@@ -1,0 +1,347 @@
+/* Copyright (c) 2026 Magnominus
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later */
+// The PC-98's display: a graphics display controller for the text and one for the dots, the characters' ROM, the colours, and the GRCG
+// that stands between the processor and the four planes.
+
+#include "pc98.h"
+
+#include <string.h>
+
+// Port 68h's flip-flops and 6Ah's, by their numbers
+enum { SIMPLE = 1, MONO = 2, WIDE = 4, TALL = 8, HIDES_ODD = 16, DOTS = 32, UNLOCKED = 64, ON = 128 };
+enum { SIXTEEN = 1 };
+enum { SHOWN = 1, BLINKS = 2, REVERSED = 4, UNDER = 8, BESIDE = 16 };   // the text's attributes; the colour is above
+enum { TEXT_CLOCK = 4 };             // dots to one of the controller's: two of them to a character of eight dots
+
+void pc98VideoPower(struct Pc98* pc) {
+	struct Pc98Video* const v = &pc->m.video;
+	upd7220Power(&v->text);
+	upd7220Power(&v->graphics);
+	v->modes = TALL;
+	v->digital[0] = 0x37;
+	v->digital[1] = 0x15;
+	v->digital[2] = 0x26;
+	v->digital[3] = 0x04;
+}
+
+// --- What a character looks like
+
+// Its dots in one line, from the code as the text memory has it: the first byte is the character's own, or the row of a two-byte one
+static uint8_t dots(const struct Pc98* pc, unsigned low, unsigned high, unsigned line, bool right) {
+	uint8_t const* const font = pc->roms->font;
+	if (line >= 16) {
+		return 0;
+	}
+	if (!high) {
+		return font[0x800 + low * 16 + line];
+	}
+	unsigned const row = low & 0x7f, column = high & 0x7f;
+	if (row >= 0x56 && row <= 0x57) {
+		return pc->ownFont[((row - 0x56) * 128 + column) * 32 + (right ? 16 : 0) + line];
+	}
+	if (row < 1 || row > 92 || column >= 96) {
+		return 0;
+	}
+	return font[0x1800 + ((row - 1) * 96 + column) * 32 + (right ? 16 : 0) + line];
+}
+
+// --- The picture
+
+static uint32_t digital(unsigned color) {
+	return (color & 4 ? 0x00ff00u : 0) | (color & 2 ? 0xff0000u : 0) | (color & 1 ? 0x0000ffu : 0);
+}
+static uint32_t colorOf(const struct Pc98Video* v, unsigned color) {
+	if (v->modes2 & SIXTEEN) {
+		uint8_t const* const c = v->analog[color & 15];
+		return (uint32_t) (c[1] * 17) << 16 | (uint32_t) (c[0] * 17) << 8 | (uint32_t) (c[2] * 17);
+	}
+	static uint8_t const pairs[4] = { 3, 1, 2, 0 };   // (ports A8h to AEh: colours 3 and 7, 1 and 5, 2 and 6, 0 and 4)
+	uint8_t const two = v->digital[pairs[color & 3]];
+	return digital(color & 4 ? two : two >> 4);
+}
+
+static void drawLine(struct Pc98* pc, unsigned y) {
+	struct Pc98Video const* const v = &pc->m.video;
+	uint32_t* const out = pc->picture + y * PC98_WIDTH;
+	memset(out, 0, PC98_WIDTH * 4);
+	if (!(v->modes & ON)) {
+		return;
+	}
+	if (v->graphics.shown) {
+		struct Upd7220Line const line = upd7220Line(&v->graphics, y);
+		if (line.shown && !(v->modes & HIDES_ODD && y & 1)) {
+			uint32_t colors[16];
+			for (unsigned n = 0; n < 16; n++) {
+				colors[n] = colorOf(v, n);
+			}
+			uint8_t const (*const planes)[PC98_PLANE] = pc->planes[v->shown];
+			bool const four = v->modes2 & SIXTEEN;
+			for (unsigned x = 0; x < 80; x++) {
+				unsigned const at = (line.place * 2 + x) & (PC98_PLANE - 1);
+				unsigned const b = planes[0][at], r = planes[1][at], g = planes[2][at], i = four ? planes[3][at] : 0;
+				for (unsigned n = 0; n < 8; n++) {
+					unsigned const s = 7 - n;
+					out[x * 8 + n] = colors[(b >> s & 1) | (r >> s & 1) << 1 | (g >> s & 1) << 2 | (i >> s & 1) << 3];
+				}
+			}
+		}
+	}
+	if (!v->text.shown) {
+		return;
+	}
+	struct Upd7220Line const line = upd7220Line(&v->text, y);
+	if (!line.shown) {
+		return;
+	}
+	bool const wide = v->modes & WIDE;
+	uint8_t const* const cursor = v->text.cursor;
+	bool const slow = v->frames & 32;   // (blinking text is off for a quarter of the time)
+	for (unsigned x = 0; x < 80; x += wide ? 2 : 1) {
+		unsigned const place = (line.place + x) & 0xfff;
+		uint8_t const* const cell = pc->text + place * 2;
+		uint8_t const how = pc->text[0x2000 + place * 2];
+		unsigned bits = 0;
+		if (how & SHOWN && !(how & BLINKS && slow && v->frames & 16)) {
+			bits = dots(pc, cell[0], cell[1], line.scan, cell[1] & 0x80);
+			if (how & UNDER && line.scan == v->lines[1]) {
+				bits = 0xff;
+			}
+			if (how & BESIDE && !(v->modes & SIMPLE)) {
+				bits |= 0x08;
+			}
+			if (how & REVERSED) {
+				bits ^= 0xff;
+			}
+		}
+		if (cursor[0] & 0x80 && place == (v->text.place & 0xfff) && line.scan >= (cursor[1] & 31) && line.scan <= cursor[2] >> 3 &&
+				(cursor[1] & 0x20 || !(v->frames & 16))) {
+			bits ^= 0xff;
+		}
+		if (!bits) {
+			continue;
+		}
+		uint32_t const color = digital(how >> 5);
+		for (unsigned n = 0; n < (wide ? 16 : 8); n++) {
+			if (bits >> (7 - (wide ? n / 2 : n)) & 1) {
+				out[x * 8 + n] = color;
+			}
+		}
+	}
+}
+
+// --- The planes. The graphics controller's words are changed through the GRCG as well
+
+static uint16_t draw(void* on, uint32_t place, uint16_t mask, uint16_t pattern, enum Upd7220Logic logic, bool reads) {
+	struct Pc98* const pc = on;
+	struct Pc98Video* const v = &pc->m.video;
+	// (Its planes are 16 K words apart: blue, red, green and the fourth at 4000h, 8000h, C000h and 0)
+	unsigned const plane = ((place >> 14) + 3) & 3, at = (place & 0x3fff) * 2;
+	uint8_t* const p = pc->planes[v->drawn][plane] + at;
+	uint16_t const was = (uint16_t) (p[0] | p[1] << 8);
+	if (reads) {
+		return was;
+	}
+	if (v->charge & 0x80) {
+		uint16_t const bits = v->charge & 0x40 ? (uint16_t) (mask & pattern) : 0xffff;
+		for (unsigned n = 0; n < 4; n++) {
+			if (!(v->charge >> n & 1)) {
+				uint8_t* const q = pc->planes[v->drawn][n] + at;
+				q[0] = (uint8_t) ((q[0] & ~bits) | (v->tiles[n] & bits));
+				q[1] = (uint8_t) ((q[1] & ~(bits >> 8)) | (v->tiles[n] & bits >> 8));
+			}
+		}
+		return was;
+	}
+	uint16_t const is = upd7220Change(was, mask, pattern, logic);
+	p[0] = (uint8_t) is;
+	p[1] = (uint8_t) (is >> 8);
+	return was;
+}
+static uint16_t drawText(void* on, uint32_t place, uint16_t mask, uint16_t pattern, enum Upd7220Logic logic, bool reads) {
+	struct Pc98* const pc = on;
+	uint8_t* const p = pc->text + (place & 0x1fff) * 2;
+	uint16_t const was = (uint16_t) (p[0] | p[1] << 8);
+	if (!reads && (place & 0x1fff) * 2 < PC98_SWITCHES) {
+		uint16_t const is = upd7220Change(was, mask, pattern, logic);
+		p[0] = (uint8_t) is;
+		p[1] = (uint8_t) (is >> 8);
+	}
+	return was;
+}
+
+// The dots' controller has a word of 16 dots where the text's has a character, or two of its words with the clock of 5 MHz
+static unsigned graphicsClock(const struct Pc98* pc) { return pc->m.video.graphics.across > 60 ? 4 : 8; }
+
+void pc98VideoRun(struct Pc98* pc, uint64_t to) {
+	struct Pc98Video* const v = &pc->m.video;
+	while (v->ran[0] < to) {
+		uint32_t const next = upd7220Next(&v->text), line = v->text.line;
+		uint64_t const room = (to - v->ran[0]) / TEXT_CLOCK;
+		if (!room) {
+			break;
+		}
+		if (next == UINT32_MAX) {
+			upd7220Run(&v->text, (uint32_t) room, drawText, pc);
+			v->ran[0] += room * TEXT_CLOCK;
+			break;
+		}
+		uint32_t const clocks = room < next ? (uint32_t) room : next;
+		bool const was = upd7220InSync(&v->text);
+		upd7220Run(&v->text, clocks, drawText, pc);
+		v->ran[0] += (uint64_t) clocks * TEXT_CLOCK;
+		if (clocks == next) {
+			if (line < PC98_HEIGHT && line < v->text.down) {
+				drawLine(pc, line);
+			}
+			if (!was && upd7220InSync(&v->text)) {
+				v->frames++;
+				upd7220Follow(&v->graphics);
+				if (v->armed) {
+					v->armed = 0;
+					v->waiting = 1;
+				}
+			}
+		}
+	}
+	unsigned const each = graphicsClock(pc);
+	if (to > v->ran[1]) {
+		uint32_t const clocks = (uint32_t) ((to - v->ran[1]) / each);
+		upd7220Run(&v->graphics, clocks, draw, pc);
+		v->ran[1] += (uint64_t) clocks * each;
+	}
+}
+
+uint64_t pc98VideoNext(const struct Pc98* pc) {
+	uint32_t const next = upd7220Next(&pc->m.video.text);
+	return next == UINT32_MAX ? UINT64_MAX : pc->m.video.ran[0] + (uint64_t) next * TEXT_CLOCK;
+}
+
+// --- The processor's side
+
+static int planeOf(uint32_t address) {
+	return address >= 0xe0000 ? 3 : address >= 0xb8000 ? 2 : address >= 0xb0000 ? 1 : address >= 0xa8000 ? 0 : -1;
+}
+
+uint8_t pc98VideoRead(struct Pc98* pc, uint32_t address) {
+	struct Pc98Video const* const v = &pc->m.video;
+	int const plane = planeOf(address);
+	if (plane >= 0) {
+		unsigned const at = address & (PC98_PLANE - 1);
+		if ((v->charge & 0xc0) == 0x80) {
+			unsigned differ = 0;
+			for (unsigned n = 0; n < 4; n++) {
+				if (!(v->charge >> n & 1)) {
+					differ |= pc->planes[v->drawn][n][at] ^ v->tiles[n];
+				}
+			}
+			return (uint8_t) ~differ;
+		}
+		return plane == 3 && !(v->modes2 & SIXTEEN) ? 0xff : pc->planes[v->drawn][plane][at];
+	}
+	if (address < PC98_CG_WINDOW) {
+		unsigned const at = address - PC98_TEXT;
+		return at & 1 && at >= 0x2000 && at < PC98_SWITCHES ? 0xff : pc->text[at];   // (the attributes are bytes at even addresses)
+	}
+	// The window on the character: its lines at the odd addresses, of the half the port says
+	return address < PC98_CG_WINDOW + 0x1000 && address & 1 ? dots(pc, v->codeLow, v->codeHigh, address >> 1 & 15, !(v->codeLine & 0x20)) : 0xff;
+}
+
+static void ownWrite(struct Pc98* pc, unsigned line, uint8_t data) {
+	struct Pc98Video const* const v = &pc->m.video;
+	unsigned const row = v->codeLow & 0x7f, column = v->codeHigh & 0x7f;
+	if (row >= 0x56 && row <= 0x57) {
+		pc->ownFont[((row - 0x56) * 128 + column) * 32 + (v->codeLine & 0x20 ? 0 : 16) + (line & 15)] = data;
+	}
+}
+
+void pc98VideoWrite(struct Pc98* pc, uint32_t address, uint8_t data) {
+	struct Pc98Video const* const v = &pc->m.video;
+	int const plane = planeOf(address);
+	if (plane >= 0) {
+		unsigned const at = address & (PC98_PLANE - 1);
+		if (v->charge & 0x80) {
+			uint8_t const bits = v->charge & 0x40 ? data : 0xff;
+			for (unsigned n = 0; n < 4; n++) {
+				if (!(v->charge >> n & 1)) {
+					uint8_t* const p = pc->planes[v->drawn][n] + at;
+					*p = (uint8_t) ((*p & ~bits) | (v->tiles[n] & bits));
+				}
+			}
+		} else if (plane < 3 || v->modes2 & SIXTEEN) {
+			pc->planes[v->drawn][plane][at] = data;
+		}
+		return;
+	}
+	if (address < PC98_CG_WINDOW) {
+		unsigned const at = address - PC98_TEXT;
+		if (at < PC98_SWITCHES || v->modes & UNLOCKED) {
+			pc->text[at] = data;
+		}
+	} else if (address < PC98_CG_WINDOW + 0x1000 && address & 1) {
+		ownWrite(pc, address >> 1 & 15, data);
+	}
+}
+
+bool pc98VideoIn(struct Pc98* pc, uint16_t port, uint8_t* data) {
+	struct Pc98Video* const v = &pc->m.video;
+	switch (port) {
+	case 0x60: *data = upd7220Status(&v->text); return true;
+	case 0x62: *data = upd7220Read(&v->text); return true;
+	case 0xa0: *data = upd7220Status(&v->graphics); return true;
+	case 0xa2: *data = upd7220Read(&v->graphics); return true;
+	case 0xa4: *data = v->shown; return true;
+	case 0xa6: *data = v->drawn; return true;
+	case 0xa9: *data = dots(pc, v->codeLow, v->codeHigh, v->codeLine & 31, !(v->codeLine & 0x20)); return true;
+	case 0xa8: *data = v->index; return true;
+	case 0xaa: case 0xac: case 0xae: *data = v->analog[v->index][(port - 0xaa) >> 1]; return true;
+	default: return false;
+	}
+}
+
+bool pc98VideoOut(struct Pc98* pc, uint16_t port, uint8_t data) {
+	struct Pc98Video* const v = &pc->m.video;
+	switch (port) {
+	case 0x60: case 0x62: upd7220Write(&v->text, port & 2, data); return true;
+	case 0xa0: case 0xa2: upd7220Write(&v->graphics, port & 2, data); return true;
+	case 0x64:
+		v->armed = 1;
+		v->waiting = 0;
+		return true;
+	case 0x68:
+		if (data < 16) {
+			v->modes = (uint8_t) ((v->modes & ~(1u << (data >> 1))) | (data & 1u) << (data >> 1));
+		}
+		return true;
+	case 0x6a:
+		if (data < 16) {
+			v->modes2 = (uint8_t) ((v->modes2 & ~(1u << (data >> 1))) | (data & 1u) << (data >> 1));
+		}
+		return true;
+	case 0x70: case 0x72: case 0x74: case 0x76: case 0x78: case 0x7a: v->lines[(port - 0x70) >> 1] = data; return true;
+	case 0x7c:
+		v->charge = data;
+		v->tile = 0;
+		return true;
+	case 0x7e:
+		v->tiles[v->tile] = data;
+		v->tile = (v->tile + 1) & 3;
+		return true;
+	case 0xa1: v->codeHigh = data; return true;
+	case 0xa3: v->codeLow = data; return true;
+	case 0xa5: v->codeLine = data; return true;
+	case 0xa9: ownWrite(pc, v->codeLine & 31, data); return true;
+	case 0xa4: v->shown = data & 1; return true;
+	case 0xa6: v->drawn = data & 1; return true;
+	case 0xa8: case 0xaa: case 0xac: case 0xae:
+		if (!(v->modes2 & SIXTEEN)) {
+			v->digital[(port - 0xa8) >> 1] = data;
+		} else if (port == 0xa8) {
+			v->index = data & 15;
+		} else {
+			v->analog[v->index][(port - 0xaa) >> 1] = data & 15;
+		}
+		return true;
+	default: return false;
+	}
+}

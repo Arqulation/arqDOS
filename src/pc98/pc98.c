@@ -1,0 +1,47 @@
+/* Copyright (c) 2026 Magnominus
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later */
+#include "pc98.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+bool pc98Create(struct Pc98* pc, uint32_t ramSize, const struct Pc98Roms* roms) {
+	*pc = (struct Pc98) { .ramSize = ramSize, .roms = roms };
+	pc->ram = calloc(1, ramSize);
+	return pc->ram;
+}
+
+void pc98Destroy(struct Pc98* pc) {
+	free(pc->ram);
+	pc->ram = NULL;
+}
+
+// (The memory switches have a battery, and so have the characters that a program can make: the self-test keeps a mark of its own there)
+void pc98Power(struct Pc98* pc) {
+	uint8_t switches[PC98_TEXT_SIZE - PC98_SWITCHES];
+	memcpy(switches, pc->text + PC98_SWITCHES, sizeof(switches));
+	memset(pc->ram, 0, pc->ramSize);
+	memset(pc->text, 0, sizeof(pc->text));
+	memset(pc->planes, 0, sizeof(pc->planes));
+	memcpy(pc->text + PC98_SWITCHES, switches, sizeof(switches));
+	pc->m = (struct Pc98State) { .processor = pc->processor, .frameEnd = PC98_FRAME_CLOCKS };
+	pc98BoardPower(pc);
+	pc98VideoPower(pc);
+}
+
+void pc98RunFrame(struct Pc98* pc) {
+	pc98BoardRun(pc, pc->m.frameEnd);
+	pc->m.frameEnd += PC98_FRAME_CLOCKS;
+}
+
+void pc98Key(struct Pc98* pc, uint8_t code, bool down) {
+	struct Pc98Keyboard* const k = &pc->m.keyboard;
+	code &= 0x7f;
+	uint8_t const bit = (uint8_t) (1u << (code & 7));
+	if (!(k->down[code >> 3] & bit) == !down || k->count == sizeof(k->codes)) {
+		return;
+	}
+	k->down[code >> 3] ^= bit;
+	k->codes[k->count++] = (uint8_t) (code | (down ? 0 : 0x80));
+}

@@ -1,0 +1,462 @@
+/* Copyright (c) 2026 Magnominus
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later */
+// The PC-98's board: the processor, its memory with what can be put in the places of it, two interrupt controllers, the timer, the DMA
+// controller, the keyboard's serial chip, the calendar and the system's ports.
+
+#include "pc98.h"
+
+#include <string.h>
+
+enum {
+	FRACTIONS = 1000,                // of the display's clock, that the processor's are counted in
+	TIMER_UP = 12288, TIMER_DOWN = 105263,   // the timer's 2.4576 MHz to the display's 21.0526
+	CODE_TIME = 12100,               // eleven bits at 19,200 a second
+	SLOW = 4,                        // the bus's own clocks for a port or the display's memory
+	SELF_TEST = 210526,              // how long after its reset the keyboard has nothing to say
+};
+// Its clock in those fractions, how many of them to one of the bus's, and what it says it is
+static struct { uint16_t clock; uint8_t times, model; uint16_t is; } const kinds[PC98_PROCESSORS] = {
+	[PC98_80386] = { 1071, 2, X86_386, 0x0308 },
+	[PC98_80486] = { 635, 3, X86_486, 0x0404 },
+	[PC98_80486DX2] = { 318, 6, X86_486, 0x0432 },
+};
+
+static struct X86 cpu;
+static struct Pc98* on;
+static uint64_t now, due, ending;
+static uint32_t fraction, clocksTo, lines, slow;
+static uint32_t lowTop;              // up to where the memory is plain
+
+static void catchUp(void);
+static uint8_t in(uint16_t port);
+static void out(uint16_t port, uint8_t data);
+static uint8_t acknowledge(void);
+static void resetProcessor(void);
+
+static inline void spend(unsigned clocks) {
+	fraction += clocks * clocksTo;
+	now += fraction / FRACTIONS;
+	fraction %= FRACTIONS;
+	if (__builtin_expect(now >= due, 0)) {
+		catchUp();
+	}
+}
+
+static inline bool isRam(uint32_t at) { return at < lowTop - 3 || (at >= 1 << 20 && at < on->ramSize - 3); }
+
+// Where an address of the first megabyte has RAM: UINT32_MAX where it doesn't
+static uint32_t ramAt(uint32_t at, bool writes) {
+	struct Pc98State const* const m = &on->m;
+	if (at >= 1 << 20) {
+		return at < on->ramSize ? at : UINT32_MAX;
+	}
+	if (at < 0x80000) {
+		return at;
+	}
+	if (at < PC98_TEXT) {
+		uint32_t const to = (uint32_t) (m->windows[0] & 0xfe) << 16 | (at & 0x1ffff);
+		return to >= 0x80000 && to < on->ramSize ? to : UINT32_MAX;
+	}
+	if (at < 0xc0000) {
+		uint32_t const to = (uint32_t) (m->windows[1] & 0xfe) << 16 | (at & 0x1ffff);
+		return to >= 1 << 20 && to < on->ramSize ? to : UINT32_MAX;
+	}
+	(void) writes;
+	return at >= PC98_BIOS && m->shadow & 2 && !(m->itf && at >= PC98_ITF) ? at : UINT32_MAX;
+}
+
+static uint8_t slowRead(uint32_t at) {
+	uint32_t const ram = ramAt(at, false);
+	if (ram != UINT32_MAX) {
+		return on->ram[ram];
+	}
+	if (at >= 1 << 20) {
+		return 0xff;
+	}
+	if (pc98IsVideo(at)) {
+		spend(slow);
+		pc98VideoRun(on, now);
+		return pc98VideoRead(on, at);
+	}
+	if (at >= PC98_ITF && on->m.itf) {
+		return on->roms->itf[at - PC98_ITF];
+	}
+	return at >= PC98_BIOS ? on->roms->bios[at - PC98_BIOS] : 0xff;
+}
+static void slowWrite(uint32_t at, uint8_t data) {
+	uint32_t const ram = ramAt(at, true);
+	if (ram != UINT32_MAX) {
+		on->ram[ram] = data;
+	} else if (at < 1 << 20 && pc98IsVideo(at)) {
+		spend(slow);
+		pc98VideoRun(on, now);
+		pc98VideoWrite(on, at, data);
+	}
+}
+static inline uint32_t memoryRead(uint32_t at, unsigned n) {
+	uint32_t const place = at & lines;
+	uint32_t data = 0;
+	if (__builtin_expect(isRam(place), 1)) {
+		memcpy(&data, on->ram + place, n);
+		return data;
+	}
+	for (unsigned i = 0; i < n; i++) {
+		data |= (uint32_t) slowRead((at + i) & lines) << 8 * i;
+	}
+	return data;
+}
+static inline void memoryWrite(uint32_t at, unsigned n, uint32_t data) {
+	uint32_t const place = at & lines;
+	if (__builtin_expect(isRam(place), 1)) {
+		memcpy(on->ram + place, &data, n);
+		return;
+	}
+	for (unsigned i = 0; i < n; i++) {
+		slowWrite((at + i) & lines, (uint8_t) (data >> 8 * i));
+	}
+}
+static uint32_t ins(uint16_t port, unsigned n) {
+	uint32_t data = 0;
+	for (unsigned i = 0; i < n; i++) {
+		spend(slow);
+		data |= (uint32_t) in((uint16_t) (port + i)) << 8 * i;
+	}
+	return data;
+}
+static void outs(uint16_t port, unsigned n, uint32_t data) {
+	for (unsigned i = 0; i < n; i++) {
+		spend(slow);
+		out((uint16_t) (port + i), (uint8_t) (data >> 8 * i));
+	}
+}
+// Halted, nothing happens before the next thing due
+static void doze(void) {
+	if (cpu.shut) {
+		resetProcessor();
+		return;
+	}
+	uint64_t const end = due < ending ? due : ending;
+	if (end > now) {
+		now = end;
+		fraction = 0;
+	}
+	if (now >= due) {
+		catchUp();
+	}
+}
+
+#define x86 cpu
+#define X86P_READ8(at) memoryRead(at, 1)
+#define X86P_READ16(at) memoryRead(at, 2)
+#define X86P_READ32(at) memoryRead(at, 4)
+#define X86P_WRITE8(at, data) memoryWrite(at, 1, data)
+#define X86P_WRITE16(at, data) memoryWrite(at, 2, data)
+#define X86P_WRITE32(at, data) memoryWrite(at, 4, data)
+#define X86P_IN8(port) ((uint8_t) ins(port, 1))
+#define X86P_IN16(port) ((uint16_t) ins(port, 2))
+#define X86P_IN32(port) ins(port, 4)
+#define X86P_OUT8(port, data) outs(port, 1, data)
+#define X86P_OUT16(port, data) outs(port, 2, data)
+#define X86P_OUT32(port, data) outs(port, 4, data)
+#define X86P_SPEND(clocks) spend(clocks)
+#define X86P_DOZE() doze()
+#define X86P_MORE (now < ending)
+#define X86P_ACKNOWLEDGE() acknowledge()
+#define X86P_ERROR() 0x16
+#define X86P_TIME() ((now * FRACTIONS + fraction) / clocksTo)
+#include "x86p.inc"
+#include "x86e.inc"
+#undef x86
+
+static void gates(void) {
+	struct Pc98State const* const m = &on->m;
+	lines = 0xffffffff & ~(m->a20 ? 0u : 1u << 20);
+	lowTop = (m->windows[0] & 0xfe) == 8 ? PC98_LOW_RAM : 0x80000;
+}
+static void resetProcessor(void) {
+	struct Pc98State* const m = &on->m;
+	x86ePower((enum X86Model) kinds[m->processor].model);
+	cpu.r[X86_DX] = kinds[m->processor].is;
+	cpu.cr0 = X86_ET;
+	cpu.base[X86_CS] = 0xf0000;      // (the ROM is only at the end of the first megabyte)
+	cpu.irq = i8259Output(&m->pics[0]);
+	m->itf = 1;
+	m->a20 = 0;
+	gates();
+}
+
+// --- Interrupts
+
+static void interrupts(struct Pc98State* m) {
+	i8259Line(&m->pics[0], 0, m->pit.counters[0].out);
+	i8259Line(&m->pics[0], 1, m->keyboard.full);
+	i8259Line(&m->pics[0], 2, m->video.waiting);
+	i8259Line(&m->pics[0], 7, i8259Output(&m->pics[1]));
+	cpu.irq = i8259Output(&m->pics[0]);
+}
+static uint8_t acknowledge(void) {
+	struct Pc98State* const m = &on->m;
+	catchUp();
+	unsigned const level = i8259Acknowledge(&m->pics[0]);
+	uint8_t vector = i8259Vector(&m->pics[0], level);
+	if (level == 7 && m->pics[0].isr & 0x80 && m->pics[0].icw3 & 0x80) {
+		vector = i8259Vector(&m->pics[1], i8259Acknowledge(&m->pics[1]));
+	}
+	interrupts(m);
+	return vector;
+}
+
+// --- The keyboard: codes one after the other, each when the last has been read
+
+static void keyboardRun(struct Pc98State* m) {
+	struct Pc98Keyboard* const k = &m->keyboard;
+	if (k->due && now >= k->due) {
+		k->due = 0;
+		k->latch = k->codes[0];
+		k->full = 1;
+		memmove(k->codes, k->codes + 1, --k->count);
+	}
+	if (!k->due && !k->full && k->count && !(k->command & 0x20)) {
+		k->due = now + CODE_TIME;
+	}
+}
+static void keyboardSay(struct Pc98Keyboard* k, uint8_t code) {
+	if (k->count < sizeof(k->codes)) {
+		k->codes[k->count++] = code;
+	}
+}
+static void keyboardTold(struct Pc98Keyboard* k, uint8_t data) {
+	if (k->parameter) {
+		k->parameter = 0;
+		keyboardSay(k, 0xfa);
+		return;
+	}
+	switch (data) {
+	case 0x95: case 0x9c: case 0x9d:
+		k->parameter = data;
+		keyboardSay(k, 0xfa);
+		break;
+	case 0x9f:
+		keyboardSay(k, 0xfa);
+		keyboardSay(k, 0xa0);
+		keyboardSay(k, 0x80);
+		break;
+	default: keyboardSay(k, 0xfc); break;
+	}
+}
+
+// --- The calendar: a command at the strobe's rise, a bit at the clock's
+
+static uint8_t bcd(unsigned n) { return (uint8_t) (n / 10 << 4 | n % 10); }
+static uint64_t calendarNow(const struct Pc98Calendar* c) {
+	static uint8_t const lengths[12] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
+	uint64_t const seconds = c->base + now / PC98_CLOCK_RATE;
+	unsigned days = (unsigned) (seconds / 86400), year = 80, month = 0;
+	unsigned const weekday = (days + 2) % 7, time = (unsigned) (seconds % 86400);   // (1980 began on a Tuesday)
+	for (; days >= (year % 4 ? 365u : 366u); year++) {
+		days -= year % 4 ? 365 : 366;
+	}
+	for (; days >= lengths[month] + (month == 1 && year % 4 == 0 ? 1u : 0u); month++) {
+		days -= lengths[month] + (month == 1 && year % 4 == 0 ? 1u : 0u);
+	}
+	return (uint64_t) bcd(year % 100) << 40 | (uint64_t) ((month + 1) << 4 | weekday) << 32 | (uint64_t) bcd(days + 1) << 24 |
+		(uint64_t) bcd(time / 3600) << 16 | (uint64_t) bcd(time / 60 % 60) << 8 | bcd(time % 60);
+}
+static void calendarOut(struct Pc98Calendar* c, uint8_t data) {
+	uint8_t const up = data & ~c->port;
+	c->port = data;
+	if (up & 8) {
+		unsigned const command = (data & 7) == 7 ? c->extended & 15 : data & 7;
+		if (command == 3) {
+			c->shift = calendarNow(c);
+		}
+		c->mode = (uint8_t) command;
+	}
+	if (up & 16) {
+		c->extended = (uint8_t) (c->extended >> 1 | (data & 32 ? 8 : 0));
+		if (c->mode == 1) {
+			c->shift = c->shift >> 1 | (uint64_t) (data >> 5 & 1) << 47;
+		}
+	}
+}
+
+// --- The ports
+
+static void catchUp(void) {
+	struct Pc98State* const m = &on->m;
+	uint64_t const timed = now * TIMER_UP / TIMER_DOWN;
+	for (unsigned n = 0; n < 3; n++) {
+		i8253Run(&m->pit, n, (uint32_t) (timed - m->timed));
+	}
+	m->timed = timed;
+	pc98VideoRun(on, now);
+	keyboardRun(m);
+	interrupts(m);
+	uint32_t const next = i8253Next(&m->pit, 0);
+	due = next == UINT32_MAX ? UINT64_MAX : ((timed + next) * TIMER_DOWN + TIMER_UP - 1) / TIMER_UP;
+	uint64_t const line = pc98VideoNext(on);
+	due = line < due ? line : due;
+	due = m->keyboard.due && m->keyboard.due < due ? m->keyboard.due : due;
+}
+
+enum { HIGH_RESOLUTION = 8 };        // the display's switch, at port 33h
+
+// Port 31h: the switches that were real ones once, from those the setup keeps at 851Eh and 871Eh
+static uint8_t switches(void) {
+	uint8_t const* const s = on->switches[0];
+	return (uint8_t) ((s[1] & 0xef) | (s[3] & 0x20) >> 1);
+}
+static bool isSwitch(uint16_t port) { return (port & 0xff) == 0x1e && port >= 0x841e && port <= 0x8f1e; }
+
+static uint8_t inNow(uint16_t port) {
+	struct Pc98State* const m = &on->m;
+	uint8_t data;
+	if (pc98VideoIn(on, port, &data)) {
+		return data;
+	}
+	if (port < 0x20 && port & 1) {
+		return i8237Read(&m->dma, port >> 1);
+	}
+	if (isSwitch(port)) {
+		return on->switches[m->back][(port >> 8) - 0x84];
+	}
+	switch (port) {
+	case 0x00: case 0x02: return i8259Read(&m->pics[0], port >> 1);
+	case 0x08: case 0x0a: return i8259Read(&m->pics[1], port >> 1 & 1);
+	case 0x30: return 0xff;
+	case 0x32: return 0x05;          // (the serial port's chip: nothing comes, and what is sent is gone)
+	case 0x31: return i8255Read(&m->system, 0, switches());
+	case 0x33: return i8255Read(&m->system, 1, (uint8_t) (0xe0 | HIGH_RESOLUTION | (m->calendar.shift & 1)));
+	case 0x35: return i8255Read(&m->system, 2, 0xff);
+	case 0x40: return i8255Read(&m->printer, 0, 0xff);
+	case 0x42: return i8255Read(&m->printer, 1, 0x94);   // (of the later kind, with a 10 MHz bus, no plasma display, the extended graphics, a printer that isn't busy)
+	case 0x44: return i8255Read(&m->printer, 2, 0xff);
+	case 0x41:
+		m->keyboard.full = 0;
+		return m->keyboard.latch;
+	case 0x43: return (uint8_t) (0x85 | m->keyboard.full << 1);
+	case 0x71: case 0x73: case 0x75: case 0x3fd9: case 0x3fdb: case 0x3fdd: return i8253Read(&m->pit, (port >> 1) & 3);
+	case 0xf0: return 0xf5;          // (no disks inside, the normal refresh, not the V30)
+	case 0xf2: return (uint8_t) (0xfe | !m->a20);
+	case 0xf6: return (uint8_t) (0xfc | m->nmiOn << 1 | !m->a20);
+	case 0x439: return m->control;
+	case 0x534: return (uint8_t) (0x80 | m->speed);
+	default: return 0xff;
+	}
+}
+static uint8_t in(uint16_t port) {
+	catchUp();
+	uint8_t const data = inNow(port);
+	if (__builtin_expect(on->trace != NULL, 0)) {
+		on->trace(false, port, data);
+	}
+	catchUp();
+	return data;
+}
+
+static void out(uint16_t port, uint8_t data) {
+	struct Pc98State* const m = &on->m;
+	catchUp();
+	if (__builtin_expect(on->trace != NULL, 0)) {
+		on->trace(true, port, data);
+	}
+	if (pc98VideoOut(on, port, data)) {
+		catchUp();
+		return;
+	}
+	if (port < 0x20 && port & 1) {
+		i8237Write(&m->dma, port >> 1, data);
+		return;
+	}
+	if (isSwitch(port)) {
+		on->switches[m->back][(port >> 8) - 0x84] = data;
+		return;
+	}
+	switch (port) {
+	case 0x00: case 0x02: i8259Write(&m->pics[0], port >> 1, data); break;
+	case 0x08: case 0x0a: i8259Write(&m->pics[1], port >> 1 & 1, data); break;
+	case 0x20: calendarOut(&m->calendar, data); break;
+	case 0x21: case 0x23: case 0x25: case 0x27: m->banks[((port - 0x21) / 2 + 1) & 3] = data; break;
+	case 0x29: m->bankModes[data & 3] = data >> 2 & 3; break;
+	case 0x31: case 0x33: case 0x35: case 0x37: i8255Write(&m->system, (port - 0x31) >> 1, data); break;
+	case 0x40: case 0x42: case 0x44: case 0x46: i8255Write(&m->printer, (port - 0x40) >> 1, data); break;
+	case 0x41: keyboardTold(&m->keyboard, data); break;
+	case 0x43:
+		// (After a reset comes the mode, and then commands)
+		if (!m->keyboard.set) {
+			m->keyboard.set = 1;
+		} else if (data & 0x40) {
+			m->keyboard.set = 0;
+			m->keyboard.full = 0;
+		} else {
+			m->keyboard.command = data;
+		}
+		break;
+	case 0x50: m->nmiOn = 0; break;
+	case 0x52: m->nmiOn = 1; break;
+	case 0x71: case 0x73: case 0x75: case 0x77: case 0x3fd9: case 0x3fdb: case 0x3fdd: case 0x3fdf: i8253Write(&m->pit, (port >> 1) & 3, data); break;
+	case 0xf0: resetProcessor(); break;
+	case 0xf2: m->a20 = 1; break;
+	case 0xf6:
+		if ((data & 0xfe) == 2) {
+			m->a20 = !(data & 1);
+		} else if (data == 0xa0 || data == 0xe0) {
+			m->back = data >> 6 & 1;
+		}
+		break;
+	case 0x8f1f: m->back = data >> 6 & 1; break;
+	case 0x439: m->control = data; break;
+	case 0x43d:
+		m->itf = data == 0x10 || data == 0x18 ? 1 : data == 0x12 ? 0 : m->itf;
+		break;
+	case 0x461: m->windows[0] = data; break;
+	case 0x463: m->windows[1] = data; break;
+	case 0x534: m->speed = data & 15; break;
+	case 0x53d: m->shadow = data; break;
+	default: break;
+	}
+	gates();
+	catchUp();
+}
+
+void pc98BoardPower(struct Pc98* pc) {
+	struct Pc98State* const m = &pc->m;
+	on = pc;
+	now = 0;
+	fraction = 0;
+	clocksTo = kinds[m->processor].clock;
+	i8253Power(&m->pit, true);
+	for (unsigned n = 0; n < 3; n++) {
+		i8253Gate(&m->pit, n, true);
+	}
+	i8237Power(&m->dma);
+	i8259Power(&m->pics[0]);
+	i8259Power(&m->pics[1]);
+	i8255Power(&m->system);
+	i8255Power(&m->printer);
+	m->speed = 12;
+	m->windows[0] = 8;
+	m->windows[1] = 10;
+	m->calendar.base = 5113ull * 86400;   // (the first of 1994)
+	resetProcessor();
+	m->cpu = cpu;
+}
+
+void pc98BoardRun(struct Pc98* pc, uint64_t until) {
+	struct Pc98State* const m = &pc->m;
+	on = pc;
+	cpu = m->cpu;
+	now = m->clock;
+	fraction = m->fraction;
+	clocksTo = kinds[m->processor].clock;
+	slow = SLOW * kinds[m->processor].times;
+	ending = until;
+	gates();
+	catchUp();
+	x86eRun();
+	catchUp();
+	m->cpu = cpu;
+	m->clock = now;
+	m->fraction = fraction;
+}
