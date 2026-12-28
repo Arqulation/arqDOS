@@ -317,15 +317,20 @@ Its parts, in this order (begun 2026-12-28):
    something there isn't known. Learned from them, and not in the notes or the other way round there: port 43Dh takes 0 for the self-test's
    ROM and 2 for the BIOS, reads that bit back, and its bit 2 is set for what was not in the cache; the characters' memory has a battery, with
    a mark of the self-test's in it, which bit 2 of port 8E1Eh keeps apart from the characters programs make; the BIOS stays in its place when the processor is started again; bit 4 of port 94h isn't needed for the
-   DMA; a port's access ends with the timer's clock (taken from what the test wants, at 66 MHz; not measured). Still to come: 1.44 MB disks,
-   hard disks, 640 KB disks tried, and the recompiler, which this machine doesn't use yet.
+   DMA; a port's access ends with the timer's clock (taken from what the test wants, at 66 MHz; not measured). The recompiler (done
+   2026-12-28) runs what the interpreter does to the clock: eight games as a 386 and six as a 486 agree in every frame, sound and picture
+   too. A change of port 534h's speed bit starts the processor again once it halts with interrupts off: from what the ROMs do, not the notes.
+   Still to come: 1.44 MB disks, and 640 KB disks tried.
 3. The picture (done 2026-12-28 but for the rest named here): text with its kanji ROM and attributes, 640 by 400 in 8 and 16 of 4096
    colours, two pages, the GRCG, and the EGC, tested against the same moves made dot by dot. The notes have the EGC's mask the other way
    round from what programs write; its shifter's inside is ours. Still to come: the EGC for what the graphics controller draws, and pictures
    of 200 lines looked at.
 4. Disks: .d88, .fdi, .hdm, .fdd and .nfd images start (done 2026-12-28), can be changed while it runs, and
    are written on, which is kept apart from the image (Arqulators' `libretro/disks`). A blank one is offered to save on, and the second drive
-   has the game's second disk or one chosen. Then the hard disk.
+   has the game's second disk or one chosen. The hard disk (done 2026-12-28: `io/ata` in Arqulators, `src/pc98/ide.c`, `libretro/hard.c`) is one
+   of the core's own in the save folder, for all games, or an .hdi or .nhd image, which isn't changed. NEC's BIOS takes it, and their DOS
+   6.2 partitions it, formats it, installs itself from its eight disks and starts from it. Only 512 bytes to a sector, and save states
+   don't have it in them. Then the CD, on the second connector: the CD games want DOS and its CD driver on a hard disk.
 5. Sound (done 2026-12-28): the 86 card, with its YM2608 (`snd/opna` and `snd/ay8910`), its samples by interrupt, its joysticks, and the
    buzzer. The older cards' YM2203 is what programs find in it. How loud the parts are to each other isn't measured, and the drums need the
    YM2608's own ROM from the player. The card says 3 for interrupt 5 in its joystick port, where the notes have 2: learned from a program.
@@ -333,7 +338,7 @@ Its parts, in this order (begun 2026-12-28):
    ROMs are looked for in a few folders of the system folder, and a BIOS or self-test that fails NEC's own checksum isn't taken. The first
    time, it shows the self-test, which sets the battery's switches, and then starts again with the disks in. The save file has the battery's
    memory, and save states have all but the images. The PC's key codes become the PC-98's by where the keys are; Print and Copy have none.
-   Without the recompiler the 386, which is what it starts with, runs at 0.9 to 0.96 of full speed on an RG353M and the 486 at half that,
+   Without the recompiler (it has it since) the 386, which is what it starts with, ran at 0.9 to 0.96 of full speed on an RG353M and the 486 at half that,
    measured from switching on into two games; on a Retroid Pocket 5's fastest core they are at 5 and 2.3 times or more.
 7. The mouse (done 2026-12-28): its counters and its interrupt. That the interrupt's line falls when it is taken is ours; the notes don't say.
 8. Later: the PC-9821's 256 colours and CDs.
