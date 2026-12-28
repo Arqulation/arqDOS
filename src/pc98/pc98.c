@@ -13,9 +13,6 @@ bool pc98Create(struct Pc98* pc, uint32_t ramSize, const struct Pc98Roms* roms) 
 }
 
 void pc98Destroy(struct Pc98* pc) {
-	for (unsigned n = 0; n < PC98_DRIVES; n++) {
-		pc98Insert(pc, n, NULL, 0);
-	}
 	free(pc->ram);
 	pc->ram = NULL;
 }
@@ -57,4 +54,45 @@ void pc98Key(struct Pc98* pc, uint8_t code, bool down) {
 	}
 	k->down[code >> 3] ^= bit;
 	k->codes[k->count++] = (uint8_t) (code | (down ? 0 : 0x80));
+}
+
+// --- Save states: a header, the machine and its memories as they are
+
+enum { STATE_MAGIC = 0x38395141, STATE_VERSION = 1 };
+struct Header { uint32_t magic, version, ramSize, size; };
+_Static_assert(offsetof(struct Pc98, switches) - offsetof(struct Pc98, text) - PC98_SWITCHES + 24 == PC98_BATTERY, "what has a battery is in one piece");
+enum { MEMORIES = offsetof(struct Pc98, switches) + 24 - offsetof(struct Pc98, planes) };   // from the planes to the switches
+
+size_t pc98StateSize(const struct Pc98* pc) { return sizeof(struct Header) + sizeof(pc->m) + MEMORIES + pc->ramSize; }
+
+void pc98SaveState(const struct Pc98* pc, uint8_t* out) {
+	struct Header const header = { STATE_MAGIC, STATE_VERSION, pc->ramSize, (uint32_t) pc98StateSize(pc) };
+	memcpy(out, &header, sizeof(header));
+	out += sizeof(header);
+	memcpy(out, &pc->m, sizeof(pc->m));
+	out += sizeof(pc->m);
+	memcpy(out, pc->planes, MEMORIES);
+	memcpy(out + MEMORIES, pc->ram, pc->ramSize);
+}
+
+bool pc98LoadState(struct Pc98* pc, const uint8_t* in, size_t size) {
+	struct Header header;
+	if (size < pc98StateSize(pc)) {
+		return false;
+	}
+	memcpy(&header, in, sizeof(header));
+	if (header.magic != STATE_MAGIC || header.version != STATE_VERSION || header.ramSize != pc->ramSize || header.size != pc98StateSize(pc)) {
+		return false;
+	}
+	in += sizeof(header);
+	memcpy(&pc->m, in, sizeof(pc->m));
+	in += sizeof(pc->m);
+	memcpy(pc->planes, in, MEMORIES);
+	memcpy(pc->ram, in + MEMORIES, pc->ramSize);
+	pc98BoardLoaded(pc);
+	pc98VideoLoaded(pc);
+	pc98FloppyLoaded(pc);
+	pc98SoundLoaded(pc);
+	pc98EgcLoaded(pc);
+	return true;
 }

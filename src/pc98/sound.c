@@ -271,3 +271,30 @@ void pc98SoundPower(struct Pc98* pc) {
 	s->psgNext = PSG_STEP;
 	pc->heard.count = pc->heard.mixed = 0;
 }
+
+void pc98SoundLoaded(struct Pc98* pc) {
+	struct Pc98Sound* const s = &pc->m.sound;
+	uint64_t const chip = chipClock(pc->m.clock);
+	opnaLoaded(&s->fm);
+	psgLoaded(&s->psg);
+	pcLevelLoaded(&s->out, levelClock(pc->m.clock));
+	s->fmNext = s->fmNext > chip && s->fmNext <= chip + FM_SAMPLE ? s->fmNext : chip + FM_SAMPLE;
+	s->psgNext = s->psgNext > chip && s->psgNext <= chip + PSG_STEP ? s->psgNext : chip + PSG_STEP;
+	s->busy = s->busy <= chip + BUSY ? s->busy : 0;
+	s->fifoControl &= 0xef;
+	s->dacPart %= DAC_RATE * rates[s->fifoControl & 7];
+	if (s->dacDue <= pc->m.clock || s->dacDue > pc->m.clock + 2 * (uint64_t) PC98_CLOCK_RATE * DAC_PARTS / (DAC_RATE * rates[s->fifoControl & 7])) {
+		s->dacDue = pc->m.clock;
+		dacNext(s);
+	}
+	s->first %= PC98_FIFO;
+	s->held = s->held <= PC98_FIFO ? s->held : PC98_FIFO;
+	s->threshold &= 0xff;
+	s->buzzer = s->buzzer != 0;
+	s->asking = s->asking != 0;
+	s->turn &= 1;
+	s->mask &= 3;
+	for (unsigned n = 0; n < 8; n++) {
+		s->volumes[n] &= 15;
+	}
+}

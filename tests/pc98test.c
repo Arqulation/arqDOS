@@ -337,13 +337,30 @@ static void command(const char* hex) {
 	}
 }
 // The controller with its DMA channel: back to cylinder 0, on to 5, and two sectors of it to 1FE00h, over the end of a bank or not
+static bool put(unsigned drive, const uint8_t* data, size_t size) {
+	static struct ArqDisk* in[2];
+	struct ArqDisk* const disk = data ? pc98Disk(data, size) : NULL;
+	pc98Give(&pc, drive, disk);
+	if (in[drive]) {
+		arqDiskClose(in[drive]);
+	}
+	in[drive] = disk;
+	return disk;
+}
 static void floppy(void) {
 	static uint8_t file[2 << 20];
-	for (unsigned form = 0; form < 7; form++) {
-		unsigned const over = form & 1, screen = form == 6;   // (the last into the blue plane)
+	for (unsigned form = 0; form < 9; form++) {
+		// (6 reads into the blue plane, 7 writes, and 8 reads that after a restart)
+		unsigned const over = form & 1, screen = form == 6, writes = form == 7, again = form == 8, what = again ? 0x5a : 83;
 		begin();
 		disk();
-		is("the disk is one", pc98Insert(&pc, 0, file, formed(form % 6, file)), 1);
+		if (!again) {
+			is("the disk is one", put(0, file, formed(form % 6, file)), 1);
+		}
+		if (writes) {
+			bytes("b8e01f 8ec0 31ff b05a b90004 f3aa");   // 1 KB of 5ah at 1fe00h, and of 5bh after it
+			bytes("b82020 8ec0 31ff b05b b90004 f3aa");
+		}
 		// The slave's interrupt 3 counts at 0:1A00h
 		bytes("c7064c000005 c7064e0000f8");
 		out(0x00, 0x11); out(0x02, 0x08); out(0x02, 0x80); out(0x02, 0x1d); out(0x02, 0x7f);
@@ -364,11 +381,11 @@ static void floppy(void) {
 		in(0x92, 0x1a14); in(0x92, 0x1a15);
 		bytes("c606001a00");
 		out(0x29, over ? 6 : 2);
-		out(0x17, 0x46); out(0x19, 0);
+		out(0x17, writes ? 0x4a : 0x46); out(0x19, 0);
 		out(0x09, 0x00); out(0x09, screen ? 0x90 : 0xfe); out(0x23, screen ? 10 : 1);
 		out(0x0b, 0xff); out(0x0b, 0x07);
 		out(0x15, 2);
-		command("460005000303083574");
+		command(writes ? "450005000303083574" : "460005000303083574");
 		bytes("803e001a01 72f9");
 		for (unsigned n = 0; n < 7; n++) {
 			in(0x92, 0x1a16 + n);
@@ -387,15 +404,19 @@ static void floppy(void) {
 			is("its end", pc.planes[0][0][0x13ff], 83);
 			is("the second one's there", pc.planes[0][0][0x1400], 84);
 			is("and nothing after those", pc.planes[0][0][0x1800], 0);
-			pc98Insert(&pc, 0, NULL, 0);
+			put(0, NULL, 0);
 			continue;
 		}
-		is("the first sector", pc.ram[0x1fe00], 83);
-		is("up to the bank's end", pc.ram[0x1ffff], 83);
-		is("over it", pc.ram[over ? 0x20000 : 0x10000], 83);
-		is("the second sector", pc.ram[over ? 0x20200 : 0x10200], 84);
+		if (writes) {
+			is("the disk is written on", arqDiskChanged(pc.drives.disk[0]), 1);
+			continue;
+		}
+		is("the first sector", pc.ram[0x1fe00], what);
+		is("up to the bank's end", pc.ram[0x1ffff], what);
+		is("over it", pc.ram[over ? 0x20000 : 0x10000], what);
+		is("the second sector", pc.ram[over ? 0x20200 : 0x10200], what + 1);
 		is("and nothing after it", pc.ram[over ? 0x20600 : 0x10600], 0);
-		pc98Insert(&pc, 0, NULL, 0);
+		put(0, NULL, 0);
 	}
 }
 
@@ -562,6 +583,49 @@ static void asked(void) {
 	is("taken back", pc98SoundInterrupt(&pc), 0);
 }
 
+// A state goes on as the machine did, and one with anything in it does no harm
+static uint32_t sumOf(const void* data, size_t size, uint32_t sum) {
+	for (size_t n = 0; n < size; n++) {
+		sum = (sum ^ ((const uint8_t*) data)[n]) * 16777619;
+	}
+	return sum;
+}
+static uint32_t goesOn(void) {
+	uint32_t sum = 2166136261;
+	for (unsigned n = 0; n < 4; n++) {
+		pc98RunFrame(&pc);
+		sum = sumOf(pc.heard.samples, pc.heard.count * 2 * sizeof(int32_t), sumOf(pc.picture, sizeof(pc.picture), sum));
+	}
+	return sumOf(pc.ram, 0x4000, sum);
+}
+static void stated(void) {
+	begin();
+	ym(0, 0x7d); ym(7, 0x3e); ym(8, 15);
+	ym(0xb0, 7); ym(0xb4, 0xc0); ym(0x40, 0); ym(0x50, 31); ym(0x80, 15); ym(0xa4, 0x22); ym(0xa0, 0x69); ym(0x28, 0xf0);
+	bytes("ff061019 8b161019 81e2ff3f 71f4 ebf2");   // counts, for ever
+	run(3);
+	size_t const size = pc98StateSize(&pc);
+	uint8_t* const state = malloc(size);
+	pc98SaveState(&pc, state);
+	uint32_t const first = goesOn();
+	is("a state is taken back", pc98LoadState(&pc, state, size), 1);
+	is("and goes on the same", goesOn() == first, 1);
+	is("not a short one", pc98LoadState(&pc, state, size - 1), 0);
+	uint32_t random = 1;
+	uint8_t* const spoilt = malloc(size);
+	for (unsigned test = 0; test < 150; test++) {
+		memcpy(spoilt, state, size);
+		for (unsigned n = 0; n < 1u << (test % 11); n++) {
+			random = random * 1103515245 + 12345;
+			spoilt[16 + (random >> 8) % sizeof(pc.m)] = (uint8_t) (random >> 3);
+		}
+		is("a spoilt one is taken", pc98LoadState(&pc, spoilt, size), 1);
+		pc98RunFrame(&pc);
+	}
+	free(state);
+	free(spoilt);
+}
+
 // The EGC moves dots of all four planes from any place to any other, and fills with a colour: against the same done dot by dot
 static unsigned dot(unsigned plane, unsigned x) { return pc.planes[0][plane][x >> 3] >> (7 - (x & 7)) & 1; }
 static void moved(void) {
@@ -701,6 +765,7 @@ int main(void) {
 		moved();
 		heard();
 		asked();
+			stated();
 			sparse();
 		apart();
 		written();

@@ -171,8 +171,8 @@ struct Pc98 {
 	struct Pc98State m;
 	uint8_t* ram;                    // from address 0 on; what is between 640 KB and 1 MB is the ROM's copy
 	uint32_t ramSize;
-	uint8_t text[PC98_TEXT_SIZE];
 	uint8_t planes[2][4][PC98_PLANE];
+	uint8_t text[PC98_TEXT_SIZE];    // (what has a battery is from its last bytes on to the switches: pc98Battery)
 	uint8_t ownFont[2][PC98_OWN_FONT];   // the characters programs make, and in the same place, by bit 2 of port 8E1Eh, what the self-test keeps
 	uint8_t switches[2][12];         // ports 841Eh to 8F1Eh: the later machines' switches, which have a battery as the memory switches do
 	// The host's side, in no state
@@ -193,8 +193,22 @@ void pc98RunFrame(struct Pc98* pc);
 // A key goes down or up, between frames, by the code the machine's own keyboard gives it
 void pc98Key(struct Pc98* pc, uint8_t code, bool down);
 
-// Puts a copy of a disk's image in a drive (0 or 1), or takes the disk out when image is NULL; false when it isn't one
-bool pc98Insert(struct Pc98* pc, unsigned drive, const uint8_t* image, size_t size);
+// A disk out of any image that the machine can have, or NULL
+struct ArqDisk* pc98Disk(const uint8_t* image, size_t size);
+// Puts a disk in a drive (0 or 1), which stays the caller's, or takes it out (NULL)
+void pc98Give(struct Pc98* pc, unsigned drive, struct ArqDisk* disk);
+
+// What a battery keeps: the memory switches, the characters' memory and the later machines' switches
+enum { PC98_BATTERY = PC98_TEXT_SIZE - PC98_SWITCHES + 2 * PC98_OWN_FONT + 24 };
+static inline uint8_t* pc98Battery(struct Pc98* pc) { return pc->text + PC98_SWITCHES; }
+// Whether the self-test has set the switches there, as it does when it's first switched on
+static inline bool pc98IsSet(const struct Pc98* pc) { return __builtin_popcount(pc->switches[0][1]) & 1; }
+
+// Save states, between frames. The disks aren't in them
+size_t pc98StateSize(const struct Pc98* pc);
+void pc98SaveState(const struct Pc98* pc, uint8_t* out);
+// False, and nothing changed, for a state that isn't this machine's
+bool pc98LoadState(struct Pc98* pc, const uint8_t* in, size_t size);
 
 // The PC-98's own kinds of images as a .d88, which is the caller's to free; NULL for any other
 uint8_t* pc98Image(const uint8_t* data, size_t size, size_t* made);
@@ -202,6 +216,11 @@ uint8_t* pc98Image(const uint8_t* data, size_t size, size_t* made);
 // The board's side
 void pc98BoardPower(struct Pc98* pc);
 void pc98BoardRun(struct Pc98* pc, uint64_t until);
+void pc98BoardLoaded(struct Pc98* pc);   // brings all that a state said into range
+void pc98FloppyLoaded(struct Pc98* pc);
+void pc98SoundLoaded(struct Pc98* pc);
+void pc98VideoLoaded(struct Pc98* pc);
+void pc98EgcLoaded(struct Pc98* pc);
 const struct X86* pc98Now(void);     // the processor while the board runs, for a trace
 
 // The floppy disks' (floppy.c)

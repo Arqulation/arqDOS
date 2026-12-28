@@ -155,3 +155,11 @@ void pc98EgcWrite(struct Pc98* pc, uint32_t address, uint16_t data, unsigned wid
 		}
 	}
 }
+
+void pc98EgcLoaded(struct Pc98* pc) {
+	struct Pc98Egc* const e = &pc->m.egc;
+	e->count = e->count <= 48 ? e->count : 0;
+	e->skip &= 15;
+	e->to &= 15;
+	e->left = e->left && e->left <= 4096 ? e->left : 1;
+}

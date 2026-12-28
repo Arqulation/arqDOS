@@ -39,7 +39,6 @@ void pc98FloppyPower(struct Pc98* pc) {
 	pc->drives.clock = 4000000;
 }
 
-// One byte between the disk and the memory, when the controller has one or wants one
 // The DMA's side of the memory: the RAM, and the display's as the processor has it
 static bool isPlain(const struct Pc98* pc, uint32_t at) {
 	return at < PC98_LOW_RAM || (at >= 1 << 20 && at < pc->ramSize) || (pc->m.expanded && at >= 0xb0000 && at < 0xc0000);
@@ -66,6 +65,7 @@ static void dmaWrite(struct Pc98* pc, uint32_t at, uint8_t data) {
 	}
 }
 
+// One byte between the disk and the memory, when the controller has one or wants one
 static void transfer(struct Pc98* pc) {
 	struct Pc98State* const m = &pc->m;
 	struct Pc98Floppy* const f = &m->floppy;
@@ -193,18 +193,27 @@ bool pc98FloppyOut(struct Pc98* pc, uint16_t port, uint8_t data) {
 	return true;
 }
 
-bool pc98Insert(struct Pc98* pc, unsigned drive, const uint8_t* image, size_t size) {
+struct ArqDisk* pc98Disk(const uint8_t* image, size_t size) {
 	size_t made = size;
-	uint8_t* const own = image ? pc98Image(image, size, &made) : NULL;
-	struct ArqDisk* const disk = image ? arqDiskOpenHigh(own ? own : image, made) : NULL;
+	uint8_t* const own = pc98Image(image, size, &made);
+	struct ArqDisk* const disk = arqDiskOpenHigh(own ? own : image, made);
 	free(own);
-	if (image && !disk) {
-		return false;
+	return disk;
+}
+
+void pc98Give(struct Pc98* pc, unsigned drive, struct ArqDisk* disk) {
+	if (pc->drives.disk[drive] != disk) {
+		pc->drives.disk[drive] = disk;
+		upd765Changed(&pc->m.floppy.chip, &pc->drives);
 	}
-	if (pc->drives.disk[drive]) {
-		arqDiskClose(pc->drives.disk[drive]);
-	}
-	pc->drives.disk[drive] = disk;
-	upd765Changed(&pc->m.floppy.chip, &pc->drives);
-	return true;
+}
+
+void pc98FloppyLoaded(struct Pc98* pc) {
+	struct Pc98Floppy* const f = &pc->m.floppy;
+	f->time = pc->m.clock * 95 / 2;
+	f->timer = f->timer && f->timer <= f->time + TIMER ? f->timer : 0;
+	f->mode &= 7;
+	f->specify = f->specify > 2 ? 0 : f->specify;
+	upd765Loaded(&f->chip, &pc->drives);
+	motor(f);
 }

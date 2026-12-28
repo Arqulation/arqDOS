@@ -393,3 +393,18 @@ bool pc98VideoOut(struct Pc98* pc, uint16_t port, uint8_t data) {
 	default: return false;
 	}
 }
+
+void pc98VideoLoaded(struct Pc98* pc) {
+	struct Pc98Video* const v = &pc->m.video;
+	upd7220Loaded(&v->text);
+	upd7220Loaded(&v->graphics);
+	for (unsigned n = 0; n < 2; n++) {
+		v->ran[n] = v->ran[n] <= pc->m.clock && pc->m.clock - v->ran[n] < 64 ? v->ran[n] : pc->m.clock;
+	}
+	v->shown &= 1;
+	v->drawn &= 1;
+	v->tile &= 3;
+	v->armed = v->armed != 0;
+	v->waiting = v->waiting != 0;
+	v->clocks &= 3;
+}

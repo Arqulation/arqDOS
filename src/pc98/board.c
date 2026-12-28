@@ -564,6 +564,39 @@ void pc98BoardPower(struct Pc98* pc) {
 	m->cpu = cpu;
 }
 
+void pc98BoardLoaded(struct Pc98* pc) {
+	struct Pc98State* const m = &pc->m;
+	if (m->frameEnd > 1ull << 48 || m->frameEnd < PC98_FRAME_CLOCKS) {
+		m->frameEnd = PC98_FRAME_CLOCKS;
+	}
+	if (m->clock >= m->frameEnd || m->frameEnd - m->clock > PC98_FRAME_CLOCKS) {
+		m->clock = m->frameEnd - PC98_FRAME_CLOCKS;
+	}
+	m->processor = m->processor < PC98_PROCESSORS ? m->processor : 0;
+	m->fraction %= FRACTIONS;
+	m->timed = m->clock * TIMER_UP / TIMER_DOWN;
+	m->keyboard.count = m->keyboard.count <= sizeof(m->keyboard.codes) ? m->keyboard.count : 0;
+	m->keyboard.due = m->keyboard.count && m->keyboard.due <= m->clock + CODE_TIME ? m->keyboard.due : 0;
+	m->cache.watched = m->cache.watched <= WATCHED ? m->cache.watched : 0;
+	for (unsigned n = 0; n < 4; n++) {
+		m->bankModes[n] &= 3;
+	}
+	i8253Loaded(&m->pit);
+	i8237Loaded(&m->dma);
+	i8259Loaded(&m->pics[0]);
+	i8259Loaded(&m->pics[1]);
+	i8255Loaded(&m->system);
+	i8255Loaded(&m->printer);
+	m->itf = m->itf != 0;
+	m->back &= 1;
+	m->bank &= 3;
+	m->ide &= 1;
+	on = pc;
+	cpu = m->cpu;
+	x86eLoaded();
+	m->cpu = cpu;
+}
+
 void pc98BoardRun(struct Pc98* pc, uint64_t until) {
 	struct Pc98State* const m = &pc->m;
 	on = pc;
