@@ -100,9 +100,6 @@ static void interrupts(void) {
 	unsigned const ticks = pc.ram[0x1100] | pc.ram[0x1101] << 8, frames = pc.ram[0x1102] | pc.ram[0x1103] << 8;
 	is("the timer's interrupts in two seconds", ticks >= 199 && ticks <= 201, 1);
 	is("the display's in 113 frames", frames >= 112 && frames <= 114, 1);
-	if (bad) {
-		printf("(%u and %u)\n", ticks, frames);
-	}
 }
 
 static void keyboard(void) {
@@ -162,6 +159,23 @@ static void expanded(void) {
 	is("and in the picture", pc.planes[0][1][0x30], 0x11);
 }
 
+// A thousand writes to the port that waits take as much longer than to one that isn't there with every processor, by the counter
+static void waiting(void) {
+	begin();
+	bytes("e55c a30015 b9e803 e65f e2fc e55c a30215");
+	bytes("b9e803 e65d e2fc e55c a30415");
+	run(1);
+	unsigned read[3];
+	for (unsigned n = 0; n < 3; n++) {
+		read[n] = pc.ram[0x1500 + 2 * n] | pc.ram[0x1501 + 2 * n] << 8;
+	}
+	unsigned const waited = (uint16_t) (read[1] - read[0]), plain = (uint16_t) (read[2] - read[1]), more = waited - plain;
+	is("a thousand waits of 0.6 us", more >= 184 && more <= 196, 1);
+	if (more < 184 || more > 196) {
+		printf("(%u and %u of the counter's)\n", waited, plain);
+	}
+}
+
 // The switches of both kinds are kept, and the memory's are locked
 static void kept(void) {
 	begin();
@@ -187,6 +201,7 @@ int main(void) {
 		keyboard();
 		planes();
 		expanded();
+		waiting();
 		kept();
 		memset(pc.text, 0, sizeof(pc.text));
 	}

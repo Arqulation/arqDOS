@@ -13,6 +13,7 @@ enum {
 	TIMER_UP = 12288, TIMER_DOWN = 105263,   // the timer's 2.4576 MHz to the display's 21.0526
 	CODE_TIME = 12100,               // eleven bits at 19,200 a second
 	SLOW = 4,                        // the bus's own clocks for a port or the display's memory
+	WAIT_TIME = 13,                  // a write to port 5Fh: 0.6 us and a little, whatever the processor
 	SELF_TEST = 210526,              // how long after its reset the keyboard has nothing to say
 };
 // Its clock in those fractions, how many of them to one of the bus's, and what it says it is
@@ -119,8 +120,14 @@ static inline void memoryWrite(uint32_t at, unsigned n, uint32_t data) {
 		slowWrite((at + i) & lines, (uint8_t) (data >> 8 * i));
 	}
 }
+// The later machines' counter, 307,200 a second from the reset on: its lower 16 bits at 5Ch and its upper ones at 5Eh
+static uint32_t stamp(void) { return (uint32_t) (now * TIMER_UP / TIMER_DOWN >> 3) & 0xffffff; }
 static uint32_t ins(uint16_t port, unsigned n) {
 	uint32_t data = 0;
+	if (n == 2 && (port & ~2u) == 0x5c) {
+		spend(slow);                 // (a word of it is of one moment)
+		return stamp() >> (port & 2 ? 8 : 0) & 0xffff;
+	}
 	for (unsigned i = 0; i < n; i++) {
 		spend(slow);
 		data |= (uint32_t) in((uint16_t) (port + i)) << 8 * i;
@@ -339,6 +346,8 @@ static uint8_t inNow(uint16_t port) {
 		m->keyboard.full = 0;
 		return m->keyboard.latch;
 	case 0x43: return (uint8_t) (0x85 | m->keyboard.full << 1);
+	case 0x5c: case 0x5d: return (uint8_t) (stamp() >> (port & 1 ? 8 : 0));
+	case 0x5e: case 0x5f: return (uint8_t) (stamp() >> (port & 1 ? 16 : 8));
 	case 0x71: case 0x73: case 0x75: case 0x3fd9: case 0x3fdb: case 0x3fdd: return i8253Read(&m->pit, (port >> 1) & 3);
 	case 0xf0: return 0xf5;          // (no disks inside, the normal refresh, not the V30)
 	case 0xf2: return (uint8_t) (0xfe | !m->a20);
@@ -398,6 +407,9 @@ static void out(uint16_t port, uint8_t data) {
 		break;
 	case 0x50: m->nmiOn = 0; break;
 	case 0x52: m->nmiOn = 1; break;
+	case 0x5f:
+		now += WAIT_TIME;
+		break;
 	case 0x71: case 0x73: case 0x75: case 0x77: case 0x3fd9: case 0x3fdb: case 0x3fdd: case 0x3fdf: i8253Write(&m->pit, (port >> 1) & 3, data); break;
 	case 0xf0: resetProcessor(); break;
 	case 0xf2: m->a20 = 1; break;
