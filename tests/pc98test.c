@@ -257,6 +257,20 @@ static void disk(void) {
 		}
 	}
 }
+// A disk of the higher density with little on it, which its .nfd says
+static void sparse(void) {
+	static uint8_t disk[0x120 + 16 * 26 * 163 + 1024];
+	memcpy(disk, "T98FDDIMAGE.R0", 14);
+	put32(disk + 0x110, sizeof(disk) - 1024);
+	memset(disk + 0x120, 0xff, 16 * 26 * 163);
+	for (unsigned drive = 0x10; drive <= 0x90; drive += 0x80) {
+		memcpy(disk + 0x120, (uint8_t[16]) { 0, 0, 1, 3, 1, 0, 0, 0, 0, 0, (uint8_t) drive }, 16);
+		size_t made = 0;
+		uint8_t* const image98 = pc98Image(disk, sizeof(disk), &made);
+		is("the density an .nfd says", image98 ? image98[0x1b] : 0, drive == 0x90 ? 0x20 : 0x10);
+		free(image98);
+	}
+}
 // The same disk in another form
 static size_t formed(unsigned form, uint8_t* to) {
 	size_t at = 0;
@@ -385,6 +399,10 @@ static void written(void) {
 	roms.font[glyph + 16] = 0x42;
 	bytes("b800a0 8ec0 26c7060000267c 26c7060200a67c 26c70604000900");
 	bytes("26c7060600267c 26c7060800267c 26c7060a00267c");   // and with the same code in both its cells, and a third
+	memset(pc.ownFont, 0, sizeof(pc.ownFont));
+	pc.ownFont[0][0x21 * 32] = 0x81;
+	pc.ownFont[0][0x21 * 32 + 16] = 0x42;
+	bytes("26c7060e005621 26c70610005621 26c70612005621 26c70614000000 26c6060e20e1 26c6061020e1 26c6061220e1");
 	bytes("26c6060020e1 26c6060220e1 26c6060420f1 26c6060620e1 26c6060820e1 26c6060a20e1");
 	static uint8_t const sync[8] = { 0x10, 0x4e, 0x07, 0x25, 0x07, 0x07, 0x90, 0x65 };
 	out(0x62, 0x0e);
@@ -408,6 +426,11 @@ static void written(void) {
 		got = got << 1 | (pc.picture[x] != 0);
 	}
 	is("the same code twice, and again", got, 0x814281);
+	got = 0;
+	for (unsigned x = 56; x < 80; x++) {
+		got = got << 1 | (pc.picture[x] != 0);
+	}
+	is("and with a character made here", got, 0x814281);
 	is("simple graphics", blocks, 0xf0);
 	is("and three blocks on", pc.picture[12 * 640 + 16] ? 1 : 0, 1);
 }
@@ -670,6 +693,7 @@ int main(void) {
 		moved();
 		heard();
 		asked();
+			sparse();
 		apart();
 		written();
 		if (pc.processor >= PC98_80486) {

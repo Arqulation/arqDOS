@@ -10,7 +10,7 @@
 
 enum { TRACKS = 164, TABLE = 0x20, FIRST = 0x2b0, HEADER = 16, DOUBLE_MOST = 6250, STATUS_DELETED = 0x10 };
 
-struct Making { uint8_t* out; size_t size, room, track; unsigned most; bool failed; };
+struct Making { uint8_t* out; size_t size, room, track; unsigned most; bool failed, high; };
 
 static unsigned get16(const uint8_t* p) { return p[0] | (unsigned) p[1] << 8; }
 static uint32_t get32(const uint8_t* p) { return get16(p) | (uint32_t) get16(p + 2) << 16; }
@@ -141,6 +141,7 @@ static bool nfd(struct Making* m, const uint8_t* data, size_t size) {
 				begun = true;
 			}
 			sector(m, e, !e[4], e[5], e[6], data + at, 0);
+			m->high |= !second && e[10] == 0x90;
 			at += all;
 		}
 		// (What reading a whole track gave has no place in a .d88)
@@ -184,7 +185,7 @@ uint8_t* pc98Image(const uint8_t* data, size_t size, size_t* made) {
 		free(m.out);
 		return NULL;
 	}
-	m.out[0x1b] = m.most > DOUBLE_MOST ? 0x20 : 0x10;   // (which of the two densities isn't always said, but only one has so much on a track)
+	m.out[0x1b] = m.high || m.most > DOUBLE_MOST ? 0x20 : 0x10;   // (which of the two densities isn't always said, but only one has so much on a track)
 	put32(m.out + 0x1c, (uint32_t) m.size);
 	*made = m.size;
 	return m.out;
