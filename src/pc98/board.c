@@ -32,6 +32,7 @@ static uint32_t fraction, clocksTo, lines, slow;
 static uint32_t lowTop, highTop;     // up to where the memory is plain, below 640 KB and from 1 MB on
 static struct Pc98* coded;           // whose memory it is compiled from
 static uint32_t codedTop;            // and what lowTop was then
+static unsigned codedRoms, there;    // and the ROMs, and which are there now
 
 static void codeWritten(uint32_t at, uint32_t n);
 static inline void wrote(uint32_t at, uint32_t n) {
@@ -85,6 +86,33 @@ static uint32_t ramAt(uint32_t at, bool writes) {
 	return at >= PC98_BIOS && m->shadow & 2 && !(m->itf && at >= PC98_ITF) ? at : UINT32_MAX;
 }
 
+// The display is as far as anything in its memory needs
+static inline void videoSeen(void) {
+	if (now >= on->quiet) {
+		pc98VideoRun(on, now);
+	}
+}
+// What is read at an address of the ROMs, and at one of code outside the plain RAM: a ROM's or that of the RAM over it
+static uint8_t const* romAt(uint32_t at) {
+	if (at >= 1 << 20 || at < PC98_DISK) {
+		return NULL;
+	}
+	if (at >= PC98_ITF && on->m.itf) {
+		return on->roms->itf + (at - PC98_ITF);
+	}
+	if (at >= PC98_BIOS) {
+		return on->m.shadow & 2 ? NULL : on->roms->bios + (at - PC98_BIOS);
+	}
+	return at - PC98_DISK < PC98_DISK_SIZE && on->roms->hasDisk && on->m.bank == 1 && ramAt(at, false) == UINT32_MAX ? on->roms->disk + (at - PC98_DISK) : NULL;
+}
+static uint8_t const* codeAt(uint32_t at) {
+	uint8_t const* const rom = romAt(at);
+	return rom || at < PC98_BIOS || at >= 1 << 20 ? rom : on->ram + at;
+}
+// Which of them are there, a bit for each, and those of the disk's
+enum { DISK_THERE = 4 };
+static unsigned romsNow(const struct Pc98State* m) { return (m->itf ? 1 : 0) | (m->shadow & 2) | (m->bank == 1 ? DISK_THERE : 0); }
+
 static uint8_t slowRead(uint32_t at) {
 	uint32_t const ram = ramAt(at, false);
 	if (ram != UINT32_MAX) {
@@ -95,20 +123,14 @@ static uint8_t slowRead(uint32_t at) {
 	}
 	if (pc98IsVideo(at)) {
 		spend(slow);
-		pc98VideoRun(on, now);
+		videoSeen();
 		return pc98VideoRead(on, at);
 	}
-	// (Code out of a ROM is fetched ahead, while the processor does other things. What it reads there by itself it waits for)
-	if (at >= PC98_DISK && at - (cpu.base[X86_CS] & lines) - cpu.ip + 4 > 8) {
+	if (at >= PC98_DISK) {
 		spend(slow);
 	}
-	if (at >= PC98_ITF && on->m.itf) {
-		return on->roms->itf[at - PC98_ITF];
-	}
-	if (at - PC98_DISK < PC98_DISK_SIZE && on->roms->hasDisk && on->m.bank == 1) {
-		return on->roms->disk[at - PC98_DISK];
-	}
-	return at >= PC98_BIOS ? on->roms->bios[at - PC98_BIOS] : 0xff;
+	uint8_t const* const rom = romAt(at);
+	return rom ? *rom : 0xff;
 }
 static void slowWrite(uint32_t at, uint8_t data) {
 	uint32_t const ram = ramAt(at, true);
@@ -117,7 +139,7 @@ static void slowWrite(uint32_t at, uint8_t data) {
 		wrote(ram, 1);
 	} else if (at < 1 << 20 && pc98IsVideo(at)) {
 		spend(slow);
-		pc98VideoRun(on, now);
+		videoSeen();
 		pc98VideoWrite(on, at, data);
 	}
 }
@@ -165,12 +187,26 @@ static inline uint32_t memoryRead(uint32_t at, unsigned n) {
 		for (unsigned i = 0, each; i < n; i += each) {
 			each = !((at + i) & 1) && n - i >= 2 ? 2 : 1;
 			spend(slow);
+			videoSeen();
 			data |= (uint32_t) pc98EgcRead(on, at + i, 8 * each) << 8 * i;
 		}
 		return data;
 	}
 	for (unsigned i = 0; i < n; i++) {
 		data |= (uint32_t) slowRead((at + i) & lines) << 8 * i;
+	}
+	return data;
+}
+// Code out of a ROM is fetched ahead, while the processor does other things. What it reads there by itself it waits for
+static inline uint32_t fetch(uint32_t at, unsigned n) {
+	uint32_t data = 0;
+	if (__builtin_expect(isRam(at & lines), 1)) {
+		memcpy(&data, on->ram + (at & lines), n);
+		return data;
+	}
+	for (unsigned i = 0; i < n; i++) {
+		uint8_t const* const rom = romAt((at + i) & lines);
+		data |= (rom ? *rom : memoryRead(at + i, 1)) << 8 * i;
 	}
 	return data;
 }
@@ -183,17 +219,17 @@ static inline void memoryWrite(uint32_t at, unsigned n, uint32_t data) {
 	}
 	if (__builtin_expect(isDeep(place), 0)) {
 		spend(slow);
-		pc98VideoRun(on, now);
+		videoSeen();
 		for (unsigned i = 0; i < n; i++) {
 			pc98DeepWrite(on, place + i, (uint8_t) (data >> 8 * i));
 		}
 		return;
 	}
 	if (__builtin_expect(isEgc(place), 0)) {
-		pc98VideoRun(on, now);
 		for (unsigned i = 0, each; i < n; i += each) {
 			each = !((at + i) & 1) && n - i >= 2 ? 2 : 1;
 			spend(slow);
+			videoSeen();
 			pc98EgcWrite(on, at + i, (uint16_t) (data >> 8 * i), 8 * each);
 		}
 		return;
@@ -266,6 +302,7 @@ static void doze(void) {
 }
 
 #define x86 cpu
+#define X86P_FETCH(at, n) fetch(at, n)
 #define X86P_READ8(at) memoryRead(at, 1)
 #define X86P_READ16(at) memoryRead(at, 2)
 #define X86P_READ32(at) memoryRead(at, 4)
@@ -297,9 +334,66 @@ static inline int32_t clocksLeft(void) {
 // Those that do nothing to the processor but its interrupt line: not those that start it again, turn an address line off or put other
 // memory or another ROM in a place
 static inline bool portIsPlain(unsigned port) { return port < 0x50 || (port > 0x53 && port < 0xf0) || port - 0x188 < 8 || (port & ~6u) == 0x7fd9 || (port & ~15u) == 0xa460; }
+// A write to the display's memory while a block runs, before the display's next line ends: only the clocks it takes are to be known
+static unsigned writeSoon(uint32_t at, unsigned n, uint32_t data, int32_t left, int32_t rest) {
+	at &= lines;
+	uint64_t const end = due < ending ? due : ending;
+	// (What is left is rounded down, so the time is no later than this makes it)
+	if (at < PC98_TEXT) {
+		return 0;
+	}
+	bool const deep = isDeep(at);
+	unsigned const took = deep ? slow : n * slow;
+	left -= (int32_t) took;
+	if (left <= rest || (on->quiet < end && (uint64_t) left * clocksTo < (end - on->quiet) * FRACTIONS)) {
+		return 0;
+	}
+	if (deep) {
+		uint32_t const place = pc98DeepAt(on, at);
+		if (place == UINT32_MAX || (at & 0x7fff) + n > 0x8000) {
+			return 0;
+		}
+		memcpy(on->deep + place, &data, n);
+		return took;
+	}
+	if (at >= 1 << 20 || !pc98IsVideo(at) || !pc98IsVideo(at + n - 1) || (at < 0xc0000 && at + n > 0xc0000) || ramAt(at, true) != UINT32_MAX || isEgc(at) || isEgc(at + n - 1)) {
+		return 0;
+	}
+	for (unsigned i = 0; i < n; i++) {
+		pc98VideoWrite(on, at + i, (uint8_t) (data >> 8 * i));
+	}
+	return took;
+}
+// And many of them in a row, as many as come before anything is due
+static uint32_t writeMany(uint32_t at, const uint8_t* from, uint32_t data, unsigned n, uint32_t count, unsigned clocks) {
+	uint64_t const next = due < ending ? due : ending, end = on->quiet < next ? on->quiet : next;
+	at &= lines;
+	if (end <= now + 1 || at < 0xa8000 || !isDeep(at) || pc98DeepAt(on, at) == UINT32_MAX) {
+		return 0;
+	}
+	uint64_t const each = (uint64_t) (slow + clocks) * clocksTo, room = (end - now - 1) * FRACTIONS / each;
+	uint32_t const fits = (0x8000 - (at & 0x7fff)) / n;
+	count = room < count ? (uint32_t) room : count;
+	count = fits < count ? fits : count;
+	uint8_t* const to = on->deep + pc98DeepAt(on, at);
+	if (from) {
+		memcpy(to, from, count * n);
+	} else {
+		for (uint32_t i = 0; i < count; i++) {
+			memcpy(to + i * n, &data, n);
+		}
+	}
+	uint64_t const all = fraction + count * each;
+	now += all / FRACTIONS;
+	fraction = (uint32_t) (all % FRACTIONS);
+	return count;
+}
+#define X86J_STORE(at, n, data, left, rest) writeSoon(at, n, data, left, rest)
+#define X86J_STORES(at, from, data, n, count, clocks) writeMany(at, from, data, n, count, clocks)
 #define X86J_RAM on->ram
 #define X86J_RAM_SIZE on->ramSize
 #define X86J_IS_RAM(at) isRam(at)
+#define X86J_CODE(at) codeAt(at)
 #define X86J_LINES lines
 #define X86J_LEFT() clocksLeft()
 #define X86J_SLACK ((int32_t) (4 * slow + 1))
@@ -336,6 +430,7 @@ static bool compiles(struct Pc98* pc) {
 		}
 		coded = pc;
 		codedTop = lowTop;
+		codedRoms = there;
 	}
 	bool const yes = x86jReady();
 	pc->code = x86jPages();
@@ -343,16 +438,27 @@ static bool compiles(struct Pc98* pc) {
 		x86jRemap(0x80000, PC98_LOW_RAM - 0x80000);
 		codedTop = lowTop;
 	}
+	if (yes && codedRoms != there) {
+		if ((codedRoms ^ there) & DISK_THERE) {
+			x86jRemap(PC98_DISK, PC98_DISK_SIZE);
+		}
+		if ((codedRoms ^ there) & ~(unsigned) DISK_THERE) {
+			x86jRemap(PC98_BIOS, (1 << 20) - PC98_BIOS);
+		}
+		codedRoms = there;
+	}
 	return yes;
 }
 
 static void gates(void) {
 	struct Pc98State const* const m = &on->m;
 	uint32_t const was = lowTop;
+	unsigned const were = there;
+	there = romsNow(m);
 	lines = 0xffffffff & ~(m->a20 ? 0u : 1u << 20);
 	lowTop = m->cache.watched ? 3 : (m->windows[0] & 0xfe) == 8 ? PC98_LOW_RAM : 0x80000;
 	highTop = m->cache.watched ? 0 : on->ramSize - 3;
-	if (lowTop != was) {
+	if (lowTop != was || there != were) {
 		ending = now;                // (for pc98BoardRun to see how to go on)
 	}
 }
@@ -498,6 +604,9 @@ static void catchUp(void) {
 	due = next == UINT32_MAX ? UINT64_MAX : ((timed + next) * TIMER_DOWN + TIMER_UP - 1) / TIMER_UP;
 	uint64_t const line = pc98VideoNext(on);
 	due = line < due ? line : due;
+#ifdef EVERY_LINE
+	due = on->quiet > now && on->quiet < due ? on->quiet : due;
+#endif
 	uint64_t const sound = pc98SoundNext(on);
 	due = sound < due ? sound : due;
 	uint64_t const disk = pc98FloppyNext(on);

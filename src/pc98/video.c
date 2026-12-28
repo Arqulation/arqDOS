@@ -15,6 +15,8 @@ enum { SHOWN = 1, BLINKS = 2, REVERSED = 4, UNDER = 8, BESIDE = 16 };   // the t
 enum { TEXT_CLOCK = 4 };             // dots to one of the controller's: two of them to a character of eight dots
 
 void pc98VideoPower(struct Pc98* pc) {
+	pc->quiet = 0;
+	pc->deepKnown = false;
 	struct Pc98Video* const v = &pc->m.video;
 	upd7220Power(&v->text);
 	upd7220Power(&v->graphics);
@@ -97,15 +99,19 @@ static void drawLine(struct Pc98* pc, unsigned y) {
 		return;
 	}
 	if (graphics.shown && v->deep) {
-		uint32_t colors[256];
-		for (unsigned n = 0; n < 256; n++) {
+		uint32_t* const colors = pc->deepShown;
+		for (unsigned n = 0; n < 256 && !pc->deepKnown; n++) {
 			uint8_t const* const c = v->deepColors[n];
 			colors[n] = (uint32_t) c[1] << 16 | (uint32_t) c[0] << 8 | c[2];
 		}
+		pc->deepKnown = true;
 		// (The controller counts 16 dots to a word here too)
 		uint32_t const page = v->deepWhole ? 0 : (uint32_t) v->shown << 18, within = v->deepWhole ? PC98_DEEP - 1 : PC98_DEEP / 2 - 1;
-		for (unsigned x = 0; x < PC98_WIDTH; x++) {
-			out[x] = colors[pc->deep[page | ((graphics.place * 16 + x) & within)]];
+		for (unsigned x = 0; x < PC98_WIDTH; ) {
+			uint32_t const at = (graphics.place * 16 + x) & within, left = within + 1 - at, end = left < PC98_WIDTH - x ? x + left : PC98_WIDTH;
+			for (uint8_t const* from = pc->deep + (page | at); x < end; x++) {
+				out[x] = colors[*from++];
+			}
 		}
 	} else if (graphics.shown) {
 		uint32_t colors[16];
@@ -220,6 +226,15 @@ static uint16_t drawText(void* on, uint32_t place, uint16_t mask, uint16_t patte
 	return was;
 }
 
+static void graphicsRun(struct Pc98* pc, uint64_t to) {
+	struct Pc98Video* const v = &pc->m.video;
+	unsigned const each = graphicsClock(pc);
+	if (to > v->ran[1]) {
+		uint32_t const clocks = (uint32_t) ((to - v->ran[1]) / each);
+		upd7220Run(&v->graphics, clocks, draw, pc);
+		v->ran[1] += (uint64_t) clocks * each;
+	}
+}
 void pc98VideoRun(struct Pc98* pc, uint64_t to) {
 	struct Pc98Video* const v = &pc->m.video;
 	while (v->ran[0] < to) {
@@ -243,6 +258,7 @@ void pc98VideoRun(struct Pc98* pc, uint64_t to) {
 			}
 			if (!was && upd7220InSync(&v->text)) {
 				v->frames++;
+				graphicsRun(pc, v->ran[0]);
 				upd7220Follow(&v->graphics);
 				if (v->armed) {
 					v->armed = 0;
@@ -251,16 +267,13 @@ void pc98VideoRun(struct Pc98* pc, uint64_t to) {
 			}
 		}
 	}
-	unsigned const each = graphicsClock(pc);
-	if (to > v->ran[1]) {
-		uint32_t const clocks = (uint32_t) ((to - v->ran[1]) / each);
-		upd7220Run(&v->graphics, clocks, draw, pc);
-		v->ran[1] += (uint64_t) clocks * each;
-	}
+	graphicsRun(pc, to);
+	uint32_t const line = upd7220Next(&v->text);
+	pc->quiet = v->graphics.drawing ? 0 : line == UINT32_MAX ? UINT64_MAX : v->ran[0] + (uint64_t) line * TEXT_CLOCK;
 }
 
 uint64_t pc98VideoNext(const struct Pc98* pc) {
-	uint32_t const next = upd7220Next(&pc->m.video.text);
+	uint32_t const next = upd7220NextSync(&pc->m.video.text);
 	return next == UINT32_MAX ? UINT64_MAX : pc->m.video.ran[0] + (uint64_t) next * TEXT_CLOCK;
 }
 
@@ -405,6 +418,7 @@ bool pc98VideoIn(struct Pc98* pc, uint16_t port, uint8_t* data) {
 }
 
 bool pc98VideoOut(struct Pc98* pc, uint16_t port, uint8_t data) {
+	pc->quiet = 0;
 	struct Pc98Video* const v = &pc->m.video;
 	if ((port & 0xfff0) == 0x4a0) {
 		if (pc98EgcOn(pc)) {
@@ -459,6 +473,7 @@ bool pc98VideoOut(struct Pc98* pc, uint16_t port, uint8_t data) {
 				v->deepIndex = data;
 			} else {
 				v->deepColors[v->deepIndex][(port - 0xaa) >> 1] = data;
+				pc->deepKnown = false;
 			}
 		} else if (!(v->modes2 & SIXTEEN)) {
 			v->digital[(port - 0xa8) >> 1] = data;
@@ -473,6 +488,8 @@ bool pc98VideoOut(struct Pc98* pc, uint16_t port, uint8_t data) {
 }
 
 void pc98VideoLoaded(struct Pc98* pc) {
+	pc->quiet = 0;
+	pc->deepKnown = false;
 	struct Pc98Video* const v = &pc->m.video;
 	upd7220Loaded(&v->text);
 	upd7220Loaded(&v->graphics);

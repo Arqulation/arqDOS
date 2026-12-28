@@ -209,6 +209,9 @@ struct Pc98 {
 	bool fast;                       // from then on too: switch 2-8 is on, for a graphics controller at 5 MHz, which older programs don't expect
 	bool interpreted;                // never to be compiled, for comparing
 	uint8_t* code;                   // a byte for each 4 KB of the memory: whether there is compiled code from it. NULL without any
+	uint64_t quiet;                  // when the display has its next line's end: nothing written to its memory before then can be seen. 0 when it isn't known
+	uint32_t deepShown[256];         // the 256 colours as the picture has them, for as long as
+	bool deepKnown;                  // this is so
 	void (*trace)(bool write, uint16_t port, uint8_t data);   // for finding out what a program wants of the board
 	uint32_t picture[PC98_WIDTH * PC98_HEIGHT];
 };

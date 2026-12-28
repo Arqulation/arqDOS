@@ -37,6 +37,18 @@ static uint32_t load(uint32_t at, unsigned n) {
 	}
 	return data;
 }
+// A ROM with the program in it too, that takes no time to fetch from. Read otherwise its place is the device's
+enum { ROM = 0xe0000 };
+static bool rom;
+static uint8_t const* codeAt(uint32_t at) { return rom && at - ROM < 0x10000 ? start + CODE + (at - ROM) : NULL; }
+static uint32_t fetch(uint32_t at, unsigned n) {
+	uint32_t data = 0;
+	for (unsigned i = 0; i < n; i++) {
+		uint8_t const* const code = codeAt((at + i) & lines);
+		data |= (code ? *code : load(at + i, 1)) << 8 * i;
+	}
+	return data;
+}
 // A port's data is as the device's; and it lets an interrupt come or go
 static uint32_t portIn(uint32_t port) {
 	now += DEVICE_WAITS;
@@ -66,6 +78,7 @@ static void store(uint32_t at, unsigned n, uint32_t data) {
 }
 
 #define x86 cpu
+#define X86P_FETCH(at, n) fetch(at, n)
 #define X86P_READ8(at) load(at, 1)
 #define X86P_READ16(at) load(at, 2)
 #define X86P_READ32(at) load(at, 4)
@@ -88,6 +101,7 @@ static void store(uint32_t at, unsigned n, uint32_t data) {
 #define X86J_RAM memory
 #define X86J_RAM_SIZE SIZE
 #define X86J_IS_RAM(at) isRam(at)
+#define X86J_CODE(at) codeAt(at)
 #define X86J_LINES lines
 #define X86J_LEFT() ((int32_t) (ending > now ? ending - now - 1 : 0))
 #define X86J_SLACK (4 * DEVICE_WAITS + 1)
@@ -518,6 +532,14 @@ static void set(unsigned which) {
 		} else {
 			x86eRealSegment_(s, (s == X86_CS ? CODE : s == X86_SS ? STACK - 0x8000 : DATA) >> 4);
 		}
+	}
+	rom = !(which & 1) && !virtual && which & 32;
+	if (rom) {
+		x86eRealSegment_(X86_CS, ROM >> 4);
+	}
+	for (unsigned s = 0; s < 6 && !(which & 1) && !virtual && which & 8; s++) {
+		// (Real mode after a time in protected mode that left it longer segments)
+		cpu.limit[s] = s == X86_CS || (s == X86_SS && which & 4) ? 0xffff : s == X86_FS ? 0x23fff : 0xffffffff;
 	}
 	cpu.cr0 = which & 1 ? cpu.cr0 | X86_PE : cpu.cr0;
 	cpu.gdt = 0x800;
