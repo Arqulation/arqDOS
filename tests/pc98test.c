@@ -742,6 +742,15 @@ static void kept(void) {
 	is("after a restart", pc.switches[0][0] << 8 | pc.text[0x3fe6], 0x5a66);
 }
 
+// Port 43Dh says which ROM is there, whatever the processor is: a self-test changes another bit of it and goes on in its own ROM
+static void told(void) {
+	begin();
+	bytes("ba3d04 ec 24ef ee a20010 b0a5 a20110");
+	run(2);
+	is("the self-test's ROM is there", pc.ram[0x1000] & 2, 0);
+	is("and still is", pc.ram[0x1001], 0xa5);
+}
+
 // The mouse: read as its driver does, and its interrupt counted at 0:1A00h
 static void pointed(void) {
 	begin();
@@ -800,6 +809,7 @@ int main(int argc, char** argv) {
 		heard();
 		asked();
 		pointed();
+		told();
 			stated();
 			sparse();
 		apart();

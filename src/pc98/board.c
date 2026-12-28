@@ -442,7 +442,7 @@ static uint8_t inNow(uint16_t port) {
 	case 0x43d:                      // (the notes have bit 2 the other way round; the self-test wants it clear for what is in the cache.
 		// Bit 1 is the ROM's: another machine's self-test reads the port, changes bit 4 and writes it back, and goes on in its own ROM)
 		if (m->processor < PC98_80486) {
-			return 0xff;
+			return (uint8_t) (0xfd | !m->itf << 1);
 		}
 		m->cache.watched = WATCHED;
 		gates();
