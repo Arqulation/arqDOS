@@ -66,13 +66,12 @@ bool pc98MouseOut(struct Pc98* pc, uint16_t port, uint8_t data) {
 
 void pc98MousePower(struct Pc98* pc) { i8255Power(&pc->m.mouse.ppi); }
 
-// (The counters have eight bits, and wouldn't tell a jump further than that from one back)
+// (The counters have eight bits and go round: some programs never clear them, and only look how far they went since the last time)
 void pc98Mouse(struct Pc98* pc, int x, int y, uint8_t buttons) {
 	struct Pc98Mouse* const o = &pc->m.mouse;
 	int const by[2] = { x, y };
 	for (unsigned n = 0; n < 2; n++) {
-		int const sum = o->count[n] + (by[n] < -127 ? -127 : by[n] > 127 ? 127 : by[n]);
-		o->count[n] = (int8_t) (sum < -127 ? -127 : sum > 127 ? 127 : sum);
+		o->count[n] = (int8_t) (uint8_t) (o->count[n] + (by[n] < -127 ? -127 : by[n] > 127 ? 127 : by[n]));
 	}
 	o->buttons = buttons & 3;
 }

@@ -747,6 +747,30 @@ static void hardDisk(void) {
 	pc.hard = NULL;
 }
 
+// The graphics controller draws the same rectangle with either clock, for which programs count its pitch in cycles of the display
+static void boxed(void) {
+	static uint8_t first[sizeof(pc.planes[0])];
+	for (unsigned fast = 0; fast < 2; fast++) {
+		static uint8_t const all[] = { 1, 0x47, 0, 0, 1, 0x0f, 0, 2, 1, 0x78, 0, 0xff, 0, 0xff, 1, 0x23, 1, 0x49, 0, 0x91, 0, 0x41, 0, 0x50,
+			1, 0x4c, 0, 0x40, 0, 3, 0, 0x40, 0, 21, 0, 0, 0, 13, 0, 0, 0, 0xff, 0, 0xff, 0, 21, 0, 0, 1, 0x6c };   // (20 dots along and 10 down, 14 by 22)
+		begin();
+		out(0x6a, 7); out(0x6a, 0x82 + fast); out(0x6a, 0x84 + fast);
+		for (unsigned n = 0; n < sizeof(all); n += 2) {
+			out(all[n] ? 0xa2 : 0xa0, n == 2 ? 40u << fast : all[n + 1]);
+		}
+		run(4);
+		unsigned dots = 0;
+		for (unsigned n = 0; n < sizeof(first); n++) {
+			dots += (unsigned) __builtin_popcount(((uint8_t const*) pc.planes[0])[n]);
+		}
+		is("a rectangle's dots", dots, 2 * 14 + 2 * 22 - 4);
+		if (!fast) {
+			memcpy(first, pc.planes[0], sizeof(first));
+		}
+		is("in the same places with both clocks", memcmp(first, pc.planes[0], sizeof(first)), 0);
+	}
+}
+
 // The CD-ROM drive by its ports: a disc of a data track and a music track, made here
 static uint64_t cdNow;
 static unsigned cdPort(unsigned reg) { uint16_t data = 0; pc98IdeIn(&pc, (uint16_t) (0x640 + 2 * reg), reg ? 1 : 2, cdNow, &data); return data; }
@@ -849,6 +873,8 @@ static void cdRom(void) {
 		cdPort(0);
 	}
 	is("and that is all", cdPort(7), 0x50);
+	is("it has a name", packet("12 00 00 00 24", 36), 36);
+	is("which NEC's driver knows", memcmp(cdGot + 8, "NEC     CD-ROM DRIVE", 20), 0);
 	is("it tells of the reset", packet("00", 0), 0x10060);
 	is("why", packet("03 00 00 00 12", 18), 18);
 	is("by its number", cdGot[2] << 8 | cdGot[12], 0x629);
@@ -1082,6 +1108,8 @@ static void pointed(void) {
 	pc98MouseOut(&pc, 0x7fdd, 0xd0); pc98MouseIn(&pc, 0x7fd9, &data); is("up", data, 0x7d);
 	pc98MouseOut(&pc, 0x7fdd, 0xf0); pc98MouseIn(&pc, 0x7fd9, &data); is("its upper half", data, 0x7f);
 	pc98MouseOut(&pc, 0x7fdd, 0x10); pc98MouseIn(&pc, 0x7fd9, &data); is("since then", data, 0x75);
+	pc98Mouse(&pc, 100, 0, 1); pc98Mouse(&pc, 100, 0, 1);
+	pc98MouseIn(&pc, 0x7fd9, &data); is("and round, when nobody clears it", data, 0x7d);
 }
 
 // Which processor to test, by its number, or all of them
@@ -1117,6 +1145,7 @@ int main(int argc, char** argv) {
 		compiled();
 		hardDisk();
 		cdRom();
+		boxed();
 		speed();
 			stated();
 			sparse();

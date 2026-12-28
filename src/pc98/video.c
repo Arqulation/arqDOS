@@ -77,16 +77,6 @@ static uint32_t colorOf(const struct Pc98Video* v, unsigned color) {
 // The dots' controller has a word of 16 dots where the text's has a character, or two of its words with the clock of 5 MHz
 static unsigned graphicsClock(const struct Pc98* pc) { return pc->m.video.clocks == 3 ? 4 : 8; }
 
-// (With 5 MHz a line has twice the words for the same dots, and so has the pitch)
-static struct Upd7220Line graphicsLine(struct Pc98* pc, unsigned y) {
-	struct Upd7220* const g = &pc->m.video.graphics;
-	uint16_t const pitch = g->pitch;
-	g->pitch = graphicsClock(pc) == 4 ? pitch / 2 : pitch;
-	struct Upd7220Line const line = upd7220Line(g, y);
-	g->pitch = pitch;
-	return line;
-}
-
 // A byte's bits, a byte for each with the leftmost first
 static uint64_t apart(unsigned byte) {
 	uint64_t const each = (byte * 0x0101010101010101u) & 0x0102040810204080u;
@@ -98,7 +88,7 @@ static void drawLine(struct Pc98* pc, unsigned y) {
 	uint32_t* const out = pc->picture + y * PC98_WIDTH;
 	struct Upd7220Line graphics = { .shown = false };
 	if (v->modes & ON && v->graphics.shown && !(v->modes & HIDES_ODD && y & 1)) {
-		graphics = graphicsLine(pc, y);
+		graphics = upd7220Line(&pc->m.video.graphics, y);
 	}
 	if (!graphics.shown) {
 		memset(out, 0, PC98_WIDTH * 4);
@@ -373,6 +363,7 @@ bool pc98VideoOut(struct Pc98* pc, uint16_t port, uint8_t data) {
 		} else if (data >= 0x82 && data < 0x86) {
 			unsigned const bit = data >> 1 & 1 ? 1 : 2;
 			v->clocks = (uint8_t) (data & 1 ? v->clocks | bit : v->clocks & ~bit);
+			v->graphics.twice = v->clocks == 3;
 		}
 		return true;
 	case 0x70: case 0x72: case 0x74: case 0x76: case 0x78: case 0x7a: v->lines[(port - 0x70) >> 1] = data; return true;
@@ -422,4 +413,5 @@ void pc98VideoLoaded(struct Pc98* pc) {
 	v->armed = v->armed != 0;
 	v->waiting = v->waiting != 0;
 	v->clocks &= 3;
+	v->graphics.twice = v->clocks == 3;
 }
