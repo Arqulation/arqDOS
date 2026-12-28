@@ -339,11 +339,11 @@ static void command(const char* hex) {
 // The controller with its DMA channel: back to cylinder 0, on to 5, and two sectors of it to 1FE00h, over the end of a bank or not
 static void floppy(void) {
 	static uint8_t file[2 << 20];
-	for (unsigned form = 0; form < 6; form++) {
-		unsigned const over = form & 1;
+	for (unsigned form = 0; form < 7; form++) {
+		unsigned const over = form & 1, screen = form == 6;   // (the last into the blue plane)
 		begin();
 		disk();
-		is("the disk is one", pc98Insert(&pc, 0, file, formed(form, file)), 1);
+		is("the disk is one", pc98Insert(&pc, 0, file, formed(form % 6, file)), 1);
 		// The slave's interrupt 3 counts at 0:1A00h
 		bytes("c7064c000005 c7064e0000f8");
 		out(0x00, 0x11); out(0x02, 0x08); out(0x02, 0x80); out(0x02, 0x1d); out(0x02, 0x7f);
@@ -365,7 +365,7 @@ static void floppy(void) {
 		bytes("c606001a00");
 		out(0x29, over ? 6 : 2);
 		out(0x17, 0x46); out(0x19, 0);
-		out(0x09, 0x00); out(0x09, 0xfe); out(0x23, 1);
+		out(0x09, 0x00); out(0x09, screen ? 0x90 : 0xfe); out(0x23, screen ? 10 : 1);
 		out(0x0b, 0xff); out(0x0b, 0x07);
 		out(0x15, 2);
 		command("460005000303083574");
@@ -382,6 +382,14 @@ static void floppy(void) {
 		is("the disk's program is through", pc.ram[0x1aff], 1);
 		is("ready, back and on", (unsigned long) pc.ram[0x1a12] << 24 | (unsigned) pc.ram[0x1a13] << 16 | (unsigned) pc.ram[0x1a14] << 8 | pc.ram[0x1a15], 0x20002005);
 		is("the reading's end", (unsigned) pc.ram[0x1a16] << 16 | (unsigned) pc.ram[0x1a17] << 8 | pc.ram[0x1a18], 0);
+		if (screen) {
+			is("the first sector's start on the screen", pc.planes[0][0][0x1000], 83);
+			is("its end", pc.planes[0][0][0x13ff], 83);
+			is("the second one's there", pc.planes[0][0][0x1400], 84);
+			is("and nothing after those", pc.planes[0][0][0x1800], 0);
+			pc98Insert(&pc, 0, NULL, 0);
+			continue;
+		}
 		is("the first sector", pc.ram[0x1fe00], 83);
 		is("up to the bank's end", pc.ram[0x1ffff], 83);
 		is("over it", pc.ram[over ? 0x20000 : 0x10000], 83);

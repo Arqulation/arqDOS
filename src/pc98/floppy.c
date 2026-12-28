@@ -40,6 +40,32 @@ void pc98FloppyPower(struct Pc98* pc) {
 }
 
 // One byte between the disk and the memory, when the controller has one or wants one
+// The DMA's side of the memory: the RAM, and the display's as the processor has it
+static bool isPlain(const struct Pc98* pc, uint32_t at) {
+	return at < PC98_LOW_RAM || (at >= 1 << 20 && at < pc->ramSize) || (pc->m.expanded && at >= 0xb0000 && at < 0xc0000);
+}
+static bool isDisplay(uint32_t at) { return at < 1 << 20 && pc98IsVideo(at); }
+static uint8_t dmaRead(struct Pc98* pc, uint32_t at) {
+	if (isPlain(pc, at)) {
+		return pc->ram[at];
+	}
+	if (!isDisplay(at)) {
+		return 0xff;
+	}
+	return pc98EgcOn(pc) && at >= 0xa8000 ? (uint8_t) pc98EgcRead(pc, at, 8) : pc98VideoRead(pc, at);
+}
+static void dmaWrite(struct Pc98* pc, uint32_t at, uint8_t data) {
+	if (isPlain(pc, at)) {
+		pc->ram[at] = data;
+	} else if (!isDisplay(at)) {
+		return;
+	} else if (pc98EgcOn(pc) && at >= 0xa8000) {
+		pc98EgcWrite(pc, at, data, 8);
+	} else {
+		pc98VideoWrite(pc, at, data);
+	}
+}
+
 static void transfer(struct Pc98* pc) {
 	struct Pc98State* const m = &pc->m;
 	struct Pc98Floppy* const f = &m->floppy;
@@ -49,14 +75,13 @@ static void transfer(struct Pc98* pc) {
 	if (i8237Next(&m->dma) == (int) n) {
 		struct I8237Transfer const t = i8237Transfer(&m->dma, n);
 		uint32_t const at = (uint32_t) m->banks[n] << 16 | t.address;
-		bool const there = at < PC98_LOW_RAM || (at >= 1 << 20 && at < pc->ramSize);
 		if (status & TO_PROCESSOR) {
 			uint8_t const data = upd765Read(&f->chip);
-			if (t.kind == I8237_TO_MEMORY && there) {
-				pc->ram[at] = data;
+			if (t.kind == I8237_TO_MEMORY) {
+				dmaWrite(pc, at, data);
 			}
 		} else {
-			upd765Write(&f->chip, &pc->drives, t.kind == I8237_FROM_MEMORY && there ? pc->ram[at] : 0xff);
+			upd765Write(&f->chip, &pc->drives, t.kind == I8237_FROM_MEMORY ? dmaRead(pc, at) : 0xff);
 		}
 		uint16_t const next = m->dma.channels[n].address;
 		if (m->bankModes[n] && !t.last && (next == 0 || next == 0xffff) && (uint16_t) (next ^ t.address) == 0xffff) {
