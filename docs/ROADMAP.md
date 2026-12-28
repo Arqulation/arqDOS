@@ -316,14 +316,18 @@ Its parts, in this order (begun 2026-12-28):
    floppy disk, through the controller, its DMA and its interrupts. Without a disk both wait with an empty screen; whether a real one says
    something there isn't known. Learned from them, and not in the notes or the other way round there: port 43Dh takes 0 for the self-test's
    ROM and 2 for the BIOS, reads that bit back, and its bit 2 is set for what was not in the cache; the characters' memory has a battery, with
-   a mark of the self-test's in it; the BIOS stays in its place when the processor is started again; bit 4 of port 94h isn't needed for the
+   a mark of the self-test's in it, which bit 2 of port 8E1Eh keeps apart from the characters programs make; the BIOS stays in its place when the processor is started again; bit 4 of port 94h isn't needed for the
    DMA; a port's access ends with the timer's clock (taken from what the test wants, at 66 MHz; not measured). Still to come: 1.44 MB disks,
    hard disks, writing to a disk tried, 640 KB disks tried, and the recompiler, which this machine doesn't use yet.
-3. The picture: text with its kanji ROM and attributes, 640 by 400 in 8 and 16 of 4096 colours, two pages, and what stands between the CPU
-   and the memory: the GRCG and then the EGC.
-4. Disks: Arqulators' `floppy/disk` reads .d88 already, and `floppy/upd765` is the controller; then the hard disk.
-5. Sound: the 26K card's YM2203, then the 86 card's YM2608 (`snd/opna`) with its samples.
-6. Later: the PC-9821's 256 colours and CDs, and the mouse and joysticks where games look for them.
+3. The picture (done 2026-12-28 but for the rest named here): text with its kanji ROM and attributes, 640 by 400 in 8 and 16 of 4096
+   colours, two pages, the GRCG, and the EGC, tested against the same moves made dot by dot. The notes have the EGC's mask the other way
+   round from what programs write; its shifter's inside is ours. Still to come: the EGC for what the graphics controller draws, and pictures
+   of 200 lines looked at.
+4. Disks: .d88, .fdi, .hdm, .fdd and .nfd images start (done 2026-12-28); then changing them, and the hard disk.
+5. Sound (done 2026-12-28): the 86 card, with its YM2608 (`snd/opna` and `snd/ay8910`), its samples by interrupt, its joysticks, and the
+   buzzer. The older cards' YM2203 is what programs find in it. How loud the parts are to each other isn't measured, and the drums need the
+   YM2608's own ROM from the player.
+6. Later: the PC-9821's 256 colours and CDs, and the mouse.
 
 ## Before a GitHub repository
 
