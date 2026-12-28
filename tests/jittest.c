@@ -16,7 +16,7 @@ enum { SIZE = 2 << 20, CODE = 0x10000, DATA = 0x20000, STACK = 0x38000, PAGES = 
 static struct X86 cpu;
 static uint8_t memory[SIZE], start[SIZE], first[SIZE];
 static uint64_t now, ending;
-static uint32_t device, lines;
+static uint32_t device, lines, soon;
 static bool interrupts;
 static enum X86Model model;
 
@@ -92,6 +92,20 @@ static void store(uint32_t at, unsigned n, uint32_t data) {
 #define X86J_LEFT() ((int32_t) (ending > now ? ending - now - 1 : 0))
 #define X86J_SLACK (4 * DEVICE_WAITS + 1)
 #define X86J_TOUCHED(page) ((void) (page))
+// (Half of the writes to the device alone: the time they are at is worked out of the clocks left)
+static unsigned storeSoon(uint32_t at, unsigned n, uint32_t data, int32_t left, int32_t rest) {
+	uint32_t const place = at & lines;
+	if (place < 0xa0000 || place > (1 << 20) - n || device & 0x10000 || left - (int32_t) (n * DEVICE_WAITS) <= rest) {
+		return 0;
+	}
+	uint64_t const was = now;
+	now = ending - 1 - (uint64_t) left;
+	store(at, n, data);
+	now = was;
+	soon++;
+	return n * DEVICE_WAITS;
+}
+#define X86J_STORE(at, n, data, left, rest) storeSoon(at, n, data, left, rest)
 #define X86J_PORT(port, write) (((port) & 0xf0) != 0x60)
 #include "x86j.inc"
 
@@ -611,7 +625,7 @@ int main(int argc, char** argv) {
 		x86j_.done = 0;
 #endif
 	}
-	printf("%u programs, %lu differ; %.0f%% of the clocks were compiled code's, %.0f%% with pages, %.0f%% in virtual-8086 mode\n", count, bad, 100.0 * (double) compiled[0] / (double) (all[0] + 1), 100.0 * (double) compiled[1] / (double) (all[1] + 1), 100.0 * (double) compiled[2] / (double) (all[2] + 1));
+	printf("%u programs, %lu differ; %.0f%% of the clocks were compiled code's, %.0f%% with pages, %.0f%% in virtual-8086 mode; %u writes to the device in short\n", count, bad, 100.0 * (double) compiled[0] / (double) (all[0] + 1), 100.0 * (double) compiled[1] / (double) (all[1] + 1), 100.0 * (double) compiled[2] / (double) (all[2] + 1), soon);
 	x86jEnd();
 	return bad != 0;
 }

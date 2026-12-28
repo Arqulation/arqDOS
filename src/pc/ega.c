@@ -166,7 +166,22 @@ static void characters(struct Pc* pc, struct PcEga* e, unsigned y, unsigned colu
 		if (quick && start0 >= 0 && start0 + 8 <= most) {
 			unsigned const whole = (unsigned) (most - start0) / 8, all = past - column < whole ? past - column : whole;
 			uint8_t* out = pc->ram + line + start0;
-			for (unsigned n = 0; n < all; n++, out += 8) {
+			unsigned n = 0;
+			for (; n + 4 <= all; n += 4, out += 32) {
+				uint8_t four[16];
+				for (unsigned k = 0; k < 4; k++) {
+					unsigned const counted = (base + column + n + k) & 0xffff;
+					memcpy(four + 4 * k, memory + ((under & 0x40 ? counted << 2 | counted >> 14 : counted) & reach) * 4, 4);
+				}
+				typedef uint8_t Dots __attribute__((vector_size(16)));
+				Dots dots;
+				memcpy(&dots, four, 16);
+				Dots const low = __builtin_shuffle(dots, (Dots) { 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7 });
+				Dots const high = __builtin_shuffle(dots, (Dots) { 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13, 14, 14, 15, 15 });
+				memcpy(out, &low, 16);
+				memcpy(out + 16, &high, 16);
+			}
+			for (; n < all; n++, out += 8) {
 				unsigned const counted = (base + column + n) & 0xffff;
 				uint32_t four;
 				memcpy(&four, memory + ((under & 0x40 ? counted << 2 | counted >> 14 : counted) & reach) * 4, 4);
@@ -404,6 +419,21 @@ static void showSvga(struct Pc* pc) {
 	}
 }
 
+// Dots by their colours, two at a time
+static inline void paint(uint32_t* to, const uint8_t* from, const uint32_t* colors, unsigned count) {
+	for (; count >= 8; count -= 8, from += 8, to += 8) {
+		uint64_t eight;
+		memcpy(&eight, from, 8);
+		for (unsigned n = 0; n < 8; n += 2, eight >>= 16) {
+			uint64_t const two = colors[eight & 0xff] | (uint64_t) colors[eight >> 8 & 0xff] << 32;
+			memcpy(to + n, &two, 8);
+		}
+	}
+	for (; count; count--) {
+		*to++ = colors[*from++];
+	}
+}
+
 static void show(struct Pc* pc) {
 	struct PcEga* const e = &pc->m.ega;
 	if (e->svga) {
@@ -425,9 +455,20 @@ static void show(struct Pc* pc) {
 	pc->width = most;
 	pc->height = height(e);
 	unsigned done = 0;
+	bool same = false;                 // the line before had these colours from its first dot to its last
 	for (uint32_t line = 0; line < pc->height; line++) {
 		bool const in = line >= y && line - y < high;
 		uint32_t at = line * most, end = at + most;
+		// (Most lines of 200 are there twice)
+		if (done == e->changes && line > y && in && !memcmp(from + at, from + at - most, most)) {
+			if (same) {
+				memcpy(pc->picture + at, pc->picture + at - most, most * sizeof(*pc->picture));
+				continue;
+			}
+			same = true;
+		} else {
+			same = done == e->changes;
+		}
 		while (at < end) {
 			struct Change change = { .at = UINT32_MAX };
 			for (; done < e->changes; done++) {
@@ -443,8 +484,10 @@ static void show(struct Pc* pc) {
 			for (; at < until && at < begins; at++) {
 				pc->picture[at] = colors[border];
 			}
-			for (; at < until && at < ends; at++) {
-				pc->picture[at] = colors[from[at]];
+			if (at < until && at < ends) {
+				uint32_t const last = until < ends ? until : ends;
+				paint(pc->picture + at, from + at, colors, last - at);
+				at = last;
 			}
 			for (; at < until; at++) {
 				pc->picture[at] = colors[border];
@@ -694,11 +737,11 @@ static inline void store(struct Pc* pc, uint32_t address, uint8_t data, bool tim
 }
 
 // Most programs of 256 colours write bytes as they are, to all planes by the address's two lowest bits or to some of them at once
-enum { ASK, MANY, CHAINED, APART };
+enum { ASK = PC_EGA_ASK, MANY = PC_EGA_MANY, CHAINED = PC_EGA_CHAINED, APART = PC_EGA_APART };
 static __attribute__((noinline)) void ask(struct Pc* pc) {
 	struct PcEga const* const e = &pc->m.ega;
 	uint8_t const* const g = e->graphics;
-	bool const plain = e->vga && e->misc & 2 && (g[6] & 14) == 4 && e->sequencer[4] & 2 && !e->s3.window && !(g[5] & 3) && !(g[3] & 31) && !(g[1] & 15) && g[8] == 0xff;
+	bool const plain = e->vga && e->misc & 2 && (g[6] & 14) == 4 && e->sequencer[4] & 2 && !e->s3.window && !e->s3.windowed && !(g[5] & 3) && !(g[3] & 31) && !(g[1] & 15) && g[8] == 0xff;
 	pc->simplePlanes = pcPlanes(e->sequencer[2]);
 	pc->simple = !plain ? MANY : isChained(e) ? (e->sequencer[2] & 15) == 15 ? CHAINED : MANY : e->sequencer[4] & 4 ? APART : MANY;
 }
@@ -726,12 +769,15 @@ bool pcEgaWriteWhole(struct Pc* pc, uint32_t address, unsigned n, uint32_t data,
 		pc->touched[at >> PC_PAGE] = 0xff;
 		return true;
 	}
-	if (n > 1) {
+	if (offset + n > 0x10000) {
 		return false;
 	}
-	uint32_t const at = pcPlanesAt(pc) + offset * 4, mask = pc->simplePlanes;
-	before(pc, at, to);
-	put(pc, at, (get(pc, at) & ~mask) | ((data & 0xff) * 0x01010101u & mask));
+	uint32_t const mask = pc->simplePlanes;
+	for (unsigned i = 0; i < n; i++) {
+		uint32_t const at = pcPlanesAt(pc) + (offset + i) * 4;
+		before(pc, at, to);
+		put(pc, at, (get(pc, at) & ~mask) | ((data >> 8 * i & 0xff) * 0x01010101u & mask));
+	}
 	return true;
 }
 

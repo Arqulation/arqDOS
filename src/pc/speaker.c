@@ -29,9 +29,13 @@ static uint64_t slotStart(uint64_t slot) { return slot / 176 * 13125 + (slot % 1
 
 static void sample(struct Pc* pc) {
 	struct PcSpeaker* const s = &pc->m.speaker;
+	uint16_t twice[64];              // (in a row, the oldest first)
+	memcpy(twice, s->slots, 64);
+	memcpy(twice + 32, s->slots, 64);
+	uint16_t const* const row = twice + s->at;
 	int64_t sum = 0;
 	for (unsigned n = 0; n < 16; n++) {
-		sum += filter[n] * (int32_t) (s->slots[(s->at + n) & 31] + s->slots[(s->at + 31 - n) & 31]);
+		sum += filter[n] * (int32_t) (row[n] + row[31 - n]);
 	}
 	int32_t const level = (int32_t) (sum * LOUD / (32768 * 32768LL));
 	int32_t const out = level - s->rest / 1024;

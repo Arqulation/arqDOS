@@ -13,9 +13,14 @@ static uint64_t slotStart(uint64_t slot) { return slot / 176 * 13125 + (slot % 1
 static void sample(struct PcLevel* l, struct PcHeard* heard) {
 	int32_t out[2];
 	for (unsigned side = 0; side < 2; side++) {
-		int64_t sum = 0;
+		// (In a row, the oldest first. The filter's numbers come to less than 21000, so that the sum fits)
+		int16_t twice[64];
+		memcpy(twice, l->slots[side], 64);
+		memcpy(twice + 32, l->slots[side], 64);
+		int16_t const* const row = twice + l->at;
+		int32_t sum = 0;
 		for (unsigned n = 0; n < 16; n++) {
-			sum += filter[n] * (int32_t) (l->slots[side][(l->at + n) & 31] + l->slots[side][(l->at + 31 - n) & 31]);
+			sum += filter[n] * (row[n] + row[31 - n]);
 		}
 		out[side] = (int32_t) (sum / 32768) - l->rest[side] / 1024;
 		l->rest[side] += out[side];

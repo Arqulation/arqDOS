@@ -361,6 +361,59 @@ static uint32_t busWriteMany(uint32_t at, const uint8_t* from, uint32_t data, un
 	fraction = all % PC_FRACTIONS;
 	return count;
 }
+// A write before pc->quiet, where it is known how: false when it has to be asked about
+static inline bool pcEgaWriteSoon(struct Pc* pc, uint32_t address, unsigned n, uint32_t data) {
+	uint32_t const offset = address - 0xa0000, last = offset + n - 1;
+	if (pc->simple < PC_EGA_CHAINED || offset >= 0x10000 || last >= 0x10000 || pc->m.ega.s3.mapped) {
+		return false;
+	}
+	uint32_t const planes = pcPlanesAt(pc);
+	if (pc->simple == PC_EGA_CHAINED) {
+		uint32_t const low = planes + (offset & ~3u) * 4, high = planes + (last & ~3u) * 4;
+		if (low - pc->quietFrom < pc->quietSize || high - pc->quietFrom < pc->quietSize) {
+			return false;
+		}
+		if (n == 4 && low == high) {
+			memcpy(pc->ram + low, &data, 4);
+		} else {
+			for (unsigned i = 0; i < n; i++) {
+				pc->ram[planes + ((offset + i) & ~3u) * 4 + ((offset + i) & 3)] = (uint8_t) (data >> 8 * i);
+			}
+		}
+		pc->touched[low >> PC_PAGE] = pc->touched[high >> PC_PAGE] = 0xff;
+		return true;
+	}
+	uint32_t const low = planes + offset * 4, high = planes + last * 4, mask = pc->simplePlanes;
+	if (low - pc->quietFrom < pc->quietSize || high - pc->quietFrom < pc->quietSize) {
+		return false;
+	}
+	for (unsigned i = 0; i < n; i++) {
+		uint32_t const at = low + 4 * i;
+		uint32_t four;
+		memcpy(&four, pc->ram + at, 4);
+		four = (four & ~mask) | ((data >> 8 * i & 0xff) * 0x01010101u & mask);
+		memcpy(pc->ram + at, &four, 4);
+	}
+	pc->touched[low >> PC_PAGE] = pc->touched[high >> PC_PAGE] = 0xff;
+	return true;
+}
+
+// One write to the VGA whose time doesn't have to be known, only that it is before anything is due or drawn from there: the clocks it takes, or 0
+static inline unsigned busWriteSoon(uint32_t at, unsigned n, uint32_t data, int32_t left, int32_t rest) {
+	at &= lines;
+	if (!pcIsVideo(at)) {
+		return 0;
+	}
+	unsigned const took = LOCAL_WRITE * times;
+	uint64_t const end = due < ending ? due : ending;
+	left -= (int32_t) took;
+	// (What is left is rounded down, so the time is no later than this makes it)
+	if (!local || left <= rest || (on->quiet < end && (uint64_t) left * clocksTo < (end - on->quiet) * PC_FRACTIONS)) {
+		return 0;
+	}
+	return pcEgaWriteSoon(on, at, n, data) ? took : 0;
+}
+#define X86J_STORE(at, n, data, left, rest) busWriteSoon(at, n, data, left, rest)
 #define X86J_STORES(at, from, data, n, count, clocks) busWriteMany(at, from, data, n, count, clocks)
 #define X86J_RAM on->ram
 #define X86J_RAM_SIZE on->ramSize
