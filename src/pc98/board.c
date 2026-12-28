@@ -89,6 +89,9 @@ static uint8_t slowRead(uint32_t at) {
 	if (at >= PC98_ITF && on->m.itf) {
 		return on->roms->itf[at - PC98_ITF];
 	}
+	if (at - PC98_DISK < PC98_DISK_SIZE && on->roms->hasDisk && on->m.bank == 1) {
+		return on->roms->disk[at - PC98_DISK];
+	}
 	return at >= PC98_BIOS ? on->roms->bios[at - PC98_BIOS] : 0xff;
 }
 static void slowWrite(uint32_t at, uint8_t data) {
@@ -394,6 +397,7 @@ static uint8_t inNow(uint16_t port) {
 		m->cache.watched = WATCHED;
 		gates();
 		return (uint8_t) (0xfb | m->cache.missed << 2);
+	case 0x63c: return (uint8_t) (0xfc | m->bank);
 	case 0x534: return (uint8_t) (0x80 | m->speed);
 	default: return 0xff;
 	}
@@ -475,6 +479,7 @@ static void out(uint16_t port, uint8_t data) {
 		break;
 	case 0x461: m->windows[0] = data; break;
 	case 0x463: m->windows[1] = data; break;
+	case 0x63c: m->bank = data & 3; break;
 	case 0x534: m->speed = data & 15; break;
 	case 0x53d: m->shadow = data; break;
 	default: break;
@@ -501,6 +506,7 @@ void pc98BoardPower(struct Pc98* pc) {
 	i8255Power(&m->system);
 	i8255Power(&m->printer);
 	m->itf = 1;
+	m->bank = 1;
 	m->speed = 12;
 	m->windows[0] = 8;
 	m->windows[1] = 10;

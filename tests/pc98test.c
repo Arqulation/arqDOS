@@ -210,6 +210,16 @@ static void restarted(void) {
 	is("the BIOS still there", pc.m.itf, 0);
 }
 
+// The disk's ROM at D8000h, in one of four banks
+static void banked(void) {
+	begin();
+	roms.hasDisk = true;
+	roms.disk[0x10] = 0x47;
+	bytes("b800d8 8ec0 26a01000 a20019 ba3c06 b0fe ee 26a01000 a20119 b0fd ee 26a01000 a20219");
+	run(1);
+	is("the disk's ROM, another bank, and again", pc.ram[0x1900] << 16 | pc.ram[0x1901] << 8 | pc.ram[0x1902], 0x47ff47);
+}
+
 // The cache as port 43Dh tells of it: emptied, the first word of each line isn't there and the others are, and again they all are
 static void cached(void) {
 	begin();
@@ -275,6 +285,7 @@ int main(void) {
 		}
 		handed();
 		restarted();
+		banked();
 		waiting();
 		kept();
 		memset(pc.text, 0, sizeof(pc.text));

@@ -34,13 +34,15 @@ enum {
 	PC98_SWITCHES = 0x3fe2,          // the memory switches, at the text memory's end
 	PC98_PLANE = 0x8000,
 	PC98_BIOS = 0xe8000, PC98_BIOS_SIZE = 0x18000, PC98_ITF = 0xf8000, PC98_ITF_SIZE = 0x8000,
+	PC98_DISK = 0xd8000, PC98_DISK_SIZE = 0x8000,
 	PC98_FONT_SIZE = 0x46800, PC98_OWN_FONT = 2 * 128 * 32,   // the characters a program can make: rows 76h and 77h, whole ones
 	PC98_RAM_LEAST = 1 << 20, PC98_RAM_MOST = 15 << 20,
 };
 enum Pc98Processor { PC98_80386, PC98_80486, PC98_80486DX2, PC98_PROCESSORS };   // at 20, 33 and 66 MHz
 
-// The player's ROMs: the BIOS at E8000h, the self-test at F8000h that a reset starts in, and the characters
-struct Pc98Roms { uint8_t bios[PC98_BIOS_SIZE], itf[PC98_ITF_SIZE], font[PC98_FONT_SIZE]; };
+// The player's ROMs: the BIOS at E8000h, the self-test at F8000h that a reset starts in, the characters, and the later machines' BIOS for
+// their hard disk at D8000h, when there is one
+struct Pc98Roms { uint8_t bios[PC98_BIOS_SIZE], itf[PC98_ITF_SIZE], font[PC98_FONT_SIZE], disk[PC98_DISK_SIZE]; bool hasDisk; };
 
 struct Pc98Keyboard {
 	uint64_t due;                    // when the code being sent has arrived, 0 none
@@ -108,7 +110,8 @@ struct Pc98State {
 	uint8_t back;                    // the second twelve of the switches are at the ports
 	uint8_t speed;                   // port 534h: bit 0 a slower processor
 	uint8_t expanded;                // 64 KB of RAM are at B0000h, in the place of two planes
-	uint8_t reserved[5];
+	uint8_t bank;                    // port 63Ch: which ROM is at D8000h, 1 the disk's
+	uint8_t reserved[4];
 };
 
 struct Pc98 {
