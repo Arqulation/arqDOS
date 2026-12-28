@@ -240,12 +240,15 @@ point. At 90 MHz the four were the same as interpreted for 500 frames, and two o
 The 32-bit ARM build, on the same kind of core and before the last of those instructions: 0.6 to 1.6 interpreted, 1.7 to 2.4 recompiled.
 Samples of where the time goes had little of it in the compiled code: most was in going in and out of it and in drawing the picture.
 
-Still to come: the RG353M's speed, and less time lost in going in and out of blocks. Before it was written, the plan was:
+The RG353M's speed, 2026-12-28, two games of 1993 and 1995 from their start to play, 1.0 being full speed: 1.1 and 1.1 for a 486DX2 at 66 MHz,
+0.9 and 0.8 for a DX4 at 100. Still to come: full speed at 100 MHz there, and less time lost in going in and out of blocks. Before it was written, the plan was:
 
 Measure the interpreter on the RK3566 first. Then a recompiler laid out like arqGBA's, for AArch64, x86-64 and
 32-bit ARM, checked block by block against the interpreter.
 
 ### FEX, opt in
+
+Put off 2026-12-28, after what was measured (below): our own recompiler is made faster first, which helps every machine.
 
 Decided 2026-12-25: use FEX (MIT), which translates x86 to ARM64, as an option that is off
 by default. Our CPU stays the default and the reference, and the core builds and is complete without FEX.
