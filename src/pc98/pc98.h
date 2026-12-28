@@ -39,6 +39,7 @@ enum {
 	PC98_TEXT = 0xa0000, PC98_TEXT_SIZE = 0x4000, PC98_CG_WINDOW = 0xa4000,
 	PC98_SWITCHES = 0x3fe2,          // the memory switches, at the text memory's end
 	PC98_PLANE = 0x8000,
+	PC98_DEEP = 0x80000,
 	PC98_BIOS = 0xe8000, PC98_BIOS_SIZE = 0x18000, PC98_ITF = 0xf8000, PC98_ITF_SIZE = 0x8000,
 	PC98_DISK = 0xd8000, PC98_DISK_SIZE = 0x8000, PC98_DISK_WORK = 0xda000, PC98_DISK_WORK_SIZE = 0x2000,   // (the disk's ROM, and RAM for it in its place)
 	PC98_DRIVES = 2,
@@ -86,7 +87,11 @@ struct Pc98Video {
 	uint8_t clocks;                  // port 6Ah's 82h to 85h: both of these two bits for the graphics controller's clock of 5 MHz
 	uint8_t deep, deepIndex;         // the later machines' 256 colours are on, whose palette has the same ports
 	uint8_t deepColors[256][3];
-	uint8_t reserved[2];
+	uint8_t deepBanks[2];            // which 32 KB of its memory are at A8000h and B0000h
+	uint8_t deepFlat, deepPlanes;    // all of it is at F00000h; and the way in of eight planes
+	uint8_t deepWhole;               // it is one page, and not two
+	uint8_t asked;                   // port 9A0h's
+	uint8_t reserved[4];
 	uint32_t frames;
 };
 
@@ -189,6 +194,7 @@ struct Pc98 {
 	uint8_t* ram;                    // from address 0 on; what is between 640 KB and 1 MB is the ROM's copy
 	uint32_t ramSize;
 	uint8_t planes[2][4][PC98_PLANE];
+	uint8_t deep[PC98_DEEP];         // the 256 colours' own, a byte to a dot
 	uint8_t text[PC98_TEXT_SIZE];    // (what has a battery is from its last bytes on to the switches: pc98Battery)
 	uint8_t ownFont[2][PC98_OWN_FONT];   // the characters programs make, and in the same place, by bit 2 of port 8E1Eh, what the self-test keeps
 	uint8_t switches[2][12];         // ports 841Eh to 8F1Eh: the later machines' switches, which have a battery as the memory switches do
@@ -293,6 +299,16 @@ bool pc98VideoOut(struct Pc98* pc, uint16_t port, uint8_t data);
 // The memory from A0000h to C0000h and E0000h to E8000h
 uint8_t pc98VideoRead(struct Pc98* pc, uint32_t address);
 void pc98VideoWrite(struct Pc98* pc, uint32_t address, uint8_t data);
+// With 256 colours, where their memory is: UINT32_MAX elsewhere. The registers are where the fourth plane was
+static inline uint32_t pc98DeepAt(const struct Pc98* pc, uint32_t at) {
+	struct Pc98Video const* const v = &pc->m.video;
+	if (at - 0xa8000 < 0x10000) {
+		return (uint32_t) v->deepBanks[(at - 0xa8000) >> 15] << 15 | (at & 0x7fff);
+	}
+	return v->deepFlat && (at >> 20 == 0xf || at >> 20 == 0xfff) && !(at & 0x80000) ? at & 0x7ffff : UINT32_MAX;
+}
+uint8_t pc98DeepRead(struct Pc98* pc, uint32_t at);
+void pc98DeepWrite(struct Pc98* pc, uint32_t at, uint8_t data);
 static inline bool pc98IsVideo(uint32_t at) { return at - PC98_TEXT < 0x20000 || at - 0xe0000 < PC98_PLANE; }
 
 // The EGC's (egc.c), with a width of 8 or 16 dots

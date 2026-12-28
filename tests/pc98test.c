@@ -801,6 +801,63 @@ static void emptyDrive(void) {
 	}
 }
 
+// 256 colours: a byte to a dot, through two windows whose places are set where the fourth plane was, or all of it at once above 15 MB
+static void deep(void) {
+	begin();
+	out(0x6a, 7); out(0x6a, 0x21); out(0x68, 0x0f);
+	static uint8_t const sync[8] = { 0x02, 0x26, 0x03, 0x11, 0x83, 0x07, 0x90, 0x65 };
+	for (unsigned port = 0x60; port <= 0xa0; port += 0x40) {
+		out(port + 2, 0x0e);
+		for (unsigned n = 0; n < 8; n++) {
+			out(port, port == 0x60 && n == 1 ? 0x4e : port == 0x60 && n == 2 ? 0x07 : port == 0x60 && n == 3 ? 0x25 : port == 0x60 && n == 4 ? 0x07 : sync[n]);
+		}
+	}
+	out(0x62, 0x6f);
+	out(0xa2, 0x47); out(0xa0, 40); out(0xa2, 0x70); out(0xa0, 0); out(0xa0, 0); out(0xa0, 0x00); out(0xa0, 0x19); out(0xa2, 0x6e); out(0xa2, 0x0d);
+	out(0xa8, 0x9c); out(0xaa, 0x12); out(0xac, 0x34); out(0xae, 0x56);
+	bytes("b800e0 8ec0 26c70604000100 26c70606000900");     // es = E000h; the windows at the memory's second 32 KB and its tenth
+	bytes("b800a8 8ec0 26c606050077 b800b0 8ec0 26c60607009c");
+	bytes("26a00700 a20020");
+	run(3);
+	is("a dot is in its bank", pc.deep[0x8005], 0x77);
+	is("and one of the other window", pc.deep[0x9 * 0x8000 + 7], 0x9c);
+	is("where it is read again", pc.ram[0x2000], 0x9c);
+	is("the planes don't have it", pc.planes[0][0][5] | pc.planes[0][1][7], 0);
+	uint8_t data = 0;
+	pc98VideoOut(&pc, 0x9a0, 0x0a);
+	pc98VideoIn(&pc, 0x9a0, &data); is("the mode is told of", data & 1, 1);
+	pc98VideoOut(&pc, 0xa8, 0x9c);
+	pc98VideoIn(&pc, 0xac, &data); is("and a colour's red", data, 0x34);
+	is("no flat window yet", pc98DeepAt(&pc, 0xf08005), UINT32_MAX);
+	pc98DeepWrite(&pc, 0xe0102, 1);
+	is("then there is", pc98DeepRead(&pc, 0xf08005), 0x77);
+	is("at the end of the addresses too", pc98DeepRead(&pc, 0xfff08005), 0x77);
+	pc.deep[640 * 3 + 21] = 0x9c;
+	pc.deep[0x40000 + 640 * 3 + 22] = 0x9c;
+	pc98RunFrame(&pc);
+	is("it is seen", pc.picture[640 * 3 + 21] & 0xffffff, 0x341256);
+	pc98VideoOut(&pc, 0xa4, 1);
+	pc98RunFrame(&pc);
+	is("and the other page", pc.picture[640 * 3 + 22] & 0xffffff, 0x341256);
+}
+
+// The window on a character has both halves of a wide one, and one half of the special rows'
+static void windowed(void) {
+	begin();
+	roms.font[0x1800 + ((0x10 - 1) * 96 + 0x21 - 32) * 32 + 3] = 0xa1;
+	roms.font[0x1800 + ((0x10 - 1) * 96 + 0x21 - 32) * 32 + 16 + 3] = 0xa2;
+	roms.font[0x1800 + ((0x0c - 1) * 96 + 0x21 - 32) * 32 + 3] = 0xb1;
+	roms.font[0x1800 + ((0x0c - 1) * 96 + 0x21 - 32) * 32 + 16 + 3] = 0xb2;
+	run(1);
+	pc98VideoOut(&pc, 0xa3, 0x10); pc98VideoOut(&pc, 0xa1, 0x21); pc98VideoOut(&pc, 0xa5, 0);
+	is("a wide character's left half", pc98VideoRead(&pc, 0xa4006), 0xa1);
+	is("and its right one", pc98VideoRead(&pc, 0xa4007), 0xa2);
+	pc98VideoOut(&pc, 0xa3, 0x0c);
+	is("a special one's right half", pc98VideoRead(&pc, 0xa4007), 0xb2);
+	pc98VideoOut(&pc, 0xa5, 0x20);
+	is("and its left one, at the same place", pc98VideoRead(&pc, 0xa4007), 0xb1);
+}
+
 // The CD-ROM drive by its ports: a disc of a data track and a music track, made here
 static uint64_t cdNow;
 static unsigned cdPort(unsigned reg) { uint16_t data = 0; pc98IdeIn(&pc, (uint16_t) (0x640 + 2 * reg), reg ? 1 : 2, cdNow, &data); return data; }
@@ -1180,6 +1237,8 @@ int main(int argc, char** argv) {
 		hardDisk();
 		cdRom();
 		boxed();
+		deep();
+		windowed();
 		emptyDrive();
 		speed();
 			stated();

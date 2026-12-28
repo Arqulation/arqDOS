@@ -139,6 +139,10 @@ static void cacheRead(uint32_t at) {
 		gates();
 	}
 }
+// (Twice the width of the planes' way to the processor)
+static bool isDeep(uint32_t at) {
+	return on->m.video.deep && ((at - 0xa8000 < 0x10000 && ramAt(at, false) == UINT32_MAX) || at - 0xe0000 < PC98_PLANE || (at >= 0xf00000 && at >= on->ramSize && pc98DeepAt(on, at) != UINT32_MAX));
+}
 static bool isEgc(uint32_t at) { return at >= 0xa8000 && pc98IsVideo(at) && at < 0xf0000 && pc98EgcOn(on) && ramAt(at, false) == UINT32_MAX; }
 static inline uint32_t memoryRead(uint32_t at, unsigned n) {
 	uint32_t const place = at & lines;
@@ -149,6 +153,13 @@ static inline uint32_t memoryRead(uint32_t at, unsigned n) {
 	}
 	if (on->m.cache.watched && ramAt(place, false) != UINT32_MAX) {
 		cacheRead(place);
+	}
+	if (__builtin_expect(isDeep(place), 0)) {
+		spend(slow);
+		for (unsigned i = 0; i < n; i++) {
+			data |= (uint32_t) pc98DeepRead(on, place + i) << 8 * i;
+		}
+		return data;
 	}
 	if (__builtin_expect(isEgc(place), 0)) {
 		for (unsigned i = 0, each; i < n; i += each) {
@@ -168,6 +179,14 @@ static inline void memoryWrite(uint32_t at, unsigned n, uint32_t data) {
 	if (__builtin_expect(isRam(place), 1)) {
 		memcpy(on->ram + place, &data, n);
 		wrote(place, n);
+		return;
+	}
+	if (__builtin_expect(isDeep(place), 0)) {
+		spend(slow);
+		pc98VideoRun(on, now);
+		for (unsigned i = 0; i < n; i++) {
+			pc98DeepWrite(on, place + i, (uint8_t) (data >> 8 * i));
+		}
 		return;
 	}
 	if (__builtin_expect(isEgc(place), 0)) {

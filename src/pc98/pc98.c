@@ -26,6 +26,7 @@ void pc98Power(struct Pc98* pc) {
 	pc98BoardForget(pc);
 	memset(pc->text, 0, sizeof(pc->text));
 	memset(pc->planes, 0, sizeof(pc->planes));
+	memset(pc->deep, 0, sizeof(pc->deep));
 	memcpy(pc->text + PC98_SWITCHES, switches, sizeof(switches));
 	// (The switches have a battery too, once the self-test has set them: the second one's bit 4 makes the number of its ones odd)
 	uint8_t* const second = &pc->switches[0][1];
@@ -61,7 +62,7 @@ void pc98Key(struct Pc98* pc, uint8_t code, bool down) {
 
 // --- Save states: a header, the machine and its memories as they are
 
-enum { STATE_MAGIC = 0x38395141, STATE_VERSION = 3 };
+enum { STATE_MAGIC = 0x38395141, STATE_VERSION = 4 };
 struct Header { uint32_t magic, version, ramSize, size; };
 _Static_assert(offsetof(struct Pc98, switches) - offsetof(struct Pc98, text) - PC98_SWITCHES + 24 == PC98_BATTERY, "what has a battery is in one piece");
 enum { MEMORIES = offsetof(struct Pc98, switches) + 24 - offsetof(struct Pc98, planes) };   // from the planes to the switches

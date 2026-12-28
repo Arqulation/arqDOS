@@ -96,7 +96,18 @@ static void drawLine(struct Pc98* pc, unsigned y) {
 	if (!(v->modes & ON)) {
 		return;
 	}
-	if (graphics.shown) {
+	if (graphics.shown && v->deep) {
+		uint32_t colors[256];
+		for (unsigned n = 0; n < 256; n++) {
+			uint8_t const* const c = v->deepColors[n];
+			colors[n] = (uint32_t) c[1] << 16 | (uint32_t) c[0] << 8 | c[2];
+		}
+		// (The controller counts 16 dots to a word here too)
+		uint32_t const page = v->deepWhole ? 0 : (uint32_t) v->shown << 18, within = v->deepWhole ? PC98_DEEP - 1 : PC98_DEEP / 2 - 1;
+		for (unsigned x = 0; x < PC98_WIDTH; x++) {
+			out[x] = colors[pc->deep[page | ((graphics.place * 16 + x) & within)]];
+		}
+	} else if (graphics.shown) {
 		uint32_t colors[16];
 		for (unsigned n = 0; n < 16; n++) {
 			colors[n] = colorOf(v, n);
@@ -259,6 +270,57 @@ static int planeOf(uint32_t address) {
 	return address >= 0xe0000 ? 3 : address >= 0xb8000 ? 2 : address >= 0xb0000 ? 1 : address >= 0xa8000 ? 0 : -1;
 }
 
+// --- The later machines' 256 colours
+
+enum { DEEP_REGISTERS = 0xe0000, DEEP_BANKS = 4, DEEP_PLANES = 0x100, DEEP_FLAT = 0x102 };
+
+uint8_t pc98DeepRead(struct Pc98* pc, uint32_t at) {
+	struct Pc98Video const* const v = &pc->m.video;
+	uint32_t const place = pc98DeepAt(pc, at);
+	if (place != UINT32_MAX) {
+		return pc->deep[place];
+	}
+	switch (at - DEEP_REGISTERS) {
+	case DEEP_BANKS: case DEEP_BANKS + 2: return v->deepBanks[at >> 1 & 1];
+	case DEEP_PLANES: return v->deepPlanes;
+	case DEEP_FLAT: return v->deepFlat;
+	default: return 0;
+	}
+}
+void pc98DeepWrite(struct Pc98* pc, uint32_t at, uint8_t data) {
+	struct Pc98Video* const v = &pc->m.video;
+	uint32_t const place = pc98DeepAt(pc, at);
+	if (place != UINT32_MAX) {
+		pc->deep[place] = data;
+		return;
+	}
+	switch (at - DEEP_REGISTERS) {
+	case DEEP_BANKS: case DEEP_BANKS + 2: v->deepBanks[at >> 1 & 1] = data & 15; break;
+	case DEEP_PLANES: v->deepPlanes = data & 1; break;
+	case DEEP_FLAT: v->deepFlat = data & 1; break;
+	default: break;
+	}
+}
+
+// Port 9A0h: how one of the flip-flops stands, by the number it was given before
+static uint8_t standing(const struct Pc98Video* v) {
+	bool on = false;
+	switch (v->asked) {
+	case 0: return 0xff;
+	case 0x01: on = v->modes & MONO; break;
+	case 0x02: on = !(v->modes & HIDES_ODD); break;
+	case 0x03: on = v->modes & ON; break;
+	case 0x04: on = v->modes2 & SIXTEEN; break;
+	case 0x07: on = v->modes2 & 4; break;
+	case 0x08: on = v->modes2 & 8; break;
+	case 0x09: on = v->clocks & 1; break;
+	case 0x0a: on = v->deep; break;
+	case 0x0d: on = v->deepWhole; break;
+	default: break;
+	}
+	return (uint8_t) (0xfc | (v->clocks == 3 ? 2 : 0) | on);
+}
+
 uint8_t pc98VideoRead(struct Pc98* pc, uint32_t address) {
 	struct Pc98Video const* const v = &pc->m.video;
 	int const plane = planeOf(address);
@@ -279,8 +341,14 @@ uint8_t pc98VideoRead(struct Pc98* pc, uint32_t address) {
 		unsigned const at = address - PC98_TEXT;
 		return at & 1 && at >= 0x2000 && at < PC98_SWITCHES ? 0xff : pc->text[at];   // (the attributes are bytes at even addresses)
 	}
-	// The window on the character: its lines at the odd addresses, of the half the port says
-	return address < PC98_CG_WINDOW + 0x1000 && address & 1 ? dots(pc, v->codeLow, v->codeHigh, address >> 1 & 15, !(v->codeLine & 0x20)) : 0xff;
+	// The window on the character: a wide one's left half at the even addresses and its right one at the odd ones. One that is narrow, or of the
+	// rows for lines, the player's own and the additional ones, is at the odd ones alone, by the half the port says
+	unsigned const row = v->codeLow & 0x7f;
+	bool const half = !v->codeHigh || (row >= 0x0c && row <= 0x0f) || row == 0x56 || row == 0x57 || (row >= 0x59 && row <= 0x5c);
+	if (address >= PC98_CG_WINDOW + 0x1000 || (half && !(address & 1))) {
+		return 0xff;
+	}
+	return dots(pc, v->codeLow, v->codeHigh, address >> 1 & 15, half ? !(v->codeLine & 0x20) : address & 1);
 }
 
 static void ownWrite(struct Pc98* pc, unsigned line, uint8_t data) {
@@ -329,8 +397,9 @@ bool pc98VideoIn(struct Pc98* pc, uint16_t port, uint8_t* data) {
 	case 0xa4: *data = v->shown; return true;
 	case 0xa6: *data = v->drawn; return true;
 	case 0xa9: *data = dots(pc, v->codeLow, v->codeHigh, v->codeLine & 31, !(v->codeLine & 0x20)); return true;
-	case 0xa8: *data = v->index; return true;
-	case 0xaa: case 0xac: case 0xae: *data = v->analog[v->index][(port - 0xaa) >> 1]; return true;
+	case 0x9a0: *data = standing(v); return true;
+	case 0xa8: *data = v->deep ? v->deepIndex : v->index; return true;
+	case 0xaa: case 0xac: case 0xae: *data = v->deep ? v->deepColors[v->deepIndex][(port - 0xaa) >> 1] : v->analog[v->index][(port - 0xaa) >> 1]; return true;
 	default: return false;
 	}
 }
@@ -360,6 +429,8 @@ bool pc98VideoOut(struct Pc98* pc, uint16_t port, uint8_t data) {
 			v->modes2 = (uint8_t) ((v->modes2 & ~(1u << (data >> 1))) | (data & 1u) << (data >> 1));
 		} else if ((data & 0xfe) == 0x20) {
 			v->deep = data & 1;
+		} else if ((data & 0xfe) == 0x68) {
+			v->deepWhole = data & 1;
 		} else if (data >= 0x82 && data < 0x86) {
 			unsigned const bit = data >> 1 & 1 ? 1 : 2;
 			v->clocks = (uint8_t) (data & 1 ? v->clocks | bit : v->clocks & ~bit);
@@ -367,6 +438,7 @@ bool pc98VideoOut(struct Pc98* pc, uint16_t port, uint8_t data) {
 		}
 		return true;
 	case 0x70: case 0x72: case 0x74: case 0x76: case 0x78: case 0x7a: v->lines[(port - 0x70) >> 1] = data; return true;
+	case 0x9a0: v->asked = data; return true;
 	case 0x7c:
 		v->charge = data;
 		v->tile = 0;
@@ -413,5 +485,10 @@ void pc98VideoLoaded(struct Pc98* pc) {
 	v->armed = v->armed != 0;
 	v->waiting = v->waiting != 0;
 	v->clocks &= 3;
+	v->deep &= 1;
+	v->deepFlat &= 1;
+	v->deepWhole &= 1;
+	v->deepBanks[0] &= 15;
+	v->deepBanks[1] &= 15;
 	v->graphics.twice = v->clocks == 3;
 }
