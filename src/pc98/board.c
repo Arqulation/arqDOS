@@ -58,6 +58,9 @@ static uint32_t ramAt(uint32_t at, bool writes) {
 		uint32_t const to = (uint32_t) (m->windows[0] & 0xfe) << 16 | (at & 0x1ffff);
 		return to >= 0x80000 && to < on->ramSize ? to : UINT32_MAX;
 	}
+	if (m->expanded && at >= 0xb0000 && at < 0xc0000) {
+		return at;
+	}
 	if (at < 0xc0000) {
 		uint32_t const to = (uint32_t) (m->windows[1] & 0xfe) << 16 | (at & 0x1ffff);
 		return to >= 1 << 20 && to < on->ramSize ? to : UINT32_MAX;
@@ -409,6 +412,11 @@ static void out(uint16_t port, uint8_t data) {
 	case 0x439: m->control = data; break;
 	case 0x43d:
 		m->itf = data == 0x10 || data == 0x18 ? 1 : data == 0x12 ? 0 : m->itf;
+		break;
+	case 0x43f:
+		if ((data & 0xfd) == 0x20) {
+			m->expanded = data >> 1 & 1;
+		}
 		break;
 	case 0x461: m->windows[0] = data; break;
 	case 0x463: m->windows[1] = data; break;

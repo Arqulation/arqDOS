@@ -98,7 +98,8 @@ struct Pc98State {
 	uint8_t processor;               // enum Pc98Processor
 	uint8_t back;                    // the second twelve of the switches are at the ports
 	uint8_t speed;                   // port 534h: bit 0 a slower processor
-	uint8_t reserved[6];
+	uint8_t expanded;                // 64 KB of RAM are at B0000h, in the place of two planes
+	uint8_t reserved[5];
 };
 
 struct Pc98 {

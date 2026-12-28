@@ -150,6 +150,18 @@ static void planes(void) {
 	is("read plainly", pc.ram[0x1301], 0x3c);
 }
 
+// 64 KB of RAM in the place of the red and green planes, and those again
+static void expanded(void) {
+	begin();
+	bytes("b800b0 8ec0 26c606300011");
+	bytes("ba3f04 b022 ee 26c606300022");
+	bytes("26a03000 a20014 b020 ee 26a03000 a20114");
+	run(1);
+	is("the RAM at B0000h", pc.ram[0x1400], 0x22);
+	is("the plane there", pc.ram[0x1401], 0x11);
+	is("and in the picture", pc.planes[0][1][0x30], 0x11);
+}
+
 // The switches of both kinds are kept, and the memory's are locked
 static void kept(void) {
 	begin();
@@ -174,6 +186,7 @@ int main(void) {
 		interrupts();
 		keyboard();
 		planes();
+		expanded();
 		kept();
 		memset(pc.text, 0, sizeof(pc.text));
 	}
