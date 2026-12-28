@@ -398,13 +398,14 @@ static uint8_t inNow(uint16_t port) {
 	case 0x640: case 0x642: case 0x644: case 0x646: case 0x648: case 0x64a: case 0x64c: case 0x64e: case 0x74c: case 0x74e:
 		return 0x7f;                 // (no hard disk: nothing holds the lines up, and the last has a resistor to ground, so none is busy)
 	case 0x439: return m->control;
-	case 0x43d:                      // (the notes have bit 2 the other way round; the self-test wants it clear for what is in the cache)
+	case 0x43d:                      // (the notes have bit 2 the other way round; the self-test wants it clear for what is in the cache.
+		// Bit 1 is the ROM's: another machine's self-test reads the port, changes bit 4 and writes it back, and goes on in its own ROM)
 		if (m->processor < PC98_80486) {
 			return 0xff;
 		}
 		m->cache.watched = WATCHED;
 		gates();
-		return (uint8_t) (0xfb | m->cache.missed << 2);
+		return (uint8_t) (0xf9 | m->cache.missed << 2 | !m->itf << 1);
 	case 0x63c: return (uint8_t) (0xfc | m->bank);
 	case 0x534: return (uint8_t) (0x80 | m->speed);
 	default: return 0xff;

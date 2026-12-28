@@ -300,6 +300,15 @@ static void floppy(void) {
 	}
 }
 
+// Port 43Dh written as it was read: the self-test's ROM stays
+static void same(void) {
+	begin();
+	bytes("ba3d04 ec 24ef ee c606001977");
+	run(1);
+	is("the ROM after its port is written back", pc.ram[0x1900], 0x77);
+	is("is the self-test's", pc.m.itf, pc.m.processor >= PC98_80486);
+}
+
 // Without a hard disk nothing is busy, and the port that says which one is as it was set
 static void diskless(void) {
 	begin();
@@ -376,6 +385,9 @@ int main(void) {
 		restarted();
 		banked();
 		diskless();
+		if (pc.processor >= PC98_80486) {
+			same();
+		}
 		floppy();
 		waiting();
 		kept();
