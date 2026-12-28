@@ -122,6 +122,7 @@ static void cacheRead(uint32_t at) {
 		gates();
 	}
 }
+static bool isEgc(uint32_t at) { return at >= 0xa8000 && pc98IsVideo(at) && at < 0xf0000 && pc98EgcOn(on) && ramAt(at, false) == UINT32_MAX; }
 static inline uint32_t memoryRead(uint32_t at, unsigned n) {
 	uint32_t const place = at & lines;
 	uint32_t data = 0;
@@ -132,6 +133,14 @@ static inline uint32_t memoryRead(uint32_t at, unsigned n) {
 	if (on->m.cache.watched && ramAt(place, false) != UINT32_MAX) {
 		cacheRead(place);
 	}
+	if (__builtin_expect(isEgc(place), 0)) {
+		for (unsigned i = 0, each; i < n; i += each) {
+			each = !((at + i) & 1) && n - i >= 2 ? 2 : 1;
+			spend(slow);
+			data |= (uint32_t) pc98EgcRead(on, at + i, 8 * each) << 8 * i;
+		}
+		return data;
+	}
 	for (unsigned i = 0; i < n; i++) {
 		data |= (uint32_t) slowRead((at + i) & lines) << 8 * i;
 	}
@@ -141,6 +150,15 @@ static inline void memoryWrite(uint32_t at, unsigned n, uint32_t data) {
 	uint32_t const place = at & lines;
 	if (__builtin_expect(isRam(place), 1)) {
 		memcpy(on->ram + place, &data, n);
+		return;
+	}
+	if (__builtin_expect(isEgc(place), 0)) {
+		pc98VideoRun(on, now);
+		for (unsigned i = 0, each; i < n; i += each) {
+			each = !((at + i) & 1) && n - i >= 2 ? 2 : 1;
+			spend(slow);
+			pc98EgcWrite(on, at + i, (uint16_t) (data >> 8 * i), 8 * each);
+		}
 		return;
 	}
 	for (unsigned i = 0; i < n; i++) {

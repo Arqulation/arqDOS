@@ -93,6 +93,16 @@ struct Pc98Cache {
 };
 
 // What a save state has besides the memory: flat, with nothing in it that points outside
+struct Pc98Egc {
+	uint64_t dots[4];                // in the shifter, the last in bit 0
+	uint16_t regs[8];
+	uint16_t pattern[4], out[4];     // each plane's
+	uint16_t valid;                  // which of out's dots are to be written
+	uint16_t left;                   // the dots to come of the length
+	uint8_t count, skip, to;         // the dots there are, those of the source to leave out, and the next one's place in the destination's word
+	uint8_t reserved;
+};
+
 struct Pc98Floppy {
 	uint64_t time, timer;            // nanoseconds: so far, and when the 100 ms timer ends, or 0
 	struct Upd765 chip;
@@ -116,6 +126,7 @@ struct Pc98State {
 	struct Pc98Video video;
 	struct Pc98Cache cache;
 	struct Pc98Floppy floppy;
+	struct Pc98Egc egc;
 	uint32_t fraction;
 	uint8_t banks[4], bankModes[4];  // the DMA channels' address bits from 16 on
 	uint8_t windows[2];              // the memory that 80000h and A0000h show, by its bits from 16 on
@@ -184,6 +195,13 @@ bool pc98VideoOut(struct Pc98* pc, uint16_t port, uint8_t data);
 uint8_t pc98VideoRead(struct Pc98* pc, uint32_t address);
 void pc98VideoWrite(struct Pc98* pc, uint32_t address, uint8_t data);
 static inline bool pc98IsVideo(uint32_t at) { return at - PC98_TEXT < 0x20000 || at - 0xe0000 < PC98_PLANE; }
+
+// The EGC's (egc.c), with a width of 8 or 16 dots
+void pc98EgcPower(struct Pc98* pc);
+void pc98EgcOut(struct Pc98* pc, uint16_t port, uint8_t data);
+uint16_t pc98EgcRead(struct Pc98* pc, uint32_t address, unsigned width);
+void pc98EgcWrite(struct Pc98* pc, uint32_t address, uint16_t data, unsigned width);
+static inline bool pc98EgcOn(const struct Pc98* pc) { return pc->m.video.charge & 0x80 && pc->m.video.modes2 & 4; }
 
 #ifdef __cplusplus
 }

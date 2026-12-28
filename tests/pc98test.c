@@ -418,6 +418,60 @@ static void apart(void) {
 	is("the kept one and the usual one", pc.ram[0x1900] << 8 | pc.ram[0x1901], 0xaa33);
 }
 
+// The EGC moves dots of all four planes from any place to any other, and fills with a colour: against the same done dot by dot
+static unsigned dot(unsigned plane, unsigned x) { return pc.planes[0][plane][x >> 3] >> (7 - (x & 7)) & 1; }
+static void out16(unsigned port, unsigned data) {
+	*at++ = 0xba; *at++ = (uint8_t) port; *at++ = (uint8_t) (port >> 8);
+	*at++ = 0xb8; *at++ = (uint8_t) data; *at++ = (uint8_t) (data >> 8);
+	*at++ = 0xef;
+}
+static void moved(void) {
+	for (unsigned test = 0; test < 40; test++) {
+		unsigned const fill = test >= 32, from = fill ? 0 : test * 7 & 15, to = test * 5 & 15, length = 17 + test * 13 % 200, down = test & 1;
+		begin();
+		bytes("b800a8 8ec0 8ed8");
+		// A picture in each plane's first 64 bytes, from the self-test's own ROM
+		out(0x6a, 1); out(0x6a, 7); out(0x6a, 5);
+		for (unsigned plane = 0; plane < 4; plane++) {
+			static uint8_t const where[4] = { 0xa8, 0xb0, 0xb8, 0xe0 };
+			bytes("b8"); *at++ = 0; *at++ = where[plane];
+			bytes("8ec0 b800f8 8ed8 31ff b92000 fc be"); *at++ = (uint8_t) (plane * 16); *at++ = 0x60;
+			bytes("f3a5");
+		}
+		for (unsigned n = 0; n < 128; n++) {
+			roms.itf[0x6000 + n] = (uint8_t) (n * 73 ^ n * n >> 3);
+		}
+		bytes("b800a8 8ec0 8ed8");
+		out(0x7c, 0x80);
+		out16(0x4a0, 0xfff0); out16(0x4a2, fill ? 0x40ff : 0x00ff); out16(0x4a4, fill ? 0x2caa : 0x28f0); out16(0x4a6, fill ? 0x000a : 0);
+		out16(0x4a8, 0xffff); out16(0x4ac, down << 12 | to << 4 | from); out16(0x4ae, length - 1);
+		unsigned const words = (to + length + 15) / 16;
+		bytes(down ? "fd" : "fc");
+		bytes("be"); *at++ = down ? 60 : 0; *at++ = 0;
+		bytes("bf"); *at++ = down ? 0xfe : 0x80; *at++ = 0;
+		if (from > to) {
+			bytes("ad");             // (the first word has too few dots)
+		}
+		bytes("b9"); *at++ = (uint8_t) words; *at++ = 0;
+		bytes("f3a5");
+		out(0x7c, 0);
+		run(2);
+		unsigned wrong = 0;
+		for (unsigned plane = 0; plane < 4; plane++) {
+			for (unsigned n = 0; n < 384; n++) {
+				unsigned const place = down ? 128 * 8 - 1 + 128 * 8 - n : 128 * 8 + n, in = n - to;
+				if (place >= 2048) {
+					continue;
+				}
+				unsigned const source = down ? 62 * 8 - 1 - from - in : from + in;
+				unsigned const wanted = n < to || in >= length ? 0 : fill ? 10u >> plane & 1 : dot(plane, source);
+				wrong += dot(plane, place) != wanted;
+			}
+		}
+		is("dots the EGC moved wrong", wrong, 0);
+	}
+}
+
 // Port 43Dh written as it was read: the self-test's ROM stays
 static void same(void) {
 	begin();
@@ -504,6 +558,7 @@ int main(void) {
 		banked();
 		diskless();
 		clocked();
+		moved();
 		apart();
 		written();
 		if (pc.processor >= PC98_80486) {

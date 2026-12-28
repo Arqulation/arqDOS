@@ -36,6 +36,7 @@ void pc98Power(struct Pc98* pc) {
 	}
 	pc->m = (struct Pc98State) { .processor = pc->processor, .frameEnd = PC98_FRAME_CLOCKS };
 	pc98FloppyPower(pc);
+	pc98EgcPower(pc);
 	pc98BoardPower(pc);
 	pc98VideoPower(pc);
 }

@@ -319,6 +319,12 @@ bool pc98VideoIn(struct Pc98* pc, uint16_t port, uint8_t* data) {
 
 bool pc98VideoOut(struct Pc98* pc, uint16_t port, uint8_t data) {
 	struct Pc98Video* const v = &pc->m.video;
+	if ((port & 0xfff0) == 0x4a0) {
+		if (pc98EgcOn(pc)) {
+			pc98EgcOut(pc, port, data);
+		}
+		return true;
+	}
 	switch (port) {
 	case 0x60: case 0x62: upd7220Write(&v->text, port & 2, data); return true;
 	case 0xa0: case 0xa2: upd7220Write(&v->graphics, port & 2, data); return true;
