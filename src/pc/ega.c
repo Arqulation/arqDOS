@@ -735,6 +735,43 @@ bool pcEgaWriteWhole(struct Pc* pc, uint32_t address, unsigned n, uint32_t data,
 	return true;
 }
 
+// So many bytes at once, all before pc->quiet: from memory, or n of data's again and again. False when each has to be asked about
+bool pcEgaWriteMany(struct Pc* pc, uint32_t address, const uint8_t* from, uint32_t data, unsigned n, uint32_t size) {
+	if (pc->simple == ASK) {
+		ask(pc);
+	}
+	uint32_t const offset = address - 0xa0000, last = offset + size - 1;
+	if (pc->simple == MANY || offset >= 0x10000 || last >= 0x10000 || pc->m.ega.s3.mapped || pc->quietSize == UINT32_MAX) {
+		return false;
+	}
+	bool const chained = pc->simple == CHAINED;
+	uint32_t const planes = pcPlanesAt(pc), low = planes + (chained ? offset & ~3u : offset) * 4, high = planes + (chained ? last & ~3u : last) * 4 + 4;
+	if (low < pc->quietFrom + pc->quietSize && high > pc->quietFrom) {
+		return false;
+	}
+	uint32_t const mask = pc->simplePlanes;
+	for (uint32_t i = 0; i < size; ) {
+		uint32_t const o = offset + i;
+		if (chained && !(o & 3) && size - i >= 4 && (from || n == 4)) {
+			memcpy(pc->ram + planes + o * 4, from ? from + i : (const uint8_t*) &data, 4);
+			i += 4;
+			continue;
+		}
+		uint8_t const byte = from ? from[i] : (uint8_t) (data >> 8 * (i & (n - 1)));
+		if (chained) {
+			pc->ram[planes + (o & ~3u) * 4 + (o & 3)] = byte;
+		} else {
+			uint32_t const at = planes + o * 4;
+			put(pc, at, (get(pc, at) & ~mask) | (byte * 0x01010101u & mask));
+		}
+		i++;
+	}
+	for (uint32_t page = low >> PC_PAGE; page <= (high - 1) >> PC_PAGE; page++) {
+		pc->touched[page] = 0xff;
+	}
+	return true;
+}
+
 bool pcEgaPortIsApart(const struct Pc* pc, unsigned port) {
 	struct PcEga const* const e = &pc->m.ega;
 	return port == 0x3c4 || port == 0x3ce || (port == 0x3c5 && e->sequencerAt == 2) || (port == 0x3cf && (e->graphicsAt < 5 || e->graphicsAt == 8));

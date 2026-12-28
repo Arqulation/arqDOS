@@ -342,6 +342,26 @@ static inline int32_t clocksLeft(void) {
 	uint64_t const end = due < ending ? due : ending;
 	return end > now ? (int32_t) (((end - now < 1 << 20 ? end - now : 1 << 20) * PC_FRACTIONS - 1 - fraction) / clocksTo) : 0;
 }
+// A repeated string's writes to the VGA, n bytes and so many clocks of the processor's each: how many there were in one go, with nothing due
+// before their end and nothing drawn from what they change
+static uint32_t busWriteMany(uint32_t at, const uint8_t* from, uint32_t data, unsigned n, uint32_t count, unsigned clocks) {
+	uint64_t end = due < ending ? due : ending;
+	end = on->quiet < end ? on->quiet : end;
+	at &= lines;
+	if (!local || !pcIsVideo(at) || end <= now + 1) {
+		return 0;
+	}
+	uint64_t const each = (uint64_t) (LOCAL_WRITE * times + clocks) * clocksTo, room = ((end - now - 1) * PC_FRACTIONS) / each;
+	count = room < count ? (uint32_t) room : count;
+	if (count < 2 || !pcEgaWriteMany(on, at, from, data, n, count * n)) {
+		return 0;
+	}
+	uint64_t const all = fraction + count * each;
+	now += all / PC_FRACTIONS;
+	fraction = all % PC_FRACTIONS;
+	return count;
+}
+#define X86J_STORES(at, from, data, n, count, clocks) busWriteMany(at, from, data, n, count, clocks)
 #define X86J_RAM on->ram
 #define X86J_RAM_SIZE on->ramSize
 #define X86J_IS_RAM(at) isRam(at)

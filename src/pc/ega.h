@@ -67,6 +67,7 @@ void pcEgaRun(struct Pc* pc, uint64_t to);
 bool pcEgaPortIsApart(const struct Pc* pc, unsigned port);
 // The same as bytes one after the other, if they go to the memory as they are
 bool pcEgaWriteWhole(struct Pc* pc, uint32_t address, unsigned n, uint32_t data, uint64_t to);
+bool pcEgaWriteMany(struct Pc* pc, uint32_t address, const uint8_t* from, uint32_t data, unsigned n, uint32_t size);
 void pcEgaWriteAt(struct Pc* pc, uint32_t address, uint8_t data, uint64_t to);
 uint8_t pcEgaIn(struct Pc* pc, unsigned port);
 void pcEgaOut(struct Pc* pc, unsigned port, uint8_t data);
