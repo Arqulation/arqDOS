@@ -21,6 +21,7 @@ void pc98IdePower(struct Pc98* pc) {
 		pc->cd->second = PC98_CLOCK_RATE;
 		pc->cd->speed = 8;
 		pc->cd->heard = -1;
+		pc->cd->bcd = 1;
 		pc->cd->name = "NEC     CD-ROM DRIVE    1.0 ";   // (NEC's driver takes no other)
 		atapiPower(pc->cd, &pc->m.cd);
 	}

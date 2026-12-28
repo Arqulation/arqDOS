@@ -913,8 +913,12 @@ static void cdRom(void) {
 	is("its table of contents", packet("43 02 00 00 00 00 00 01 00", 4096), 28);
 	is("has two tracks", cdGot[0] << 24 | cdGot[1] << 16 | cdGot[2] << 8 | cdGot[3], 0x1a0102);
 	is("the second is music", cdGot[13], 0x10);
-	is("from 2 seconds and 40 on", cdGot[17] << 16 | cdGot[18] << 8 | cdGot[19], 0x000228);
-	is("and the end comes after", (uint32_t) cdGot[22] << 24 | cdGot[25] << 16 | cdGot[26] << 8 | cdGot[27], 0xaa000428);
+	is("from 2 seconds and 40 on", cdGot[17] << 16 | cdGot[18] << 8 | cdGot[19], 0x000240);
+	is("and the end comes after", (uint32_t) cdGot[22] << 24 | cdGot[25] << 16 | cdGot[26] << 8 | cdGot[27], 0xaa000440);
+	drive.bcd = 0;
+	is("which other makers' drives", packet("43 02 00 00 00 00 00 01 00", 4096), 28);
+	is("tell in plain numbers", cdGot[17] << 16 | cdGot[18] << 8 | cdGot[19], 0x000228);
+	drive.bcd = 1;
 	is("how much it has", packet("25", 8), 8);
 	is("to its last sector", cdGot[2] << 8 | cdGot[3], DATA + MUSIC - 1);
 	is("three sectors", packet("28 00 00 00 00 05 00 00 03", 0x140), 3 * 2048);
@@ -938,7 +942,7 @@ static void cdRom(void) {
 	memset(cdGot, 0, 8);
 	cdGot[17] = 255, cdGot[19] = 128;
 	is("and set", packet("55 10 0e 00 00 00 00 00 18", 24), 24);
-	is("it plays", packet("47 00 00 00 02 28 00 03 41", 0), 0);
+	is("it plays", packet("47 00 00 00 02 40 00 03 65", 0), 0);
 	pc.m.clock = pc.m.clock > cdNow ? pc.m.clock : cdNow;
 	is("and says so", packet("42 02 40 01 00 00 00 00 10", 16), 16);
 	is("where it is", cdGot[1] << 24 | cdGot[5] << 16 | cdGot[6] << 8 | cdGot[7], 0x11100201);
