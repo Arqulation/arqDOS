@@ -109,7 +109,23 @@ static void drawLine(struct Pc98* pc, unsigned y) {
 		uint32_t const page = v->deepWhole ? 0 : (uint32_t) v->shown << 18, within = v->deepWhole ? PC98_DEEP - 1 : PC98_DEEP / 2 - 1;
 		for (unsigned x = 0; x < PC98_WIDTH; ) {
 			uint32_t const at = (graphics.place * 16 + x) & within, left = within + 1 - at, end = left < PC98_WIDTH - x ? x + left : PC98_WIDTH;
-			for (uint8_t const* from = pc->deep + (page | at); x < end; x++) {
+			uint8_t const* from = pc->deep + (page | at);
+			// (Eight at a time, and most often two and two are the same)
+			for (; x + 8 <= end; x += 8, from += 8) {
+				uint64_t eight;
+				memcpy(&eight, from, 8);
+				uint32_t const c0 = colors[eight & 255], c2 = colors[eight >> 16 & 255], c4 = colors[eight >> 32 & 255], c6 = colors[eight >> 48 & 255];
+				bool const twice = !((eight ^ eight >> 8) & 0x00ff00ff00ff00ff);
+				out[x] = c0;
+				out[x + 1] = twice ? c0 : colors[eight >> 8 & 255];
+				out[x + 2] = c2;
+				out[x + 3] = twice ? c2 : colors[eight >> 24 & 255];
+				out[x + 4] = c4;
+				out[x + 5] = twice ? c4 : colors[eight >> 40 & 255];
+				out[x + 6] = c6;
+				out[x + 7] = twice ? c6 : colors[eight >> 56];
+			}
+			for (; x < end; x++) {
 				out[x] = colors[*from++];
 			}
 		}
@@ -154,7 +170,7 @@ static void drawLine(struct Pc98* pc, unsigned y) {
 		before = left || cell[0] & 0x80 ? NULL : cell;
 		unsigned bits = 0;
 		if (how & SHOWN && !(how & BLINKS && slow && v->frames & 16)) {
-			bits = left ? dots(pc, left[0], left[1], line.scan, true) : dots(pc, cell[0], cell[1], line.scan, cell[0] & 0x80);
+			bits = !left && !cell[1] && line.scan < 16 ? pc->roms->font[0x800 + cell[0] * 16 + line.scan] : left ? dots(pc, left[0], left[1], line.scan, true) : dots(pc, cell[0], cell[1], line.scan, cell[0] & 0x80);
 			if (how & BESIDE && v->modes & SIMPLE) {
 				// The code's bits are blocks, as the PC-8001's: 0 to 3 down the left half, 4 to 7 down the right one
 				unsigned const n = line.scan >> 2 & 3;
