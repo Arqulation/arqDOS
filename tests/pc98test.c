@@ -712,7 +712,7 @@ static void hardDisk(void) {
 	out(0x08, 0x11); out(0x0a, 0x10); out(0x0a, 0x07); out(0x0a, 0x09); out(0x0a, 0xfd);
 	bytes("fb bb0000 ba4c07 ec a880 75fb");           // (it is busy after the power comes on)
 	ask(3, 2, 5, 0x20);
-	bytes("bf0020 f36d");
+	bytes("bf0020 f36d bb0800 b90000 e2fe 4b 75f8");  // (and a pause of more than a frame)
 	ask(7, 1, 9, 0x30);
 	bytes("be0020 f36f ba4c07 ec a880 75fb");
 	wide(0x432, 1);                                   // the second connector, where nothing is
@@ -725,7 +725,7 @@ static void hardDisk(void) {
 	static uint8_t state[8 << 20];
 	bool fits = pc98StateSize(&pc) <= sizeof(state);
 	for (unsigned n = 0; n < FRAMES; n++) {
-		if (n == 1 && fits) {                         // (while it reads)
+		if (n == 1 && fits) {                         // (between the two)
 			pc98SaveState(&pc, state);
 		}
 		pc98RunFrame(&pc);
