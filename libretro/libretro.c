@@ -178,6 +178,11 @@ static const struct OskKey numberKeys[] = {
 	{ "NUM", 2, 9, 5, 0, 0x45 }, { "SCRL", 3, 9, 5, 0, 0x46 },
 };
 static const struct OskPage keyboardPage = { "KEYBOARD", keyboardKeys, sizeof(keyboardKeys) / sizeof(*keyboardKeys) };
+static const struct OskKey necKeys[] = {
+	{ "XFER", 0, 0, 5, 0, PC98_XFER }, { "NFER", 0, 5, 5, 0, PC98_NFER }, { "KANA", 1, 0, 5, 0, 0x45 }, { "GRPH", 1, 5, 5, 0, 0x38 },
+	{ "STOP", 2, 0, 5, 0, 0x46 }, { "HELP", 2, 5, 5, 0, 0x4f },
+};
+static const struct OskPage necPage = { "PC-98", necKeys, sizeof(necKeys) / sizeof(*necKeys) };
 static const struct OskPage numberPage = { "NUMBER PAD", numberKeys, sizeof(numberKeys) / sizeof(*numberKeys) };
 
 static struct retro_core_option_v2_category categories[] = {
@@ -437,8 +442,8 @@ static void readInputOptions(void) {
 	bool const wanted = !environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &osk) || !osk.value || strcmp(osk.value, "disabled");
 	struct retro_variable stick = { "arq_dos_joystick", NULL };
 	joystick = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &stick) && stick.value && !strcmp(stick.value, "enabled");
-	static const struct OskPage* const pages[] = { &keyboardPage, &numberPage };
-	oskUse(pages, wanted ? 2 : 0);
+	static const struct OskPage* const pages[] = { &keyboardPage, &numberPage, &necPage };
+	oskUse(pages, !wanted ? 0 : nec ? 3 : 2);
 	static struct retro_input_descriptor d[BUTTONS + 6];
 	static char texts[BUTTONS][24];
 	unsigned count = 0;
