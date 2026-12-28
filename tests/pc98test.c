@@ -680,6 +680,73 @@ static void speed(void) {
 	is("and only another", pc.m.cpu.halted, 1);
 }
 
+// The hard disk: a sector read through the ports, each time with its interrupt, and written to another place. From a state the same happens again
+static uint8_t sectors[10 * 8 * 17][512];
+static bool sectorRead(void* o, uint32_t n, uint8_t* data) { return (void) o, memcpy(data, sectors[n], 512), true; }
+static bool sectorWrite(void* o, uint32_t n, const uint8_t* data) { return (void) o, memcpy(sectors[n], data, 512), true; }
+static void wide(unsigned port, unsigned data) {
+	*at++ = 0xba;                    // mov dx, port; mov al, data; out dx, al
+	*at++ = (uint8_t) port;
+	*at++ = (uint8_t) (port >> 8);
+	*at++ = 0xb0;
+	*at++ = (uint8_t) data;
+	*at++ = 0xee;
+}
+static void ask(unsigned cylinder, unsigned head, unsigned sector, unsigned what) {
+	wide(0x644, 1);
+	wide(0x646, sector);
+	wide(0x648, cylinder);
+	wide(0x64a, 0);
+	wide(0x64c, 0xa0 | head);
+	wide(0x64e, what);
+	bytes("ba4c07 ec 2488 3c08 75f9 ba4006 b90001");   // until it has or wants data, by the port that leaves the interrupt; 256 words
+}
+static void hardDisk(void) {
+	static struct AtaStore const store = { sectorRead, sectorWrite, NULL };
+	for (unsigned n = 0; n < sizeof(sectors); n++) {
+		sectors[n >> 9][n & 511] = (uint8_t) (n * 7 + (n >> 9));
+	}
+	begin();
+	bytes("8ec0 c70644000006 c706460000f8");
+	out(0x00, 0x11); out(0x02, 0x08); out(0x02, 0x80); out(0x02, 0x1d); out(0x02, 0x7f);
+	out(0x08, 0x11); out(0x0a, 0x10); out(0x0a, 0x07); out(0x0a, 0x09); out(0x0a, 0xfd);
+	bytes("fb bb0000 ba4c07 ec a880 75fb");           // (it is busy after the power comes on)
+	ask(3, 2, 5, 0x20);
+	bytes("bf0020 f36d");
+	ask(7, 1, 9, 0x30);
+	bytes("be0020 f36f ba4c07 ec a880 75fb");
+	wide(0x432, 1);                                   // the second connector, where nothing is
+	bytes("ba4e06 ec a20130 f4 ebfd");
+	at = roms.itf + 0x600;
+	bytes("50 52 ba4e06 ec fe060030 b020 e608 e600 5a 58 cf");
+	pc.hard = ataOpenStore(&store, 10, 8, 17, PC98_CLOCK_RATE);
+	pc98Power(&pc);
+	enum { FROM = (3 * 8 + 2) * 17 + 4, TO = (7 * 8 + 1) * 17 + 8, FRAMES = 60 };
+	static uint8_t state[8 << 20];
+	bool fits = pc98StateSize(&pc) <= sizeof(state);
+	for (unsigned n = 0; n < FRAMES; n++) {
+		if (n == 1 && fits) {                         // (while it reads)
+			pc98SaveState(&pc, state);
+		}
+		pc98RunFrame(&pc);
+	}
+	is("a sector is read", memcmp(pc.ram + 0x2000, sectors[FROM], 512), 0);
+	is("and written elsewhere", memcmp(sectors[TO], sectors[FROM], 512), 0);
+	is("with an interrupt for each", pc.ram[0x3000], 2);
+	is("nothing is on the second connector", pc.ram[0x3001], 0x7f);
+	uint32_t const sum = sumOf(pc.ram, 0x4000, 0);
+	is("the state fits", fits, 1);
+	memset(sectors[TO], 0, 512);
+	is("a state is taken back", fits && pc98LoadState(&pc, state, pc98StateSize(&pc)), 1);
+	for (unsigned n = 1; n < FRAMES; n++) {
+		pc98RunFrame(&pc);
+	}
+	is("and the same comes of it", sumOf(pc.ram, 0x4000, 0), sum);
+	is("on the disk too", memcmp(sectors[TO], sectors[FROM], 512), 0);
+	ataClose(pc.hard);
+	pc.hard = NULL;
+}
+
 // The EGC moves dots of all four planes from any place to any other, and fills with a colour: against the same done dot by dot
 static unsigned dot(unsigned plane, unsigned x) { return pc.planes[0][plane][x >> 3] >> (7 - (x & 7)) & 1; }
 static void moved(void) {
@@ -865,6 +932,7 @@ int main(int argc, char** argv) {
 		pointed();
 		told();
 		compiled();
+		hardDisk();
 		speed();
 			stated();
 			sparse();

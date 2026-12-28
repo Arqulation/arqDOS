@@ -12,7 +12,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define NEC_DISKS "d88|88d|d98|98d|fdi|hdm|fdd|nfd"
+#define NEC_DISKS "d88|88d|d98|98d|fdi|hdm|fdd|nfd|hdi|nhd"
 
 enum { NEC_WIDTH = 640, NEC_HEIGHT = 400 };
 

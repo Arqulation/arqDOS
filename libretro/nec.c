@@ -5,6 +5,7 @@
 #include "codes.h"
 #include "disks.h"
 #include "files.h"
+#include "hard.h"
 #include "inplace.h"
 #include "pc98.h"
 
@@ -170,6 +171,51 @@ static void formatBlank(void) {
 	}
 }
 
+// --- The hard disk: the player's image, or the core's own in the save folder, the same for every game
+
+static struct Hard* hard;
+static void closeHard(void) {
+	ataClose(pc.hard);
+	pc.hard = NULL;
+	hardClose(hard);
+	hard = NULL;
+}
+// False when an image can't be used; without one the machine does without
+static bool openHard(retro_log_printf_t log, const char* image, unsigned megabytes) {
+	const char* folder = NULL;
+	char path[4096];
+	bool const saves = environ_cb(RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY, &folder) && folder && *folder;
+	if (saves && image) {
+		const char* const slash = strrchr(image, '/');
+		int const length = snprintf(path, sizeof(path), "%s/%s.written", folder, slash ? slash + 1 : image);
+		hard = length < (int) sizeof(path) ? hardOpenOver(image, path) : NULL;
+	} else if (saves && megabytes) {
+		int const length = snprintf(path, sizeof(path), "%s/pc98-%u.hdi", folder, megabytes);
+		hard = length < (int) sizeof(path) ? hardOpen(path, megabytes * 1000000 / (8 * 17 * HARD_SECTOR) + 1) : NULL;
+	}
+	if (hard) {
+		unsigned cylinders, heads, sectors;
+		hardShape(hard, &cylinders, &heads, &sectors);
+		struct AtaStore const store = { hardRead, hardWrite, hard };
+		pc.hard = ataOpenStore(&store, cylinders, heads, sectors, PC98_CLOCK_RATE);
+	}
+	if (pc.hard && roms.hasDisk) {
+		return true;
+	}
+	closeHard();
+	if (image || megabytes) {
+		const char* const why = roms.hasDisk ? "The hard disk can't be used: its file in the save folder can't be made or written to, or it isn't one of 512 bytes to a sector" :
+			"The PC-98's hard disk needs D8000.ROM too, with its other ROMs";
+		if (image) {
+			arqLoadError(environ_cb, log, "arqDOS", "%s", why);
+		} else {
+			struct retro_message const said = { why, 6 * 60 };
+			environ_cb(RETRO_ENVIRONMENT_SET_MESSAGE, (void*) &said);
+		}
+	}
+	return !image;
+}
+
 // --- The machine
 
 double necRate(void) { return (double) PC98_CLOCK_RATE / PC98_FRAME_CLOCKS; }
@@ -228,8 +274,14 @@ bool necOpen(retro_environment_t environment, retro_log_printf_t log, const char
 		.kind = &kind, .folders = true, .more = 1, .insertMore = insertMore,
 	};
 	struct retro_game_info const game = { .path = path };
-	if (path && !disksOpen(environ_cb, log, &game, &how)) {
+	bool const isHard = path && hasKind(path, HARD_KINDS);
+	if (!openHard(log, isHard ? path : NULL, (unsigned) atoi(option("arq_dos_pc98_hard")))) {
+		pc98Destroy(&pc);
+		return false;
+	}
+	if (path && !isHard && !disksOpen(environ_cb, log, &game, &how)) {
 		arqLoadError(environ_cb, log, "arqDOS", "there's no disk of a PC-98 in it that can be read");
+		closeHard();
 		pc98Destroy(&pc);
 		return false;
 	}
@@ -240,6 +292,7 @@ bool necOpen(retro_environment_t environment, retro_log_printf_t log, const char
 
 void necClose(void) {
 	disksClose();
+	closeHard();
 	pc98Destroy(&pc);
 	memset(given, 0, sizeof(given));
 	running = false;
@@ -292,6 +345,7 @@ void necFrame(const struct NecInput* input) {
 	}
 	// (The disks here never stop turning: what was written is kept when the head goes up)
 	disksFrame(pc.m.floppy.chip.loaded);
+	hardFlush(hard);
 }
 const uint32_t* necPicture(void) { return pc.picture; }
 const int16_t* necSound(size_t* count) {

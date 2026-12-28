@@ -1,6 +1,6 @@
 display_name = "DOS (arqDOS)"
 authors = "Magnominus"
-supported_extensions = "zip|exe|com|bat|img|ima|cue|iso|chd|ccd|mds|m3u|d88|88d|d98|98d|fdi|hdm|fdd|nfd"
+supported_extensions = "zip|exe|com|bat|img|ima|cue|iso|chd|ccd|mds|m3u|d88|88d|d98|98d|fdi|hdm|fdd|nfd|hdi|nhd"
 corename = "arqDOS"
 manufacturer = "IBM"
 categories = "Emulator"
