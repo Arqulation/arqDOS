@@ -668,6 +668,18 @@ static void compiled(void) {
 	is("and does all the same", other == own, 1);
 }
 
+// Another speed at port 534h, and a halt with the interrupts off: the processor starts again
+static void speed(void) {
+	begin();
+	bytes("bb0010 8edb fe060000 803e000003 7307 ba3405 ec 3401 ee f4 ebfd");   // counts, and changes it the first two times
+	pc98Power(&pc);
+	for (unsigned n = 0; n < 3; n++) {
+		pc98RunFrame(&pc);
+	}
+	is("another speed starts the processor again", pc.ram[0x10000], 3);
+	is("and only another", pc.m.cpu.halted, 1);
+}
+
 // The EGC moves dots of all four planes from any place to any other, and fills with a colour: against the same done dot by dot
 static unsigned dot(unsigned plane, unsigned x) { return pc.planes[0][plane][x >> 3] >> (7 - (x & 7)) & 1; }
 static void moved(void) {
@@ -853,6 +865,7 @@ int main(int argc, char** argv) {
 		pointed();
 		told();
 		compiled();
+		speed();
 			stated();
 			sparse();
 		apart();

@@ -10,6 +10,7 @@
 // Everything runs from the display's clock, a dot of the 640 by 400 picture: 848 to a line and 440 lines a frame, 56.4 a second. Nothing
 // is taken from the host's clock.
 
+#include "ata.h"
 #include "ay8910.h"
 #include "i8237.h"
 #include "i8253.h"
@@ -38,7 +39,7 @@ enum {
 	PC98_SWITCHES = 0x3fe2,          // the memory switches, at the text memory's end
 	PC98_PLANE = 0x8000,
 	PC98_BIOS = 0xe8000, PC98_BIOS_SIZE = 0x18000, PC98_ITF = 0xf8000, PC98_ITF_SIZE = 0x8000,
-	PC98_DISK = 0xd8000, PC98_DISK_SIZE = 0x8000,
+	PC98_DISK = 0xd8000, PC98_DISK_SIZE = 0x8000, PC98_DISK_WORK = 0xda000, PC98_DISK_WORK_SIZE = 0x2000,   // (the disk's ROM, and RAM for it in its place)
 	PC98_DRIVES = 2,
 	PC98_FIFO = 32768,
 	PC98_FONT_SIZE = 0x46800, PC98_OWN_FONT = 2 * 128 * 32,   // the characters a program can make: rows 76h and 77h, whole ones
@@ -162,6 +163,7 @@ struct Pc98State {
 	struct Pc98Egc egc;
 	struct Pc98Sound sound;
 	struct Pc98Mouse mouse;
+	struct Ata hard;
 	uint32_t fraction;
 	uint8_t banks[4], bankModes[4];  // the DMA channels' address bits from 16 on
 	uint8_t windows[2];              // the memory that 80000h and A0000h show, by its bits from 16 on
@@ -174,7 +176,8 @@ struct Pc98State {
 	uint8_t expanded;                // 64 KB of RAM are at B0000h, in the place of two planes
 	uint8_t bank;                    // port 63Ch: which ROM is at D8000h, 1 the disk's
 	uint8_t ide;                     // port 432h: which of two hard disks
-	uint8_t reserved[3];
+	uint8_t turned;                  // its bit 0 has changed since the processor last started
+	uint8_t reserved[2];
 };
 
 struct Pc98 {
@@ -188,6 +191,7 @@ struct Pc98 {
 	// The host's side, in no state
 	const struct Pc98Roms* roms;
 	struct Upd765Drives drives;
+	struct AtaDisk* hard;            // the hard disk, which is the caller's, or NULL; from a power-on to the next it stays
 	uint8_t pads[2];                 // the joysticks, a bit each for up, down, left, right and the two buttons
 	struct PcHeard heard;            // the last frame's sound
 	uint8_t processor;               // the one it has from the next power-on
@@ -253,6 +257,15 @@ uint64_t pc98FloppyNext(const struct Pc98* pc);
 bool pc98FloppyInterrupt(const struct Pc98* pc, bool oneMb);
 bool pc98FloppyIn(struct Pc98* pc, uint16_t port, uint8_t* data);
 bool pc98FloppyOut(struct Pc98* pc, uint16_t port, uint8_t data);
+
+// The hard disk's (ide.c), with ports of 8 or 16 bits
+void pc98IdePower(struct Pc98* pc);
+void pc98IdeRun(struct Pc98* pc, uint64_t to);
+uint64_t pc98IdeNext(const struct Pc98* pc);
+bool pc98IdeInterrupt(const struct Pc98* pc);
+bool pc98IdeIn(struct Pc98* pc, uint16_t port, unsigned n, uint64_t now, uint16_t* data);
+bool pc98IdeOut(struct Pc98* pc, uint16_t port, uint64_t now, uint16_t data);
+void pc98IdeLoaded(struct Pc98* pc);
 
 // The sound's (sound.c)
 void pc98SoundPower(struct Pc98* pc);

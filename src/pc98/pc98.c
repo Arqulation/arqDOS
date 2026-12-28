@@ -39,6 +39,7 @@ void pc98Power(struct Pc98* pc) {
 	pc98SoundPower(pc);
 	pc98BoardPower(pc);
 	pc98VideoPower(pc);
+	pc98IdePower(pc);
 }
 
 void pc98RunFrame(struct Pc98* pc) {
@@ -60,7 +61,7 @@ void pc98Key(struct Pc98* pc, uint8_t code, bool down) {
 
 // --- Save states: a header, the machine and its memories as they are
 
-enum { STATE_MAGIC = 0x38395141, STATE_VERSION = 1 };
+enum { STATE_MAGIC = 0x38395141, STATE_VERSION = 2 };
 struct Header { uint32_t magic, version, ramSize, size; };
 _Static_assert(offsetof(struct Pc98, switches) - offsetof(struct Pc98, text) - PC98_SWITCHES + 24 == PC98_BATTERY, "what has a battery is in one piece");
 enum { MEMORIES = offsetof(struct Pc98, switches) + 24 - offsetof(struct Pc98, planes) };   // from the planes to the switches
@@ -103,6 +104,7 @@ bool pc98LoadState(struct Pc98* pc, const uint8_t* in, size_t size) {
 	pc98FloppyLoaded(pc);
 	pc98SoundLoaded(pc);
 	pc98MouseLoaded(pc);
+	pc98IdeLoaded(pc);
 	pc98EgcLoaded(pc);
 	return true;
 }

@@ -78,6 +78,9 @@ static uint32_t ramAt(uint32_t at, bool writes) {
 		uint32_t const to = (uint32_t) (m->windows[1] & 0xfe) << 16 | (at & 0x1ffff);
 		return to >= 1 << 20 && to < on->ramSize ? to : UINT32_MAX;
 	}
+	if (at - PC98_DISK_WORK < PC98_DISK_WORK_SIZE && on->hard && m->bank == 1) {
+		return at;
+	}
 	(void) writes;
 	return at >= PC98_BIOS && m->shadow & 2 && !(m->itf && at >= PC98_ITF) ? at : UINT32_MAX;
 }
@@ -197,6 +200,14 @@ static uint32_t ins(uint16_t port, unsigned n) {
 		portTime();                  // (a word of it is of one moment)
 		return stamp() >> (port & 2 ? 8 : 0) & 0xffff;
 	}
+	if (port == 0x640 && n == 2) {
+		uint16_t word;
+		portTime();
+		catchUp();
+		pc98IdeIn(on, port, n, now, &word);
+		catchUp();
+		return word;
+	}
 	for (unsigned i = 0; i < n; i++) {
 		portTime();
 		data |= (uint32_t) in((uint16_t) (port + i)) << 8 * i;
@@ -204,6 +215,13 @@ static uint32_t ins(uint16_t port, unsigned n) {
 	return data;
 }
 static void outs(uint16_t port, unsigned n, uint32_t data) {
+	if (port == 0x640 && n == 2) {
+		portTime();
+		catchUp();
+		pc98IdeOut(on, port, now, (uint16_t) data);
+		catchUp();
+		return;
+	}
 	for (unsigned i = 0; i < n; i++) {
 		portTime();
 		out((uint16_t) (port + i), (uint8_t) (data >> 8 * i));
@@ -211,7 +229,10 @@ static void outs(uint16_t port, unsigned n, uint32_t data) {
 }
 // Halted, nothing happens before the next thing due
 static void doze(void) {
-	if (cpu.shut) {
+	// (By what the ROMs do with it: the BIOS turns the speed over before it starts the self-test again, and that turns it back, halts with the
+	// interrupts off and has nothing after it. So the processor starts again with another speed once it has halted)
+	if (cpu.shut || (on->m.turned && !(cpu.flags & X86_IF))) {
+		on->m.turned = 0;
 		resetProcessor();
 		return;
 	}
@@ -334,6 +355,7 @@ static void interrupts(struct Pc98State* m) {
 	i8259Line(&m->pics[0], 0, m->pit.counters[0].out);
 	i8259Line(&m->pics[0], 1, m->keyboard.full);
 	i8259Line(&m->pics[0], 2, m->video.waiting);
+	i8259Line(&m->pics[1], 1, pc98IdeInterrupt(on));
 	i8259Line(&m->pics[1], 2, pc98FloppyInterrupt(on, false));
 	i8259Line(&m->pics[1], 3, pc98FloppyInterrupt(on, true));
 	i8259Line(&m->pics[1], 4, pc98SoundInterrupt(on));
@@ -447,6 +469,7 @@ static void catchUp(void) {
 	keyboardRun(m);
 	pc98MouseRun(on, now);
 	pc98FloppyRun(on, now);
+	pc98IdeRun(on, now);
 	interrupts(m);
 	uint32_t next = i8253Next(&m->pit, 0);
 	if (buzzes(m)) {
@@ -460,6 +483,8 @@ static void catchUp(void) {
 	due = sound < due ? sound : due;
 	uint64_t const disk = pc98FloppyNext(on);
 	due = disk < due ? disk : due;
+	uint64_t const hard = pc98IdeNext(on);
+	due = hard < due ? hard : due;
 	uint64_t const mouse = pc98MouseNext(on);
 	due = mouse < due ? mouse : due;
 	due = m->keyboard.due && m->keyboard.due < due ? m->keyboard.due : due;
@@ -477,6 +502,10 @@ static bool isSwitch(uint16_t port) { return (port & 0xff) == 0x1e && port >= 0x
 static uint8_t inNow(uint16_t port) {
 	struct Pc98State* const m = &on->m;
 	uint8_t data;
+	uint16_t word;
+	if (pc98IdeIn(on, port, 1, now, &word)) {
+		return (uint8_t) word;
+	}
 	if (pc98VideoIn(on, port, &data) || pc98FloppyIn(on, port, &data) || pc98SoundIn(on, port, now, &data) || pc98MouseIn(on, port, &data)) {
 		return data;
 	}
@@ -504,12 +533,10 @@ static uint8_t inNow(uint16_t port) {
 	case 0x5c: case 0x5d: return (uint8_t) (stamp() >> (port & 1 ? 8 : 0));
 	case 0x5e: case 0x5f: return (uint8_t) (stamp() >> (port & 1 ? 16 : 8));
 	case 0x71: case 0x73: case 0x75: case 0x3fd9: case 0x3fdb: case 0x3fdd: return i8253Read(&m->pit, (port >> 1) & 3);
-	case 0xf0: return 0xf5;          // (no disks inside, the normal refresh, not the V30)
+	case 0xf0: return on->hard ? 0xd5 : 0xf5;   // (whether there's a disk inside, the normal refresh, not the V30)
 	case 0xf2: return (uint8_t) (0xfe | !m->a20);
 	case 0xf6: return (uint8_t) (0xfc | m->nmiOn << 1 | !m->a20);
-	case 0x432: return m->ide;
-	case 0x640: case 0x642: case 0x644: case 0x646: case 0x648: case 0x64a: case 0x64c: case 0x64e: case 0x74c: case 0x74e:
-		return 0x7f;                 // (no hard disk: nothing holds the lines up, and the last has a resistor to ground, so none is busy)
+	case 0x435: return on->hard ? 0xfd : 0xff;
 	case 0x9a8: return 0xfe;         // (24.8 kHz, not 31.5)
 	case 0x439: return m->control;
 	case 0x43d:                      // (the notes have bit 2 the other way round; the self-test wants it clear for what is in the cache.
@@ -558,7 +585,7 @@ static void out(uint16_t port, uint8_t data) {
 	if (__builtin_expect(on->trace != NULL, 0)) {
 		on->trace(true, port, data);
 	}
-	if (pc98VideoOut(on, port, data) || pc98FloppyOut(on, port, data) || pc98SoundOut(on, port, now, data) || pc98MouseOut(on, port, data)) {
+	if (pc98IdeOut(on, port, now, data) || pc98VideoOut(on, port, data) || pc98FloppyOut(on, port, data) || pc98SoundOut(on, port, now, data) || pc98MouseOut(on, port, data)) {
 		catchUp();
 		return;
 	}
@@ -606,11 +633,6 @@ static void out(uint16_t port, uint8_t data) {
 		}
 		break;
 	case 0x8f1f: m->back = data >> 6 & 1; break;
-	case 0x432:
-		if (!(data & 0x80)) {        // (80h only comes before a look)
-			m->ide = data & 1;
-		}
-		break;
 	case 0x439: m->control = data; break;
 	case 0x43d:
 		memset(m->cache.tags, 0, sizeof(m->cache.tags));
@@ -625,7 +647,10 @@ static void out(uint16_t port, uint8_t data) {
 	case 0x461: m->windows[0] = data; break;
 	case 0x463: m->windows[1] = data; break;
 	case 0x63c: m->bank = data & 3; break;
-	case 0x534: m->speed = data & 15; break;
+	case 0x534:
+		m->turned |= (m->speed ^ data) & 1;
+		m->speed = data & 15;
+		break;
 	case 0x53d: m->shadow = data; break;
 	default: break;
 	}
@@ -687,7 +712,6 @@ void pc98BoardLoaded(struct Pc98* pc) {
 	m->itf = m->itf != 0;
 	m->back &= 1;
 	m->bank &= 3;
-	m->ide &= 1;
 	on = pc;
 	cpu = m->cpu;
 	x86eLoaded();
