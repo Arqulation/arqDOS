@@ -384,7 +384,8 @@ static void written(void) {
 	roms.font[glyph] = 0x81;
 	roms.font[glyph + 16] = 0x42;
 	bytes("b800a0 8ec0 26c7060000267c 26c7060200a67c 26c70604000900");
-	bytes("26c6060020e1 26c6060220e1 26c6060420f1");
+	bytes("26c7060600267c 26c7060800267c 26c7060a00267c");   // and with the same code in both its cells, and a third
+	bytes("26c6060020e1 26c6060220e1 26c6060420f1 26c6060620e1 26c6060820e1 26c6060a20e1");
 	static uint8_t const sync[8] = { 0x10, 0x4e, 0x07, 0x25, 0x07, 0x07, 0x90, 0x65 };
 	out(0x62, 0x0e);
 	for (unsigned n = 0; n < 8; n++) {
@@ -402,6 +403,11 @@ static void written(void) {
 		blocks = blocks << 1 | (pc.picture[x] != 0);
 	}
 	is("a kanji's first line", got, 0x8142);
+	got = 0;
+	for (unsigned x = 24; x < 48; x++) {
+		got = got << 1 | (pc.picture[x] != 0);
+	}
+	is("the same code twice, and again", got, 0x814281);
 	is("simple graphics", blocks, 0xf0);
 	is("and three blocks on", pc.picture[12 * 640 + 16] ? 1 : 0, 1);
 }

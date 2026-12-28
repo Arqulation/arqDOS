@@ -49,6 +49,12 @@ static uint8_t dots(const struct Pc98* pc, unsigned low, unsigned high, unsigned
 	return font[0x1800 + ((row - 1) * 96 + column - 32) * 32 + (right ? 16 : 0) + line];
 }
 
+// JIS's own rows, whose right half is in the next cell whatever code that has; the others' halves go by the code's bit 7
+static bool isPair(const uint8_t cell[2]) {
+	unsigned const row = cell[0] & 0x7f;
+	return cell[1] && ((row >= 1 && row <= 8) || (row >= 16 && row <= 84));
+}
+
 // --- The picture
 
 static uint32_t digital(unsigned color) {
@@ -113,13 +119,16 @@ static void drawLine(struct Pc98* pc, unsigned y) {
 	bool const wide = v->modes & WIDE;
 	uint8_t const* const cursor = v->text.cursor;
 	bool const slow = v->frames & 32;   // (blinking text is off for a quarter of the time)
+	uint8_t const* before = NULL;    // the cell whose right half comes next
 	for (unsigned x = 0; x < 80; x += wide ? 2 : 1) {
 		unsigned const place = (line.place + x) & 0xfff;
 		uint8_t const* const cell = pc->text + place * 2;
 		uint8_t const how = pc->text[0x2000 + place * 2];
+		uint8_t const* const left = before;
+		before = !left && isPair(cell) && !(cell[0] & 0x80) ? cell : NULL;
 		unsigned bits = 0;
 		if (how & SHOWN && !(how & BLINKS && slow && v->frames & 16)) {
-			bits = dots(pc, cell[0], cell[1], line.scan, cell[0] & 0x80);
+			bits = left ? dots(pc, left[0], left[1], line.scan, true) : dots(pc, cell[0], cell[1], line.scan, cell[0] & 0x80);
 			if (how & BESIDE && v->modes & SIMPLE) {
 				// The code's bits are blocks, as the PC-8001's: 0 to 3 down the left half, 4 to 7 down the right one
 				unsigned const n = line.scan >> 2 & 3;
