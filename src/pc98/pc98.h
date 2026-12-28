@@ -77,6 +77,14 @@ struct Pc98Video {
 	uint32_t frames;
 };
 
+// The 80486's cache, 8 KB in 128 sets of four lines, as far as port 43Dh tells of it: followed only while a program looks there
+struct Pc98Cache {
+	uint32_t tags[128][4];           // the line's address and 1, the one used last first
+	uint8_t watched;                 // so many reads more
+	uint8_t missed;
+	uint8_t reserved[6];
+};
+
 // What a save state has besides the memory: flat, with nothing in it that points outside
 struct Pc98State {
 	uint64_t clock, frameEnd;
@@ -89,6 +97,7 @@ struct Pc98State {
 	struct Pc98Keyboard keyboard;
 	struct Pc98Calendar calendar;
 	struct Pc98Video video;
+	struct Pc98Cache cache;
 	uint32_t fraction;
 	uint8_t banks[4], bankModes[4];  // the DMA channels' address bits from 16 on
 	uint8_t windows[2];              // the memory that 80000h and A0000h show, by its bits from 16 on

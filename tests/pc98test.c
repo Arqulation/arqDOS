@@ -181,6 +181,23 @@ static void latched(void) {
 	is("and all were tried", pc.m.cpu.r[X86_BX] & 0xffff, 0);
 }
 
+// The cache as port 43Dh tells of it: emptied, the first word of each line isn't there and the others are, and again they all are
+static void cached(void) {
+	begin();
+	bytes("0f20c0 6625ffffff9f 0f22c0");   // (its two bits in the control register off)
+	bytes("ba3f04 b0a0 ee ba3d04 ec");
+	bytes("be0080 bf0010 b90800");   // eight words from 8000h, what the port says of each to 1000h
+	bytes("66ad ec aa e2fa");
+	bytes("be0080 66ad ec a20810");
+	run(1);
+	uint8_t const* const p = pc.ram + 0x1000;
+	unsigned missed = 0;
+	for (unsigned n = 0; n < 9; n++) {
+		missed |= (unsigned) (p[n] >> 2 & 1) << n;
+	}
+	is("the words that weren't in the cache", missed, 0x11);
+}
+
 // A write to the port that waits takes 0.6 us or more with every processor, and longer than one to a port that isn't there, by the counter
 static void waiting(void) {
 	begin();
@@ -225,6 +242,7 @@ int main(void) {
 		expanded();
 		if (pc.processor == PC98_80486DX2) {
 			latched();
+			cached();
 		}
 		waiting();
 		kept();

@@ -15,6 +15,7 @@ enum {
 	SLOW = 4,                        // the bus's own clocks for a port or the display's memory
 	WAIT_TIME = 13,                  // a write to port 5Fh: 0.6 us and a little, whatever the processor
 	PORT_LEAST = 2,                  // what a port takes besides waiting for the bus
+	WATCHED = 64,                    // reads the cache is followed for after port 43Dh was looked at
 	SELF_TEST = 210526,              // how long after its reset the keyboard has nothing to say
 };
 // Its clock in those fractions, how many of them to one of the bus's, and what it says it is
@@ -28,13 +29,14 @@ static struct X86 cpu;
 static struct Pc98* on;
 static uint64_t now, due, ending;
 static uint32_t fraction, clocksTo, lines, slow;
-static uint32_t lowTop;              // up to where the memory is plain
+static uint32_t lowTop, highTop;     // up to where the memory is plain, below 640 KB and from 1 MB on
 
 static void catchUp(void);
 static uint8_t in(uint16_t port);
 static void out(uint16_t port, uint8_t data);
 static uint8_t acknowledge(void);
 static void resetProcessor(void);
+static void gates(void);
 
 static inline void spend(unsigned clocks) {
 	fraction += clocks * clocksTo;
@@ -45,7 +47,7 @@ static inline void spend(unsigned clocks) {
 	}
 }
 
-static inline bool isRam(uint32_t at) { return at < lowTop - 3 || (at >= 1 << 20 && at < on->ramSize - 3); }
+static inline bool isRam(uint32_t at) { return at < lowTop - 3 || (at >= 1 << 20 && at < highTop); }
 
 // Where an address of the first megabyte has RAM: UINT32_MAX where it doesn't
 static uint32_t ramAt(uint32_t at, bool writes) {
@@ -99,12 +101,33 @@ static void slowWrite(uint32_t at, uint8_t data) {
 		pc98VideoWrite(on, at, data);
 	}
 }
+// (Everything there was in it before it was watched is taken to be gone)
+static void cacheRead(uint32_t at) {
+	struct Pc98Cache* const c = &on->m.cache;
+	uint32_t* const set = c->tags[at >> 4 & 127];
+	uint32_t const tag = (at & ~15u) | 1;
+	unsigned way = 0;
+	while (way < 4 && set[way] != tag) {
+		way++;
+	}
+	c->missed = way == 4;
+	if (way < 4 || !(cpu.cr0 & X86_CD)) {
+		memmove(set + 1, set, (way < 3 ? way : 3) * sizeof(*set));
+		set[0] = tag;
+	}
+	if (!--c->watched) {
+		gates();
+	}
+}
 static inline uint32_t memoryRead(uint32_t at, unsigned n) {
 	uint32_t const place = at & lines;
 	uint32_t data = 0;
 	if (__builtin_expect(isRam(place), 1)) {
 		memcpy(&data, on->ram + place, n);
 		return data;
+	}
+	if (on->m.cache.watched && ramAt(place, false) != UINT32_MAX) {
+		cacheRead(place);
 	}
 	for (unsigned i = 0; i < n; i++) {
 		data |= (uint32_t) slowRead((at + i) & lines) << 8 * i;
@@ -192,7 +215,8 @@ static void doze(void) {
 static void gates(void) {
 	struct Pc98State const* const m = &on->m;
 	lines = 0xffffffff & ~(m->a20 ? 0u : 1u << 20);
-	lowTop = (m->windows[0] & 0xfe) == 8 ? PC98_LOW_RAM : 0x80000;
+	lowTop = m->cache.watched ? 3 : (m->windows[0] & 0xfe) == 8 ? PC98_LOW_RAM : 0x80000;
+	highTop = m->cache.watched ? 0 : on->ramSize - 3;
 }
 static void resetProcessor(void) {
 	struct Pc98State* const m = &on->m;
@@ -363,6 +387,13 @@ static uint8_t inNow(uint16_t port) {
 	case 0xf2: return (uint8_t) (0xfe | !m->a20);
 	case 0xf6: return (uint8_t) (0xfc | m->nmiOn << 1 | !m->a20);
 	case 0x439: return m->control;
+	case 0x43d:                      // (the notes have bit 2 the other way round; the self-test wants it clear for what is in the cache)
+		if (m->processor < PC98_80486) {
+			return 0xff;
+		}
+		m->cache.watched = WATCHED;
+		gates();
+		return (uint8_t) (0xfb | m->cache.missed << 2);
 	case 0x534: return (uint8_t) (0x80 | m->speed);
 	default: return 0xff;
 	}
@@ -433,9 +464,11 @@ static void out(uint16_t port, uint8_t data) {
 	case 0x8f1f: m->back = data >> 6 & 1; break;
 	case 0x439: m->control = data; break;
 	case 0x43d:
+		memset(m->cache.tags, 0, sizeof(m->cache.tags));
 		m->itf = data == 0x10 || data == 0x18 ? 1 : data == 0x12 ? 0 : m->itf;
 		break;
 	case 0x43f:
+		memset(m->cache.tags, 0, sizeof(m->cache.tags));   // (either of the two empties the cache)
 		if ((data & 0xfd) == 0x20) {
 			m->expanded = data >> 1 & 1;
 		}
