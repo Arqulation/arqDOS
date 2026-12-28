@@ -496,6 +496,7 @@ static void set(unsigned which) {
 			cpu.tssLimit = 103;
 			cpu.taskWide = 1;
 			cpu.cpl = 3;
+			cpu.flags |= which & 2 ? 3 << 12 : 0;   // (or one that may use the ports, and let interrupts)
 			cpu.s[X86_CS] = 11;
 			cpu.s[X86_SS] = 19;
 		}

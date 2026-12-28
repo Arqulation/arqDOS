@@ -67,6 +67,20 @@ int main(void) {
 		pcVideo(pc);
 		CHECK(AX == 0x4f && BX == asked[n][1] && CX == asked[n][1]);
 	}
+	// The AT's port B turns a bit over at each refresh of the memory, every 18 of the timer's clocks: cli; again: in al,61h; and al,10h;
+	// cmp al,ah; je again; mov ah,al; inc bx; jmp again
+	static uint8_t const counts[] = { 0xfa, 0xe4, 0x61, 0x24, 0x10, 0x38, 0xe0, 0x74, 0xf8, 0x88, 0xc4, 0x43, 0xeb, 0xf3 };
+	for (unsigned n = 0; n < sizeof(counts); n++) {
+		put8(pc, SEGMENT, n, counts[n]);
+	}
+	setSegment(pc, X86_CS, SEGMENT);
+	pc->m.cpu.ip = 0;
+	pc->m.cpu.halted = 0;
+	AX = BX = 0;
+	uint64_t const began = pc->m.clock;
+	pcRunFrame(pc);
+	unsigned const turns = (unsigned) ((pc->m.clock - began) / (18 * PC_TIMER_CLOCK));
+	CHECK(BX + 2u >= turns && BX <= turns + 2u);
 	pcDestroy(pc);
 	if (failed) {
 		printf("%d wrong\n", failed);

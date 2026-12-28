@@ -14,6 +14,7 @@ enum {
 	// A key held for half a second comes again 10.9 times a second.
 	CODE_TIME = 14318, RESET_TIME = 286364, SELF_TEST_TIME = 143182, REPEAT_FIRST = 7159091, REPEAT_NEXT = 1313595,
 	REFRESH_CLOCKS = 4,              // of the CPU's, that it has to wait for the bus
+	REFRESH_TICKS = 18,              // of the timer's, from one to the next
 };
 
 // While it runs, the CPU and the times it looks at in every clock are here
@@ -630,7 +631,14 @@ static void speaker(struct PcState* m, uint64_t at) {
 	}
 }
 
+// From the 80386 on a board refreshes its memory while nobody has the bus, so that nothing waits for it
+static inline bool hidesRefresh(const struct PcState* m) { return m->processor >= PC_80386; }
+
 static void timerRun(struct PcState* m, unsigned counter, uint32_t clocks) {
+	if (counter == 1 && hidesRefresh(m)) {
+		i8253Run(&m->pit, 1, clocks);
+		return;
+	}
 	uint32_t const all = clocks;
 	struct I8253Counter const* const c = &m->pit.counters[counter];
 	while (clocks) {
@@ -681,7 +689,7 @@ static void catchUp(void) {
 		}
 	}
 	cpu.irq = i8259Output(&m->pic);
-	uint32_t const tick = i8253Next(&m->pit, 0), row = i8253Next(&m->pit, 1);
+	uint32_t const tick = i8253Next(&m->pit, 0), row = hidesRefresh(m) ? tick : i8253Next(&m->pit, 1);
 	due = (timed + (tick < row ? tick : row)) * PC_TIMER_CLOCK;
 	if (syncs) {
 		uint64_t const sync = pcEgaNext(on);
@@ -750,6 +758,10 @@ static uint8_t in(uint16_t port) {
 	case 2: data = i8253Read(&m->pit, port & 3); break;
 	case 3:
 		data = i8255Read(&m->ppi, port & 3, (port & 3) == 0 ? m->keyboard.latch : (port & 3) == 2 ? portC(m) : 0xff);
+		if (port == 0x61 && m->processor != PC_8088 && !pcHasTandy(on)) {
+			// (An AT's: each refresh turns bit 4 over, by which programs time themselves, and bit 5 is the speaker's timer)
+			data = (uint8_t) ((data & 15) | (now / (REFRESH_TICKS * PC_TIMER_CLOCK) & 1) << 4 | (unsigned) m->pit.counters[2].out << 5);
+		}
 		if (m->processor != PC_8088 && port == 0x60 && m->keyboard.full) {
 			keyboardTaken(m);
 		}
