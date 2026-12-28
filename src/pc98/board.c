@@ -239,6 +239,8 @@ static void interrupts(struct Pc98State* m) {
 	i8259Line(&m->pics[0], 0, m->pit.counters[0].out);
 	i8259Line(&m->pics[0], 1, m->keyboard.full);
 	i8259Line(&m->pics[0], 2, m->video.waiting);
+	i8259Line(&m->pics[1], 2, pc98FloppyInterrupt(on, false));
+	i8259Line(&m->pics[1], 3, pc98FloppyInterrupt(on, true));
 	i8259Line(&m->pics[0], 7, i8259Output(&m->pics[1]));
 	cpu.irq = i8259Output(&m->pics[0]);
 }
@@ -339,11 +341,14 @@ static void catchUp(void) {
 	m->timed = timed;
 	pc98VideoRun(on, now);
 	keyboardRun(m);
+	pc98FloppyRun(on, now);
 	interrupts(m);
 	uint32_t const next = i8253Next(&m->pit, 0);
 	due = next == UINT32_MAX ? UINT64_MAX : ((timed + next) * TIMER_DOWN + TIMER_UP - 1) / TIMER_UP;
 	uint64_t const line = pc98VideoNext(on);
 	due = line < due ? line : due;
+	uint64_t const disk = pc98FloppyNext(on);
+	due = disk < due ? disk : due;
 	due = m->keyboard.due && m->keyboard.due < due ? m->keyboard.due : due;
 }
 
@@ -359,7 +364,7 @@ static bool isSwitch(uint16_t port) { return (port & 0xff) == 0x1e && port >= 0x
 static uint8_t inNow(uint16_t port) {
 	struct Pc98State* const m = &on->m;
 	uint8_t data;
-	if (pc98VideoIn(on, port, &data)) {
+	if (pc98VideoIn(on, port, &data) || pc98FloppyIn(on, port, &data)) {
 		return data;
 	}
 	if (port < 0x20 && port & 1) {
@@ -389,6 +394,9 @@ static uint8_t inNow(uint16_t port) {
 	case 0xf0: return 0xf5;          // (no disks inside, the normal refresh, not the V30)
 	case 0xf2: return (uint8_t) (0xfe | !m->a20);
 	case 0xf6: return (uint8_t) (0xfc | m->nmiOn << 1 | !m->a20);
+	case 0x432: return m->ide;
+	case 0x640: case 0x642: case 0x644: case 0x646: case 0x648: case 0x64a: case 0x64c: case 0x64e: case 0x74c: case 0x74e:
+		return 0x7f;                 // (no hard disk: nothing holds the lines up, and the last has a resistor to ground, so none is busy)
 	case 0x439: return m->control;
 	case 0x43d:                      // (the notes have bit 2 the other way round; the self-test wants it clear for what is in the cache)
 		if (m->processor < PC98_80486) {
@@ -418,7 +426,7 @@ static void out(uint16_t port, uint8_t data) {
 	if (__builtin_expect(on->trace != NULL, 0)) {
 		on->trace(true, port, data);
 	}
-	if (pc98VideoOut(on, port, data)) {
+	if (pc98VideoOut(on, port, data) || pc98FloppyOut(on, port, data)) {
 		catchUp();
 		return;
 	}
@@ -466,6 +474,11 @@ static void out(uint16_t port, uint8_t data) {
 		}
 		break;
 	case 0x8f1f: m->back = data >> 6 & 1; break;
+	case 0x432:
+		if (!(data & 0x80)) {        // (80h only comes before a look)
+			m->ide = data & 1;
+		}
+		break;
 	case 0x439: m->control = data; break;
 	case 0x43d:
 		memset(m->cache.tags, 0, sizeof(m->cache.tags));

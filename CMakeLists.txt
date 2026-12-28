@@ -35,8 +35,8 @@ target_link_libraries(arq_dos PUBLIC arqulators-x86 arqulators-emit arqulators-i
 target_include_directories(arq_dos PUBLIC src)
 target_compile_options(arq_dos PRIVATE -O3 -falign-functions=64)
 # The PC-98: another machine with the same processors
-add_library(arq_pc98 STATIC src/pc98/pc98.c src/pc98/board.c src/pc98/video.c)
-target_link_libraries(arq_pc98 PUBLIC arqulators-x86 arqulators-intelio arqulators-upd7220)
+add_library(arq_pc98 STATIC src/pc98/pc98.c src/pc98/board.c src/pc98/video.c src/pc98/floppy.c)
+target_link_libraries(arq_pc98 PUBLIC arqulators-x86 arqulators-intelio arqulators-upd7220 arqulators-floppy)
 target_include_directories(arq_pc98 PUBLIC src/pc98)
 target_compile_options(arq_pc98 PRIVATE -O3)
 include(CheckIPOSupported)

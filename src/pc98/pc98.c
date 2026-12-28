@@ -13,6 +13,9 @@ bool pc98Create(struct Pc98* pc, uint32_t ramSize, const struct Pc98Roms* roms) 
 }
 
 void pc98Destroy(struct Pc98* pc) {
+	for (unsigned n = 0; n < PC98_DRIVES; n++) {
+		pc98Insert(pc, n, NULL, 0);
+	}
 	free(pc->ram);
 	pc->ram = NULL;
 }
@@ -26,6 +29,7 @@ void pc98Power(struct Pc98* pc) {
 	memset(pc->planes, 0, sizeof(pc->planes));
 	memcpy(pc->text + PC98_SWITCHES, switches, sizeof(switches));
 	pc->m = (struct Pc98State) { .processor = pc->processor, .frameEnd = PC98_FRAME_CLOCKS };
+	pc98FloppyPower(pc);
 	pc98BoardPower(pc);
 	pc98VideoPower(pc);
 }

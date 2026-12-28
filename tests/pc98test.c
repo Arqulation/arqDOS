@@ -220,6 +220,95 @@ static void banked(void) {
 	is("the disk's ROM, another bank, and again", pc.ram[0x1900] << 16 | pc.ram[0x1901] << 8 | pc.ram[0x1902], 0x47ff47);
 }
 
+// A disk of 1 MB, as .d88 has them: 77 cylinders, two heads, 8 sectors of 1024 bytes, each full of its own number
+static uint8_t image[0x2b0 + 154 * 8 * (16 + 1024)];
+static void put32(uint8_t* to, uint32_t n) {
+	for (unsigned i = 0; i < 4; i++) {
+		to[i] = (uint8_t) (n >> 8 * i);
+	}
+}
+static void disk(void) {
+	uint8_t* to = image + 0x2b0;
+	memset(image, 0, sizeof(image));
+	image[0x1b] = 0x20;
+	put32(image + 0x1c, sizeof(image));
+	for (unsigned track = 0; track < 154; track++) {
+		put32(image + 0x20 + 4 * track, (uint32_t) (to - image));
+		for (unsigned s = 1; s <= 8; s++, to += 16 + 1024) {
+			memcpy(to, (uint8_t[16]) { (uint8_t) (track / 2), track & 1, (uint8_t) s, 3, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4 }, 16);
+			memset(to + 16, (int) (track * 8 + s) & 255, 1024);
+		}
+	}
+}
+static void command(const char* hex) {
+	for (; *hex; hex += 2) {
+		char const byte[3] = { hex[0], hex[1], 0 };
+		bytes("e490 24c0 3c80 75f8");    // until it wants a byte
+		out(0x92, (unsigned) strtoul(byte, NULL, 16));
+	}
+}
+// The controller with its DMA channel: back to cylinder 0, on to 5, and two sectors of it to 1FE00h, over the end of a bank or not
+static void floppy(void) {
+	for (unsigned over = 0; over < 2; over++) {
+		begin();
+		disk();
+		is("the disk is one", pc98Insert(&pc, 0, image, sizeof(image)), 1);
+		// The slave's interrupt 3 counts at 0:1A00h
+		bytes("c7064c000005 c7064e0000f8");
+		out(0x00, 0x11); out(0x02, 0x08); out(0x02, 0x80); out(0x02, 0x1d); out(0x02, 0x7f);
+		out(0x08, 0x11); out(0x0a, 0x10); out(0x0a, 0x07); out(0x0a, 0x09); out(0x0a, 0xf7);
+		out(0x94, 0x90); out(0x94, 0x10);
+		bytes("fb 803e001a01 72f9");     // the first: the drive has become ready
+		command("08");
+		in(0x92, 0x1a10); in(0x92, 0x1a11);
+		bytes("c606001a00");
+		command("0700");
+		bytes("803e001a01 72f9");
+		command("08");
+		in(0x92, 0x1a12); in(0x92, 0x1a13);
+		bytes("c606001a00");
+		command("0f0005");
+		bytes("803e001a01 72f9");
+		command("08");
+		in(0x92, 0x1a14); in(0x92, 0x1a15);
+		bytes("c606001a00");
+		out(0x29, over ? 6 : 2);
+		out(0x17, 0x46); out(0x19, 0);
+		out(0x09, 0x00); out(0x09, 0xfe); out(0x23, 1);
+		out(0x0b, 0xff); out(0x0b, 0x07);
+		out(0x15, 2);
+		command("460005000303083574");
+		bytes("803e001a01 72f9");
+		for (unsigned n = 0; n < 7; n++) {
+			in(0x92, 0x1a16 + n);
+		}
+		bytes("c606ff1a01");
+		uint8_t* const main = at;
+		at = roms.itf + 0x500;
+		bytes("50 fe06001a b020 e608 e600 58 cf");
+		at = main;
+		run(150);
+		is("the disk's program is through", pc.ram[0x1aff], 1);
+		is("ready, back and on", (unsigned long) pc.ram[0x1a12] << 24 | (unsigned) pc.ram[0x1a13] << 16 | (unsigned) pc.ram[0x1a14] << 8 | pc.ram[0x1a15], 0x20002005);
+		is("the reading's end", (unsigned) pc.ram[0x1a16] << 16 | (unsigned) pc.ram[0x1a17] << 8 | pc.ram[0x1a18], 0);
+		is("the first sector", pc.ram[0x1fe00], 83);
+		is("up to the bank's end", pc.ram[0x1ffff], 83);
+		is("over it", pc.ram[over ? 0x20000 : 0x10000], 83);
+		is("the second sector", pc.ram[over ? 0x20200 : 0x10200], 84);
+		is("and nothing after it", pc.ram[over ? 0x20600 : 0x10600], 0);
+		pc98Insert(&pc, 0, NULL, 0);
+	}
+}
+
+// Without a hard disk nothing is busy, and the port that says which one is as it was set
+static void diskless(void) {
+	begin();
+	bytes("ba3204 b001 ee b080 ee ec a20019 ba4e06 ec a20119");
+	run(1);
+	is("which hard disk", pc.ram[0x1900], 1);
+	is("and it isn't busy", pc.ram[0x1901] & 0x80, 0);
+}
+
 // The cache as port 43Dh tells of it: emptied, the first word of each line isn't there and the others are, and again they all are
 static void cached(void) {
 	begin();
@@ -286,6 +375,8 @@ int main(void) {
 		handed();
 		restarted();
 		banked();
+		diskless();
+		floppy();
 		waiting();
 		kept();
 		memset(pc.text, 0, sizeof(pc.text));

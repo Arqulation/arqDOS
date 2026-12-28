@@ -15,6 +15,7 @@
 #include "i8255.h"
 #include "i8259.h"
 #include "upd7220.h"
+#include "upd765.h"
 #include "x86.h"
 
 #include <stdbool.h>
@@ -35,6 +36,7 @@ enum {
 	PC98_PLANE = 0x8000,
 	PC98_BIOS = 0xe8000, PC98_BIOS_SIZE = 0x18000, PC98_ITF = 0xf8000, PC98_ITF_SIZE = 0x8000,
 	PC98_DISK = 0xd8000, PC98_DISK_SIZE = 0x8000,
+	PC98_DRIVES = 2,
 	PC98_FONT_SIZE = 0x46800, PC98_OWN_FONT = 2 * 128 * 32,   // the characters a program can make: rows 76h and 77h, whole ones
 	PC98_RAM_LEAST = 1 << 20, PC98_RAM_MOST = 15 << 20,
 };
@@ -88,6 +90,14 @@ struct Pc98Cache {
 };
 
 // What a save state has besides the memory: flat, with nothing in it that points outside
+struct Pc98Floppy {
+	uint64_t time, timer;            // nanoseconds: so far, and when the 100 ms timer ends, or 0
+	struct Upd765 chip;
+	uint8_t mode, control;           // ports BEh, and 94h or CCh
+	uint8_t timed;                   // the timer's interrupt
+	uint8_t reserved[5];
+};
+
 struct Pc98State {
 	uint64_t clock, frameEnd;
 	uint64_t timed;                  // the timer's own clocks so far
@@ -100,6 +110,7 @@ struct Pc98State {
 	struct Pc98Calendar calendar;
 	struct Pc98Video video;
 	struct Pc98Cache cache;
+	struct Pc98Floppy floppy;
 	uint32_t fraction;
 	uint8_t banks[4], bankModes[4];  // the DMA channels' address bits from 16 on
 	uint8_t windows[2];              // the memory that 80000h and A0000h show, by its bits from 16 on
@@ -111,7 +122,8 @@ struct Pc98State {
 	uint8_t speed;                   // port 534h: bit 0 a slower processor
 	uint8_t expanded;                // 64 KB of RAM are at B0000h, in the place of two planes
 	uint8_t bank;                    // port 63Ch: which ROM is at D8000h, 1 the disk's
-	uint8_t reserved[4];
+	uint8_t ide;                     // port 432h: which of two hard disks
+	uint8_t reserved[3];
 };
 
 struct Pc98 {
@@ -124,6 +136,7 @@ struct Pc98 {
 	uint8_t switches[2][12];         // ports 841Eh to 8F1Eh: the later machines' switches, which have a battery as the memory switches do
 	// The host's side, in no state
 	const struct Pc98Roms* roms;
+	struct Upd765Drives drives;
 	uint8_t processor;               // the one it has from the next power-on
 	void (*trace)(bool write, uint16_t port, uint8_t data);   // for finding out what a program wants of the board
 	uint32_t picture[PC98_WIDTH * PC98_HEIGHT];
@@ -136,10 +149,21 @@ void pc98RunFrame(struct Pc98* pc);
 // A key goes down or up, between frames, by the code the machine's own keyboard gives it
 void pc98Key(struct Pc98* pc, uint8_t code, bool down);
 
+// Puts a copy of a disk's image in a drive (0 or 1), or takes the disk out when image is NULL; false when it isn't one
+bool pc98Insert(struct Pc98* pc, unsigned drive, const uint8_t* image, size_t size);
+
 // The board's side
 void pc98BoardPower(struct Pc98* pc);
 void pc98BoardRun(struct Pc98* pc, uint64_t until);
 const struct X86* pc98Now(void);     // the processor while the board runs, for a trace
+
+// The floppy disks' (floppy.c)
+void pc98FloppyPower(struct Pc98* pc);
+void pc98FloppyRun(struct Pc98* pc, uint64_t to);
+uint64_t pc98FloppyNext(const struct Pc98* pc);
+bool pc98FloppyInterrupt(const struct Pc98* pc, bool oneMb);
+bool pc98FloppyIn(struct Pc98* pc, uint16_t port, uint8_t* data);
+bool pc98FloppyOut(struct Pc98* pc, uint16_t port, uint8_t data);
 
 // The display's (video.c)
 void pc98VideoPower(struct Pc98* pc);

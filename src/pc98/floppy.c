@@ -1,0 +1,171 @@
+/* Copyright (c) 2026 Magnominus
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later */
+// The PC-98's floppy disks: one controller that's at either of two places, each with its own ports, interrupt and DMA channel, as the
+// drives with 1 MB disks and those with 640 KB ones had before one drive read both. Port BEh says which, and how the disk is read.
+//
+// Not here: 1.44 MB disks (port 4BEh says that no drive reads them), and a drive made to look ready (bit 6 of the control port).
+#include "pc98.h"
+
+enum { PORT_1MB = 1, DISK_1MB = 2, MOTOR_CONTROLLED = 4 };                         // port BEh
+enum { RESET = 0x80, DMA_ON = 0x10, MOTOR = 8, TIMER_ON = 4, TIMER_START = 1 };    // ports 94h and CCh
+enum { EXECUTING = 0x20, TO_PROCESSOR = 0x40, READY = 0x80 };                      // the controller's status
+enum {
+	STEP = 8000,                 // nanoseconds: less than any byte takes, for none to be missed
+	TIMER = 100000000,
+	LOOK_BUSY = 1400, LOOK = 21000,   // clocks until it is looked at again: about 66 microseconds, and a millisecond
+};
+
+static unsigned channel(const struct Pc98Floppy* f) { return f->mode & PORT_1MB ? 2 : 3; }
+
+static void motor(struct Pc98Floppy* f) {
+	bool const always = f->mode & PORT_1MB && !(f->mode & MOTOR_CONTROLLED);
+	upd765Motor(&f->chip, always || f->control & MOTOR);
+	upd765Density(&f->chip, f->mode & DISK_1MB);
+}
+
+void pc98FloppyPower(struct Pc98* pc) {
+	struct Pc98Floppy* const f = &pc->m.floppy;
+	upd765Reset(&f->chip);
+	f->mode = PORT_1MB | DISK_1MB;
+	motor(f);
+	for (unsigned n = 0; n < PC98_DRIVES; n++) {
+		pc->drives.heads[n] = 2;
+	}
+	pc->drives.cylinders = ARQ_DISK_CYLINDERS;
+	pc->drives.four = true;
+	pc->drives.clock = 4000000;
+}
+
+// One byte between the disk and the memory, when the controller has one or wants one
+static void transfer(struct Pc98* pc) {
+	struct Pc98State* const m = &pc->m;
+	struct Pc98Floppy* const f = &m->floppy;
+	unsigned const n = channel(f);
+	uint8_t const status = upd765Status(&f->chip);
+	i8237Line(&m->dma, n, (status & (EXECUTING | READY)) == (EXECUTING | READY));
+	if (i8237Next(&m->dma) == (int) n) {
+		struct I8237Transfer const t = i8237Transfer(&m->dma, n);
+		uint32_t const at = (uint32_t) m->banks[n] << 16 | t.address;
+		bool const there = at < PC98_LOW_RAM || (at >= 1 << 20 && at < pc->ramSize);
+		if (status & TO_PROCESSOR) {
+			uint8_t const data = upd765Read(&f->chip);
+			if (t.kind == I8237_TO_MEMORY && there) {
+				pc->ram[at] = data;
+			}
+		} else {
+			upd765Write(&f->chip, &pc->drives, t.kind == I8237_FROM_MEMORY && there ? pc->ram[at] : 0xff);
+		}
+		uint16_t const next = m->dma.channels[n].address;
+		if (m->bankModes[n] && !t.last && (next == 0 || next == 0xffff) && (uint16_t) (next ^ t.address) == 0xffff) {
+			uint8_t const most = m->bankModes[n] == 3 ? 0xff : 15;
+			m->banks[n] = (uint8_t) ((m->banks[n] & ~most) | ((m->banks[n] + (next ? -1 : 1)) & most));
+		}
+		if (t.last) {
+			upd765Tc(&f->chip);
+		}
+	}
+	i8237Line(&m->dma, n, false);
+}
+
+// (A clock is 47.5 ns)
+void pc98FloppyRun(struct Pc98* pc, uint64_t to) {
+	struct Pc98Floppy* const f = &pc->m.floppy;
+	uint64_t const time = to * 95 / 2;
+	while (f->time < time) {
+		uint64_t const left = time - f->time;
+		bool const busy = upd765Status(&f->chip) & EXECUTING;
+		uint32_t const step = busy ? STEP : ARQ_DISK_TURN / 4;
+		uint32_t const part = left < step ? (uint32_t) left : step;
+		upd765Run(&f->chip, &pc->drives, part);
+		f->time += part;
+		if (busy && f->control & DMA_ON) {
+			transfer(pc);
+		}
+	}
+	if (f->timer && f->time >= f->timer) {
+		f->timer = 0;
+		f->timed = f->control & TIMER_ON;
+	}
+}
+
+uint64_t pc98FloppyNext(const struct Pc98* pc) {
+	struct Pc98Floppy const* const f = &pc->m.floppy;
+	return (f->time * 2 + 94) / 95 + (upd765Status(&f->chip) & EXECUTING ? LOOK_BUSY : LOOK);
+}
+
+bool pc98FloppyInterrupt(const struct Pc98* pc, bool oneMb) {
+	struct Pc98Floppy const* const f = &pc->m.floppy;
+	if (oneMb != (bool) (f->mode & PORT_1MB)) {
+		return false;
+	}
+	bool const moving = f->control & DMA_ON && upd765Status(&f->chip) & EXECUTING;
+	return f->timed || (!moving && upd765Interrupt(&f->chip));
+}
+
+static bool isOurs(const struct Pc98Floppy* f, uint16_t port) {
+	unsigned const first = f->mode & PORT_1MB ? 0x90 : 0xc8;
+	return port == first || port == first + 2 || port == first + 4;
+}
+
+bool pc98FloppyIn(struct Pc98* pc, uint16_t port, uint8_t* data) {
+	struct Pc98Floppy* const f = &pc->m.floppy;
+	if (port == 0xbe) {
+		*data = (uint8_t) (0xf8 | (f->mode & (PORT_1MB | DISK_1MB)));   // (it starts with 1 MB disks, and may be changed)
+		return true;
+	}
+	if (port == 0x4be) {
+		*data = 0xee;
+		return true;
+	}
+	if (!isOurs(f, port)) {
+		return false;
+	}
+	switch (port & 6) {
+	case 0: *data = upd765Status(&f->chip); break;
+	case 2: *data = upd765Read(&f->chip); break;
+	default: *data = f->mode & PORT_1MB ? 0x44 : 0x74; break;   // (the drives inside are the first two)
+	}
+	return true;
+}
+
+bool pc98FloppyOut(struct Pc98* pc, uint16_t port, uint8_t data) {
+	struct Pc98Floppy* const f = &pc->m.floppy;
+	if (port == 0xbe) {
+		f->mode = data & 7;
+		motor(f);
+		return true;
+	}
+	if (!isOurs(f, port)) {
+		return false;
+	}
+	switch (port & 6) {
+	case 0: break;
+	case 2: upd765Write(&f->chip, &pc->drives, data); break;
+	default:
+		if (data & RESET) {
+			upd765Reset(&f->chip);
+		}
+		f->control = data;
+		f->timed = 0;
+		if (data & TIMER_START) {
+			f->timer = f->time + TIMER;
+		}
+		motor(f);
+		break;
+	}
+	return true;
+}
+
+bool pc98Insert(struct Pc98* pc, unsigned drive, const uint8_t* image, size_t size) {
+	struct ArqDisk* const disk = image ? arqDiskOpenHigh(image, size) : NULL;
+	if (image && !disk) {
+		return false;
+	}
+	if (pc->drives.disk[drive]) {
+		arqDiskClose(pc->drives.disk[drive]);
+	}
+	pc->drives.disk[drive] = disk;
+	upd765Changed(&pc->m.floppy.chip, &pc->drives);
+	return true;
+}
