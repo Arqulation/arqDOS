@@ -352,7 +352,13 @@ Its parts, in this order (begun 2026-12-28):
    once at 15 MB and at the end of the addresses, two pages or one, and its colours of 8 bits a part. NEC's self-test finds nothing wrong with
    it, and three CD games show their pictures in it, one of them through the core. The display's start is taken as 16 dots to a word, which the
    notes don't say. A 3D game in it as a 486 at 66 MHz, through the core, runs at 0.49 of full speed on an RG353M and at 6 on a Retroid Pocket 5's
-   fastest core. Still to come: the way to it by planes, whose switch is only kept, and pictures of 480 lines.
+   fastest core. Port 9A8h's 31.47 kHz is there
+   (done 2026-12-28), and with it 480 lines, from a dot clock taken as 25.175 MHz; the core still gives 56.42 pictures a second then, of the
+   machine's 59.94. Still to come: the way to it by planes, whose switch is only kept.
+9. Speed (2026-12-28): the BIOS's code is compiled out of its ROM; so are loads of real mode's segments with the long limits that NEC's memory
+   manager leaves, which all of DOS runs with after it; and the display is caught up with when something looks at it or writes to it, not at
+   each line. Compiled and interpreted agree in every frame, sound and picture of four games. The floppy's interrupts are seen when the
+   machine stops, 1 ms apart at most, so where they are within that isn't exact.
 
 ## Before a GitHub repository
 
