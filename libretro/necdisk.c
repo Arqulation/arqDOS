@@ -34,6 +34,7 @@ static const char setup[] =
 	"IF NOT EXIST A:\\DOS\\EMM386.EXE GOTO NODOS\r\n"
 	"COPY EMS*.* A:\\DOS > NUL\r\n"
 	"COPY CDOFF.* A:\\DOS > NUL\r\n"
+	"COPY AVSON.BAT A:\\DOS > NUL\r\n"
 	"COPY GAMES.BAT A:\\DOS > NUL\r\n"
 	"COPY ARQSETUP.BAT A:\\DOS > NUL\r\n"
 	"A:\r\n"
@@ -63,6 +64,7 @@ static const char setup[] =
 	"ECHO There is expanded memory. For a game that can't run with it type EMSOFF and\r\n"
 	"ECHO restart. For one without a CD that needs more memory, type CDOFF and restart.\r\n"
 	"ECHO EMSON and a restart bring both back.\r\n"
+	"ECHO For a game that needs NEC's sound driver, type AVSON after that and restart.\r\n"
 	"ECHO The files from before are CONFIG.OLD and AUTOEXEC.OLD.\r\n"
 	"ECHO It is done. Take the disk out and restart.\r\n"
 	":END\r\n";
@@ -109,6 +111,18 @@ static const char cdOff[] =
 	"@ECHO OFF\r\n"
 	"COPY A:\\DOS\\CDOFF.SYS A:\\CONFIG.SYS > NUL\r\n"
 	"ECHO There is no CD-ROM drive from the next start on, and more memory.\r\n";
+// (Added to the one of the three in use, once: a change to another leaves it out again)
+static const char avsOn[] =
+	"@ECHO OFF\r\n"
+	"IF NOT EXIST A:\\DOS\\AVSDRV.SYS GOTO NONE\r\n"
+	"FIND \"AVSDRV\" A:\\CONFIG.SYS > NUL\r\n"
+	"IF ERRORLEVEL 1 ECHO DEVICEHIGH=A:\\DOS\\AVSDRV.SYS>>A:\\CONFIG.SYS\r\n"
+	"ECHO NEC's sound driver is there from the next start on.\r\n"
+	"ECHO EMSON, EMSOFF and CDOFF take it out again.\r\n"
+	"GOTO END\r\n"
+	":NONE\r\n"
+	"ECHO This MS-DOS has no AVSDRV.SYS in A:\\DOS.\r\n"
+	":END\r\n";
 // (A driver that's there is found as a file of its name)
 static const char autoexec[] =
 	"@ECHO OFF\r\n"
@@ -142,6 +156,7 @@ void necDiskSetup(uint8_t* disk) {
 		{ "EMSON   SYS", configOn, sizeof(configOn) - 1 }, { "EMSOFF  SYS", configOff, sizeof(configOff) - 1 },
 		{ "EMSON   BAT", emsOn, sizeof(emsOn) - 1 }, { "EMSOFF  BAT", emsOff, sizeof(emsOff) - 1 },
 		{ "CDOFF   SYS", configNoCd, sizeof(configNoCd) - 1 }, { "CDOFF   BAT", cdOff, sizeof(cdOff) - 1 },
+		{ "AVSON   BAT", avsOn, sizeof(avsOn) - 1 },
 	};
 	unsigned next = 2;
 	for (unsigned n = 0; n < sizeof(files) / sizeof(*files); n++) {
