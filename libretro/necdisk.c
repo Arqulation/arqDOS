@@ -70,7 +70,7 @@ static const char setup[] =
 // (NEC's DOS has no menu at the start, so there are three of CONFIG.SYS, and a command to change to each. The mouse and the CD-ROM drive go
 // above 640 KB where they can: some games need nearly all that's below)
 static const char configOn[] =
-	"FILES=30\r\n"
+	"FILES=40\r\n"
 	"BUFFERS=10\r\n"
 	"LASTDRIVE=Z\r\n"
 	"SHELL=\\COMMAND.COM /P\r\n"
@@ -80,7 +80,7 @@ static const char configOn[] =
 	"DEVICEHIGH=A:\\DOS\\NECCDD.SYS /D:CD_101\r\n"
 	"DEVICEHIGH=A:\\DOS\\MOUSE.SYS\r\n";
 static const char configNoCd[] =
-	"FILES=30\r\n"
+	"FILES=40\r\n"
 	"BUFFERS=10\r\n"
 	"LASTDRIVE=Z\r\n"
 	"SHELL=\\COMMAND.COM /P\r\n"
@@ -89,7 +89,7 @@ static const char configNoCd[] =
 	"DOS=HIGH,UMB\r\n"
 	"DEVICEHIGH=A:\\DOS\\MOUSE.SYS\r\n";
 static const char configOff[] =
-	"FILES=30\r\n"
+	"FILES=40\r\n"
 	"BUFFERS=10\r\n"
 	"LASTDRIVE=Z\r\n"
 	"SHELL=\\COMMAND.COM /P\r\n"
