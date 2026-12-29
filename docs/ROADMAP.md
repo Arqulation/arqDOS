@@ -379,10 +379,14 @@ Its parts, in this order (begun 2026-12-28):
    or NEC's AVSDRV.SYS takes the board for broken; and once music has ended, a drive's head follows its track for a turn and jumps back, so
    the place READ SUB-CHANNEL gives goes up and down: one game waits for it to go down. Some games need more memory than a CD-ROM driver
    leaves them (CDOFF: 595 KB, EMSON: 567 KB, EMSOFF: 545 KB), or no EMM386 for their own DOS extender (EMSOFF). A game's own start-up disk
-   is made with FORMAT /S on a blank disk in the first drive. AVSDRV.SYS isn't loaded by ARQSETUP; a game that wants it needs a line for it.
+   is made with FORMAT /S on a blank disk in the first drive. AVSDRV.SYS isn't loaded by ARQSETUP; a game that wants it needs AVSON (17).
 16. The 120 MB disk (2026-12-29): NEC's 6.20 installs on all of it from its floppies, ARQSETUP sets it up, and two games too big for the
    40 MB one install and run. ARQSETUP's CONFIG.SYS now has FILES=40, as one of them asks for. A DOS extender of the DPMI kind refused NEC's
    EMM386 as it is loaded there, and runs with EMSOFF. A game with sound drivers of its own needs their lines, before the others.
+17. AVSON on the set-up disk adds NEC's AVSDRV.SYS to the CONFIG.SYS in use, once (EMSON, EMSOFF and CDOFF leave it out again): 533 KB free
+   with everything loaded. Eight more CDs were tried (2026-12-29), and none needed a change to the machine: one checks the label of the start-up
+   floppy that its installer makes, so a floppy that isn't finished says "start from the first drive"; the installer of another reads the
+   keyboard twice for each choice and empties it between, so a key has to be pressed twice there, or held.
 
 ## Before a GitHub repository
 
