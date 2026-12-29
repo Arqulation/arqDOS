@@ -362,6 +362,11 @@ Its parts, in this order (begun 2026-12-28):
 10. Expanded memory (tried 2026-12-28): NEC's own EMM386 runs, with DOS and two CD games in the 386's virtual mode under it, and all of the
    machine is the same there compiled and interpreted. NEC's mouse driver loads. Some CD games want these two and others refuse the first,
    so a DOS disk needs a way to start with each.
+11. Floppies written to (fixed 2026-12-28): a write that began in some places left a bit too few in a sector's second half, which then
+   didn't read back. It was in the shared disk code, for 1.2 MB disks. A game's floppy sold without DOS now takes it from the hard disk with
+   SYS, and starts.
+12. CDs with floppies of their own: the ones that start by themselves have the driver of NEC's SCSI drives, which isn't here. So these too
+   are started from a hard disk with the ATAPI driver, or need such a drive.
 
 ## Before a GitHub repository
 
