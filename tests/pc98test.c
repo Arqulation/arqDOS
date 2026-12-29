@@ -481,6 +481,7 @@ static void clocked(void) {
 	for (unsigned fast = 0; fast < 2; fast++) {
 		pc.fast = fast;
 		pc.switches[0][1] = fast ? 0xf2 : 0x73;
+		pc.ownFont[1][49] = pc.switches[0][1];
 		begin();
 		bytes("b021 e66a b0ff e6a8 e6aa e6ae b020 e66a");
 		out(0x6a, 0x83); out(0x6a, 0x85); out(0x6a, 0x82 + fast);
@@ -488,12 +489,14 @@ static void clocked(void) {
 		run(1);
 		is("switch 2-8", pc.ram[0x1900] >> 7, !fast);
 		is("its byte's parity", __builtin_popcount(pc.switches[0][1]) & 1, 1);
+		is("and what the self-test keeps of it", pc.ownFont[1][49], pc.switches[0][1]);
 		is("the eight colours", pc.m.video.digital[0], 0x37);
 		is("the 256 colours", pc.m.video.deepColors[255][2], 0xff);
 		is("the clock", pc.m.video.clocks, 2 + fast);
 	}
 	pc.fast = false;
 	memset(pc.switches, 0, sizeof(pc.switches));
+	pc.ownFont[1][49] = 0;
 }
 
 // What the battery keeps in the characters' memory is in a bank of its own
@@ -1035,6 +1038,15 @@ static void cdRom(void) {
 	is("music as data", packet("be 04 00 00 00 28 00 00 02 10", 2352), 2 * 2352);
 	is("is what it is", cdGot[1] << 8 | cdGot[3], 0x2010);
 	is("a command that there isn't", packet("ff", 0), 0x10054);
+	is("what it can do, as NEC's driver asks", packet("5a 00 0f 00 00 00 00 00 18", 24), 24);
+	is("isn't locked in", cdGot[8] << 16 | cdGot[9] << 8 | (cdGot[14] & 2), 0x0f0e00);
+	is("it is locked", packet("1e 00 00 00 01", 0), 0);
+	is("which it can say", packet("5a 00 0f 00 00 00 00 00 18", 24), 24);
+	is("in the same place", cdGot[14] & 2, 2);
+	is("and isn't again", packet("1e 00 00 00 00", 0), 0);
+	drive.bcd = 0;
+	is("other makers' drives have no such page", packet("5a 00 0f 00 00 00 00 00 18", 24), 0x10050);
+	drive.bcd = 1;
 	// The music: 100 sectors from the second track on, with the right side's volume at the half
 	is("the volumes are asked for", packet("5a 00 0e 00 00 00 00 00 18", 24), 24);
 	memset(cdGot, 0, 8);
@@ -1109,7 +1121,7 @@ static void moved(void) {
 		bytes("b800a8 8ec0 8ed8");
 		out(0x7c, 0x80);
 		out16(0x4a0, 0xfff0); out16(0x4a2, fill ? 0x40ff : 0x00ff); out16(0x4a4, fill ? 0x2caa : 0x28f0); out16(0x4a6, fill ? 0x000a : 0);
-		out16(0x4a8, 0xffff); out16(0x4ac, down << 12 | to << 4 | from); out16(0x4ae, length - 1);
+		out16(0x4a8, fill ? 0 : 0xffff); out16(0x4ac, down << 12 | to << 4 | from); out16(0x4ae, length - 1);
 		unsigned const words = (to + length + 15) / 16;
 		bytes(down ? "fd" : "fc");
 		bytes("be"); *at++ = down ? 60 : 0; *at++ = 0;
