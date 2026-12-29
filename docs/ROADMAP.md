@@ -375,6 +375,11 @@ Its parts, in this order (begun 2026-12-28):
 14. What three installed games needed (2026-12-28): with a colour chosen, the EGC's mask has ones for the dots that stay, as its notes say,
    and without one for those that change, as programs have it; NEC's first CD-ROM drives have what they can do as mode page 0Fh too; and
    later self-tests put switch 2-8 back from a second copy, so the graphics clock is now set in both.
+15. What more CD games needed (2026-12-29): the sound board's sample clock (A466h bit 0) runs all the time, not only while something is played,
+   or NEC's AVSDRV.SYS takes the board for broken; and once music has ended, a drive's head follows its track for a turn and jumps back, so
+   the place READ SUB-CHANNEL gives goes up and down: one game waits for it to go down. Some games need more memory than a CD-ROM driver
+   leaves them (CDOFF: 595 KB, EMSON: 567 KB, EMSOFF: 545 KB), or no EMM386 for their own DOS extender (EMSOFF). A game's own start-up disk
+   is made with FORMAT /S on a blank disk in the first drive. AVSDRV.SYS isn't loaded by ARQSETUP; a game that wants it needs a line for it.
 
 ## Before a GitHub repository
 
