@@ -6,8 +6,8 @@
 //
 // The shifter is taken as a row of dots for each plane: a read (or, from the processor, a write) puts its dots in at one end but for the
 // first ones up to the source's place, and takes out as many as the next word of the destination wants. The notes on its ports don't say
-// how it works inside. They have the mask's ones as the dots that stay; here they are those that change, as programs have it that write FFFFh
-// for all of them.
+// how it works inside. They have the mask's ones as the dots that stay when a colour is chosen, and the mask as 0 without one; but then
+// programs write FFFFh for all of the dots to change, so its ones are those that do.
 //
 // Not here: what the graphics controller draws, which goes by the GRCG's rules still.
 #include "pc98.h"
@@ -131,7 +131,7 @@ void pc98EgcWrite(struct Pc98* pc, uint32_t address, uint16_t data, unsigned wid
 	if (how & FROM_PROCESSOR) {
 		shift(e, (uint16_t[4]) { data, data, data, data }, width);
 	}
-	uint16_t const mask = e->regs[MASK] & e->valid;
+	uint16_t const mask = (uint16_t) ((e->regs[SOURCES] & 0x6000 ? ~e->regs[MASK] : e->regs[MASK]) & e->valid);
 	for (unsigned n = 0; n < 4; n++) {
 		uint8_t* const p = pc->planes[pc->m.video.drawn][n] + at;
 		uint16_t const was = get(p, width);
