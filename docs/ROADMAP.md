@@ -361,12 +361,18 @@ Its parts, in this order (begun 2026-12-28):
    machine stops, 1 ms apart at most, so where they are within that isn't exact. Six PC games come to the same as before the change.
 10. Expanded memory (tried 2026-12-28): NEC's own EMM386 runs, with DOS and two CD games in the 386's virtual mode under it, and all of the
    machine is the same there compiled and interpreted. NEC's mouse driver loads. Some CD games want these two and others refuse the first,
-   so a DOS disk needs a way to start with each.
+   so a DOS disk needs a way to start with each, which number 13 gives it.
 11. Floppies written to (fixed 2026-12-28): a write that began in some places left a bit too few in a sector's second half, which then
    didn't read back. It was in the shared disk code, for 1.2 MB disks. A game's floppy sold without DOS now takes it from the hard disk with
    SYS, and starts.
 12. CDs with floppies of their own: the ones that start by themselves have the driver of NEC's SCSI drives, which isn't here. So these too
    are started from a hard disk with the ATAPI driver, or need such a drive.
+13. Setting DOS up (2026-12-28): a disk of the core's own beside the blank one, whose SETUP copies NEC's CD-ROM driver from its disk, writes
+   the two files DOS starts with, and leaves EMSON and EMSOFF to change between them, as NEC's DOS has no menu at the start. Tried on a
+   fresh 6.20 only. It is offered with a game on floppies; still to come: with a CD or a hard disk image, which have no floppies yet.
+14. What three installed games needed (2026-12-28): with a colour chosen, the EGC's mask has ones for the dots that stay, as its notes say,
+   and without one for those that change, as programs have it; NEC's first CD-ROM drives have what they can do as mode page 0Fh too; and
+   later self-tests put switch 2-8 back from a second copy, so the graphics clock is now set in both.
 
 ## Before a GitHub repository
 
