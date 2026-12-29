@@ -78,7 +78,6 @@ static int16_t take(struct Pc98Sound* s) {
 }
 static void dacStep(struct Pc98Sound* s) {
 	unsigned const bytes = frameBytes(s), asked = s->threshold * 128u, before = s->held;
-	s->turn ^= 1;
 	if (before >= bytes) {
 		int16_t left = 0, right = 0;
 		if (s->dacControl & 0x20) {
@@ -193,6 +192,11 @@ void pc98SoundBuzzer(struct Pc98* pc, bool high) {
 
 // --- The ports
 
+// The converter's clock, one period to a sample. It runs whether anything is played or not: NEC's driver looks for it to see that the board works
+static uint8_t sampleClock(const struct Pc98Sound* s, uint64_t now) {
+	uint64_t const time = now % ((uint64_t) PC98_CLOCK_RATE * DAC_PARTS);
+	return time * 2 * DAC_RATE * rates[s->fifoControl & 7] / ((uint64_t) PC98_CLOCK_RATE * DAC_PARTS) & 1;
+}
 static uint8_t busy(const struct Pc98Sound* s, uint64_t now) { return chipClock(now) < s->busy ? 0x80 : 0; }
 
 bool pc98SoundIn(struct Pc98* pc, uint16_t port, uint64_t now, uint8_t* data) {
@@ -211,7 +215,7 @@ bool pc98SoundIn(struct Pc98* pc, uint16_t port, uint64_t now, uint8_t* data) {
 		return true;
 	}
 	case 0xa460: *data = (uint8_t) (HAS_86 | s->mask); return true;
-	case 0xa466: *data = (uint8_t) ((s->held == PC98_FIFO ? 0x80 : 0) | (s->held ? 0 : 0x40) | s->turn); return true;
+	case 0xa466: *data = (uint8_t) ((s->held == PC98_FIFO ? 0x80 : 0) | (s->held ? 0 : 0x40) | sampleClock(s, now)); return true;
 	case 0xa468: *data = (uint8_t) ((s->fifoControl & 0xef) | s->asking << 4); return true;
 	case 0xa46a: *data = s->dacControl; return true;
 	case 0xa46c: *data = 0; return true;   // (it would be what is recorded, and nothing is)
@@ -310,7 +314,6 @@ void pc98SoundLoaded(struct Pc98* pc) {
 	s->threshold &= 0xff;
 	s->buzzer = s->buzzer != 0;
 	s->asking = s->asking != 0;
-	s->turn &= 1;
 	s->mask &= 3;
 	for (unsigned n = 0; n < 8; n++) {
 		s->volumes[n] &= 15;

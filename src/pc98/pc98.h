@@ -132,7 +132,7 @@ struct Pc98Sound {
 	uint8_t buzzer;
 	uint8_t mask;                    // port A460h: bit 0 what the YM2203 doesn't have can be reached, 1 none of the YM2608 can
 	uint8_t fifoControl, dacControl; // ports A468h and A46Ah
-	uint8_t asking, turn;
+	uint8_t asking, unused;
 	uint8_t volumes[8];              // 0 the loudest, 15 none
 	uint8_t reserved[5];
 	uint8_t fifo[PC98_FIFO];
