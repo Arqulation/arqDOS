@@ -368,7 +368,7 @@ Its parts, in this order (begun 2026-12-28):
 12. CDs with floppies of their own: the ones that start by themselves have the driver of NEC's SCSI drives, which isn't here. So these too
    are started from a hard disk with the ATAPI driver, or need such a drive.
 13. Setting DOS up (2026-12-28): a disk of the core's own beside the blank one, whose ARQSETUP copies NEC's CD-ROM driver from its disk, writes
-   the two files DOS starts with, and leaves EMSON and EMSOFF to change between them, as NEC's DOS has no menu at the start. Tried on a
+   the two files DOS starts with, and leaves EMSON, EMSOFF and CDOFF to change between them, as NEC's DOS has no menu at the start. Tried on a
    fresh 6.20 only. It is offered with a CD or a hard
    disk image too: the drives are empty then until the player puts a disk in, and a playlist may name a CD and floppies. A game of several
    CDs has the disk control for those.

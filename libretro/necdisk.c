@@ -33,6 +33,7 @@ static const char setup[] =
 	"IF NOT EXIST EMSON.SYS GOTO HERE\r\n"
 	"IF NOT EXIST A:\\DOS\\EMM386.EXE GOTO NODOS\r\n"
 	"COPY EMS*.* A:\\DOS > NUL\r\n"
+	"COPY CDOFF.* A:\\DOS > NUL\r\n"
 	"COPY GAMES.BAT A:\\DOS > NUL\r\n"
 	"COPY ARQSETUP.BAT A:\\DOS > NUL\r\n"
 	"A:\r\n"
@@ -60,12 +61,13 @@ static const char setup[] =
 	"IF EXIST A:\\DOS\\NECCDD.SYS ECHO CDs are drive Q:\r\n"
 	"IF NOT EXIST A:\\DOS\\NECCDD.SYS ECHO There is no CD-ROM driver yet, so CDs can't be read.\r\n"
 	"ECHO There is expanded memory. For a game that can't run with it type EMSOFF and\r\n"
-	"ECHO restart, and EMSON for the others.\r\n"
+	"ECHO restart. For one without a CD that needs more memory, type CDOFF and restart.\r\n"
+	"ECHO EMSON and a restart bring both back.\r\n"
 	"ECHO The files from before are CONFIG.OLD and AUTOEXEC.OLD.\r\n"
 	"ECHO It is done. Take the disk out and restart.\r\n"
 	":END\r\n";
 
-// (NEC's DOS has no menu at the start, so there are two of CONFIG.SYS, and a command to change to each. The mouse and the CD-ROM drive go
+// (NEC's DOS has no menu at the start, so there are three of CONFIG.SYS, and a command to change to each. The mouse and the CD-ROM drive go
 // above 640 KB where they can: some games need nearly all that's below)
 static const char configOn[] =
 	"FILES=30\r\n"
@@ -76,6 +78,15 @@ static const char configOn[] =
 	"DEVICE=A:\\DOS\\EMM386.EXE /UMB\r\n"
 	"DOS=HIGH,UMB\r\n"
 	"DEVICEHIGH=A:\\DOS\\NECCDD.SYS /D:CD_101\r\n"
+	"DEVICEHIGH=A:\\DOS\\MOUSE.SYS\r\n";
+static const char configNoCd[] =
+	"FILES=30\r\n"
+	"BUFFERS=10\r\n"
+	"LASTDRIVE=Z\r\n"
+	"SHELL=\\COMMAND.COM /P\r\n"
+	"DEVICE=A:\\DOS\\HIMEM.SYS\r\n"
+	"DEVICE=A:\\DOS\\EMM386.EXE /UMB\r\n"
+	"DOS=HIGH,UMB\r\n"
 	"DEVICEHIGH=A:\\DOS\\MOUSE.SYS\r\n";
 static const char configOff[] =
 	"FILES=30\r\n"
@@ -89,16 +100,21 @@ static const char configOff[] =
 static const char emsOn[] =
 	"@ECHO OFF\r\n"
 	"COPY A:\\DOS\\EMSON.SYS A:\\CONFIG.SYS > NUL\r\n"
-	"ECHO There is expanded memory from the next start on.\r\n";
+	"ECHO There is expanded memory from the next start on, and the CD-ROM drive.\r\n";
 static const char emsOff[] =
 	"@ECHO OFF\r\n"
 	"COPY A:\\DOS\\EMSOFF.SYS A:\\CONFIG.SYS > NUL\r\n"
 	"ECHO There is no expanded memory from the next start on.\r\n";
+static const char cdOff[] =
+	"@ECHO OFF\r\n"
+	"COPY A:\\DOS\\CDOFF.SYS A:\\CONFIG.SYS > NUL\r\n"
+	"ECHO There is no CD-ROM drive from the next start on, and more memory.\r\n";
+// (A driver that's there is found as a file of its name)
 static const char autoexec[] =
 	"@ECHO OFF\r\n"
 	"PATH A:\\DOS;A:\\\r\n"
 	"SET TEMP=A:\\DOS\r\n"
-	"IF EXIST A:\\DOS\\NECCDD.SYS LH A:\\DOS\\MSCDEX.EXE /D:CD_101 /L:Q\r\n";
+	"IF EXIST CD_101 LH A:\\DOS\\MSCDEX.EXE /D:CD_101 /L:Q\r\n";
 
 static unsigned add(uint8_t* disk, unsigned entry, unsigned cluster, const char* name, const char* text, unsigned size) {
 	uint8_t* const e = disk + ROOT + entry * 32;
@@ -125,6 +141,7 @@ void necDiskSetup(uint8_t* disk) {
 		{ "ARQSETUPBAT", setup, sizeof(setup) - 1 }, { "GAMES   BAT", autoexec, sizeof(autoexec) - 1 },
 		{ "EMSON   SYS", configOn, sizeof(configOn) - 1 }, { "EMSOFF  SYS", configOff, sizeof(configOff) - 1 },
 		{ "EMSON   BAT", emsOn, sizeof(emsOn) - 1 }, { "EMSOFF  BAT", emsOff, sizeof(emsOff) - 1 },
+		{ "CDOFF   SYS", configNoCd, sizeof(configNoCd) - 1 }, { "CDOFF   BAT", cdOff, sizeof(cdOff) - 1 },
 	};
 	unsigned next = 2;
 	for (unsigned n = 0; n < sizeof(files) / sizeof(*files); n++) {
