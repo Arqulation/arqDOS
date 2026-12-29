@@ -466,17 +466,22 @@ int main(int argc, char** argv) {
 	unsigned start = getenv("CORETEST_FRAME") ? atoi(getenv("CORETEST_FRAME")) + 1 : 600;
 	start = start < 600 ? 600 : start;
 	dumpingSound = true;
-	// CORETEST_DISK=frame:index: the disk ejected then, and that one put in a second later
+	// CORETEST_DISK=frame:index,...: the disk ejected then, and that one put in a second later
 	unsigned diskAt = 0, diskIndex = 0;
 	if (getenv("CORETEST_DISK")) {
 		sscanf(getenv("CORETEST_DISK"), "%u:%u", &diskAt, &diskIndex);
 	}
+	const char* nextDisk = getenv("CORETEST_DISK");
 	for (frame = 0; frame < start; frame++) {
 		if (diskAt && disk.set_eject_state && frame == diskAt) {
 			disk.set_eject_state(true);
 			disk.set_image_index(diskIndex);
 		} else if (diskAt && disk.set_eject_state && frame == diskAt + 60) {
 			disk.set_eject_state(false);
+			nextDisk = strchr(nextDisk, ',');
+			if (nextDisk) {
+				sscanf(++nextDisk, "%u:%u", &diskAt, &diskIndex);
+			}
 		}
 		cheatsAt(frame);
 		p_retro_run();

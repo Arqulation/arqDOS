@@ -367,9 +367,11 @@ Its parts, in this order (begun 2026-12-28):
    SYS, and starts.
 12. CDs with floppies of their own: the ones that start by themselves have the driver of NEC's SCSI drives, which isn't here. So these too
    are started from a hard disk with the ATAPI driver, or need such a drive.
-13. Setting DOS up (2026-12-28): a disk of the core's own beside the blank one, whose SETUP copies NEC's CD-ROM driver from its disk, writes
+13. Setting DOS up (2026-12-28): a disk of the core's own beside the blank one, whose ARQSETUP copies NEC's CD-ROM driver from its disk, writes
    the two files DOS starts with, and leaves EMSON and EMSOFF to change between them, as NEC's DOS has no menu at the start. Tried on a
-   fresh 6.20 only. It is offered with a game on floppies; still to come: with a CD or a hard disk image, which have no floppies yet.
+   fresh 6.20 only. It is offered with a CD or a hard
+   disk image too: the drives are empty then until the player puts a disk in, and a playlist may name a CD and floppies. A game of several
+   CDs has the disk control for those.
 14. What three installed games needed (2026-12-28): with a colour chosen, the EGC's mask has ones for the dots that stay, as its notes say,
    and without one for those that change, as programs have it; NEC's first CD-ROM drives have what they can do as mode page 0Fh too; and
    later self-tests put switch 2-8 back from a second copy, so the graphics clock is now set in both.

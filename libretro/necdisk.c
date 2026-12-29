@@ -25,7 +25,7 @@ void necDiskBlank(uint8_t* disk) {
 	}
 }
 
-// --- The one with SETUP
+// --- The one with ARQSETUP (NEC's DOS has a SETUP of its own)
 
 static const char setup[] =
 	"@ECHO OFF\r\n"
@@ -34,12 +34,12 @@ static const char setup[] =
 	"IF NOT EXIST A:\\DOS\\EMM386.EXE GOTO NODOS\r\n"
 	"COPY EMS*.* A:\\DOS > NUL\r\n"
 	"COPY GAMES.BAT A:\\DOS > NUL\r\n"
-	"COPY SETUP.BAT A:\\DOS\\ARQSETUP.BAT > NUL\r\n"
+	"COPY ARQSETUP.BAT A:\\DOS > NUL\r\n"
 	"A:\r\n"
 	"CD \\\r\n"
 	"A:\\DOS\\ARQSETUP GO\r\n"
 	":HERE\r\n"
-	"ECHO Go to this disk's drive first: type B: and then SETUP\r\n"
+	"ECHO Go to this disk's drive first: type B: and then ARQSETUP\r\n"
 	"GOTO END\r\n"
 	":NODOS\r\n"
 	"ECHO Install NEC's MS-DOS on the hard disk first, from its own disks. This is made for 6.2.\r\n"
@@ -47,8 +47,8 @@ static const char setup[] =
 	":GO\r\n"
 	"IF EXIST A:\\DOS\\NECCDD.SYS GOTO WRITE\r\n"
 	"ECHO.\r\n"
-	"ECHO For CDs, put the disk with NEC's CD-ROM driver (NECCDD.SYS) in this drive now.\r\n"
-	"ECHO Without one leave this disk in: SETUP can be run again later.\r\n"
+	"ECHO For CDs, put the disk with NEC's CD-ROM driver (NECCDD.SYS) in drive B: now.\r\n"
+	"ECHO Without one leave this disk in: ARQSETUP can be run again later.\r\n"
 	"PAUSE\r\n"
 	"IF EXIST B:\\NECCDD.SYS COPY B:\\NECCDD.SYS A:\\DOS > NUL\r\n"
 	":WRITE\r\n"
@@ -122,7 +122,7 @@ static unsigned add(uint8_t* disk, unsigned entry, unsigned cluster, const char*
 void necDiskSetup(uint8_t* disk) {
 	necDiskBlank(disk);
 	static struct { const char* name; const char* text; unsigned size; } const files[] = {
-		{ "SETUP   BAT", setup, sizeof(setup) - 1 }, { "GAMES   BAT", autoexec, sizeof(autoexec) - 1 },
+		{ "ARQSETUPBAT", setup, sizeof(setup) - 1 }, { "GAMES   BAT", autoexec, sizeof(autoexec) - 1 },
 		{ "EMSON   SYS", configOn, sizeof(configOn) - 1 }, { "EMSOFF  SYS", configOff, sizeof(configOff) - 1 },
 		{ "EMSON   BAT", emsOn, sizeof(emsOn) - 1 }, { "EMSOFF  BAT", emsOff, sizeof(emsOff) - 1 },
 	};

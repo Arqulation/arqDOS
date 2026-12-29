@@ -269,10 +269,10 @@ bool necOpen(retro_environment_t environment, retro_log_printf_t log, const char
 	necDiskBlank(blank);
 	necDiskSetup(setup);
 	static const struct DisksKind kind = { openDisk, arqDiskClose, arqDiskChanged, arqDiskChangesSize, arqDiskChangesMost, arqDiskChangesSave, arqDiskChangesLoad };
-	struct DisksGame const how = {
+	struct DisksGame how = {
 		.extensions = NEC_DISKS "|img|dsk|xdf|2hd|dup|tfd", .cylinders = ARQ_DISK_CYLINDERS, .heads = 2, .insert = insert, .blank = blank, .blankSize = sizeof(blank),
 		.extra = setup, .extraSize = sizeof(setup), .extraName = "Set-up disk for MS-DOS on the hard disk",
-		.kind = &kind, .folders = true, .more = 1, .insertMore = insertMore,
+		.kind = &kind, .folders = true, .more = 1, .insertMore = insertMore, .others = "cue|iso|chd|ccd|mds",
 	};
 	struct retro_game_info const game = { .path = path };
 	bool const isHard = path && hasKind(path, HARD_KINDS);
@@ -280,7 +280,9 @@ bool necOpen(retro_environment_t environment, retro_log_printf_t log, const char
 		pc98Destroy(&pc);
 		return false;
 	}
-	bool const isCd = path && !isHard && !necIs(path, false) && cdsOpen(path) && cdsCount();
+	// (A playlist can have both, and then it's the CD that is played, with the floppies beside it)
+	bool const hasFloppies = !isHard && necIs(path, false);
+	bool const isCd = path && !isHard && (!hasFloppies || arqHasExtension(path, "m3u")) && cdsOpen(path) && cdsCount();
 	memset(&cd, 0, sizeof(cd));
 	pc.cd = isCd || pc.hard ? &cd : NULL;
 	if (isCd) {
@@ -289,7 +291,12 @@ bool necOpen(retro_environment_t environment, retro_log_printf_t log, const char
 			struct retro_message const said = { "A PC-98's CD is started from MS-DOS: turn on PC-98 Hard Disk in the core's options, and install NEC's MS-DOS on it from its own disks", 10 * 60 };
 			environ_cb(RETRO_ENVIRONMENT_SET_MESSAGE, (void*) &said);
 		}
-	} else if (path && !isHard && !disksOpen(environ_cb, log, &game, &how)) {
+	}
+	// The machine starts from its hard disk then, and there's one disk control: the floppies have it, but for a game with CDs to change
+	bool const beside = isHard || isCd;
+	how.startsOut = beside && (pc.hard || !hasFloppies);
+	how.blankAlone = beside && !hasFloppies;
+	if (path && !(isCd && cdsCount() > 1) && !disksOpen(environ_cb, log, &game, &how) && !beside) {
 		arqLoadError(environ_cb, log, "arqDOS", "there's no disk of a PC-98 in it that can be read");
 		cdsClose();
 		closeHard();
