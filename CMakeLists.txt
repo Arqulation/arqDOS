@@ -50,7 +50,7 @@ if(ipo)
 endif()
 
 # The libretro core, with Arqulators' libretro pieces
-add_library(arq_dos_libretro SHARED libretro/libretro.c libretro/cds.c libretro/nec.c libretro/hard.c)
+add_library(arq_dos_libretro SHARED libretro/libretro.c libretro/cds.c libretro/nec.c libretro/necdisk.c libretro/hard.c)
 if(ANDROID)
 	set_target_properties(arq_dos_libretro PROPERTIES OUTPUT_NAME arq_dos_libretro_android)
 endif()

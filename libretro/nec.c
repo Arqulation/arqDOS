@@ -7,6 +7,7 @@
 #include "disks.h"
 #include "files.h"
 #include "hard.h"
+#include "necdisk.h"
 #include "inplace.h"
 #include "pc98.h"
 
@@ -162,15 +163,7 @@ static void insertMore(unsigned drive, struct ArqDisk* disk) {
 }
 static struct ArqDisk* openDisk(const uint8_t* data, size_t size, const char* name) { return (void) name, pc98Disk(data, size); }
 
-// 1232 KB as NEC's DOS formats them, with nothing on
-static uint8_t blank[1261568];
-static void formatBlank(void) {
-	static const uint8_t start[30] = { 0xeb, 0xfe, 0x90, 'A', 'R', 'Q', ' ', ' ', ' ', ' ', ' ', 0, 4, 1, 1, 0, 2, 192, 0, 0xd0, 4, 0xfe, 2, 0, 8, 0, 2, 0 };
-	memcpy(blank, start, sizeof(start));
-	for (unsigned n = 0; n < 2; n++) {
-		memcpy(blank + 1024 + 2048 * n, (uint8_t[]) { 0xfe, 0xff, 0xff }, 3);
-	}
-}
+static uint8_t blank[NEC_DISK_SIZE], setup[NEC_DISK_SIZE];
 
 // --- The hard disk: the player's image, or the core's own in the save folder, the same for every game
 
@@ -273,10 +266,12 @@ bool necOpen(retro_environment_t environment, retro_log_printf_t log, const char
 	}
 	settingUp = 0;
 	started = false;
-	formatBlank();
+	necDiskBlank(blank);
+	necDiskSetup(setup);
 	static const struct DisksKind kind = { openDisk, arqDiskClose, arqDiskChanged, arqDiskChangesSize, arqDiskChangesMost, arqDiskChangesSave, arqDiskChangesLoad };
 	struct DisksGame const how = {
 		.extensions = NEC_DISKS "|img|dsk|xdf|2hd|dup|tfd", .cylinders = ARQ_DISK_CYLINDERS, .heads = 2, .insert = insert, .blank = blank, .blankSize = sizeof(blank),
+		.extra = setup, .extraSize = sizeof(setup), .extraName = "Set-up disk for MS-DOS on the hard disk",
 		.kind = &kind, .folders = true, .more = 1, .insertMore = insertMore,
 	};
 	struct retro_game_info const game = { .path = path };
