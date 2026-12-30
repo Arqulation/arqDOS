@@ -394,6 +394,11 @@ Its parts, in this order (begun 2026-12-28):
    They are multiplications now with the same results (`common/over.h`). A PC-98 game in 256 colours on an RK3566 with a 486DX2-66, in the
    test tool and times real speed: 0.54 before and 0.71 after, starting up 0.74 and 1.71; the 64-bit one has about 0.9. Two PC games take
    12 and 14% less time. Thumb code is quicker than ARM code here, and tuning for the Cortex-A53 brings nothing.
+20. Programs under a DOS extender (2026-12-29): the processor's table of pages was one for code and data, and where both wanted the same
+   place in it the compiled code gave up at that instruction every time. Each has its own now, as on the Pentium, and a protected mode jump
+   within a segment is compiled: of a million instructions in 500 frames that were left to the interpreter 100,000 remain. The
+   same game on the RK3566: 1.07 times real speed with the 64-bit core and 0.79 with the 32-bit one. Next: REPE CMPS and SCAS, writes to
+   the 256 colours, and the text and lines the PC-98 draws though nothing has changed.
 
 ## Before a GitHub repository
 
