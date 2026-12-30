@@ -407,6 +407,10 @@ Its parts, in this order (begun 2026-12-28):
    code's: while that game loads the interpreter has 176,000 instructions where it had 1,178,000, though in play there were next to none.
    Alone on the RK3566, in play: 1.14 times real speed before and 1.18 after with the 64-bit core, 0.87 and 0.93 with the 32-bit one.
    (A job's first run is up to 20% slow whatever it is of, so it doesn't count; 21's figure for the 32-bit core before was such a one.)
+
+23. The pages' tables (2026-12-30): compiled code going to another page looked for that page among those of data, though code has had its own since
+   20, so most such jumps left it to look the block up. It looks among those of code now, and 256 pages of data are kept instead of 64.
+   Alone on the RK3566, in play: 1.20 times real speed before and 1.45 after with the 64-bit core, 0.92 and 1.08 with the 32-bit one.
    Next: writes to RAM beside code, which are a call each, and what the display's and the sound's chips take.
 
 ## Before a GitHub repository
