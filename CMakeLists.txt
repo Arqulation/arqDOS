@@ -32,6 +32,7 @@ add_subdirectory(arqulators)
 # The sound cards' levels made samples, for either machine
 add_library(arq_level STATIC src/pc/level.c)
 target_include_directories(arq_level PUBLIC src/pc)
+target_link_libraries(arq_level PUBLIC arqulators-common)
 target_compile_options(arq_level PRIVATE -O3)
 add_library(arq_dos STATIC src/pc/pc.c src/pc/board.c src/pc/cga.c src/pc/ega.c src/pc/s3.c src/pc/voodoo.c src/pc/herc.c src/pc/font.c src/pc/speaker.c src/pc/sound.c src/pc/gus.c src/pc/mpu.c
 	src/pc/bios.c src/pc/video.c src/pc/vesa.c src/pc/dos.c src/pc/disk.c src/pc/shell.c src/pc/xms.c src/pc/ems.c src/pc/mouse.c src/pc/cd.c src/pc/fat.c src/pc/floppy.c)

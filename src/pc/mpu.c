@@ -6,6 +6,7 @@
 // a byte isn't in the reference: those times are guesses.
 
 #include "pc.h"
+#include "over.h"
 
 #include <string.h>
 
@@ -20,7 +21,7 @@ static bool ticks(const struct PcMpu* m) { return m->playing || m->recording == 
 
 // --- Out by the cable, and to the PC
 
-static uint64_t samplesBy(uint64_t clock) { return clock / 13125 * 44 + clock % 13125 * 44 / 13125; }   // (as many as the speaker has)
+static uint64_t samplesBy(uint64_t clock) { return arqScale(clock, 44, 13125); }   // (as many as the speaker has)
 
 // The one of ours on the cable has what it plays from
 static bool plays(const struct Pc* pc) {

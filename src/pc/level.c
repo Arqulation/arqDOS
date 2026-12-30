@@ -2,13 +2,14 @@
  *
  * SPDX-License-Identifier: GPL-2.0-or-later */
 #include "level.h"
+#include "over.h"
 
 #include <string.h>
 
 // Half of a symmetrical low-pass filter to 19 kHz, adding up to 16384 (the speaker's)
 static int16_t const filter[16] = { 0, 2, 16, 41, 60, 34, -84, -302, -543, -627, -318, 564, 2015, 3778, 5391, 6357 };
-static uint64_t slotsBy(uint64_t clock) { return clock / 13125 * 176 + clock % 13125 * 176 / 13125; }
-static uint64_t slotStart(uint64_t slot) { return slot / 176 * 13125 + (slot % 176 * 13125 + 175) / 176; }
+static uint64_t slotsBy(uint64_t clock) { return arqScale(clock, 176, 13125); }
+static uint64_t slotStart(uint64_t slot) { return arqScaleUp(slot, 13125, 176); }
 
 static void sample(struct PcLevel* l, struct PcHeard* heard) {
 	int32_t out[2];

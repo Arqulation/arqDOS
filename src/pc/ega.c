@@ -14,6 +14,7 @@
 // slower loads of its shift registers, and the waits when the processor and the picture want the memory at once.
 
 #include "pc.h"
+#include "over.h"
 
 #include <string.h>
 
@@ -564,11 +565,12 @@ void pcEgaRun(struct Pc* pc, uint64_t to) {
 		if (passed < each) {
 			return;
 		}
-		uint64_t const fit = passed / each;
+		uint64_t const fit = arqOverAny(passed, each);
 		unsigned const all = across(e), rest = e->column < all ? all - e->column : 1, count = fit < rest ? (unsigned) fit : rest;
 		uint64_t const part = e->part + (uint64_t) count * each;
-		e->run += part / r.dots;
-		e->part = (uint32_t) (part % r.dots);
+		uint64_t const whole = arqOverAny(part, r.dots);
+		e->run += whole;
+		e->part = (uint32_t) (part - whole * r.dots);
 		// (One character more than is displayed, for what panning brings in)
 		unsigned const y = e->line + top(e), most = e->crtc[DISPLAYED] + 2u, past = e->column + count < most ? e->column + count : most;
 		if (!e->svga && e->column < past && e->line < displayed(e) && y < height(e)) {
@@ -587,7 +589,7 @@ static void hush(struct Pc* pc) {
 	struct PcEga const* const e = &pc->m.ega;
 	struct Rate const r = rate(e);
 	unsigned const all = across(e), rest = e->column < all ? all - e->column : 1;
-	pc->quiet = e->run + ((uint64_t) rest * characterDots(e) * r.clocks + e->part) / r.dots;
+	pc->quiet = e->run + arqOverAny((uint64_t) rest * characterDots(e) * r.clocks + e->part, r.dots);
 	pc->quietFrom = pc->quietSize = 0;
 	if (e->svga || e->line >= displayed(e)) {
 		return;

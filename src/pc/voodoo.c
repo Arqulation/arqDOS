@@ -5,6 +5,7 @@
 // The PCI bus, from its specification 2.1 (the first way to its configuration, ports 0CF8h and 0CFCh) and what the Interrupt List has of its
 // BIOS's services, with a host bridge and 3Dfx's Voodoo Graphics (Arqulators' vdp/sst1). The other cards aren't on it.
 #include "pc.h"
+#include "over.h"
 #include "service.h"
 
 #include <stdlib.h>
@@ -13,8 +14,8 @@
 enum { BRIDGE = 0, SLOT = 12, BASE = 0xd0 };   // the devices' numbers, and where the BIOS puts the card: D0000000h
 
 // The card's clocks are 220 to 63 of the crystal's
-static uint64_t cardTime(uint64_t now) { return now / 63 * 220 + now % 63 * 220 / 63; }
-static uint64_t crystalTime(uint64_t at) { return at / 220 * 63 + (at % 220 * 63 + 219) / 220; }
+static uint64_t cardTime(uint64_t now) { return arqScale(now, 220, 63); }
+static uint64_t crystalTime(uint64_t at) { return arqScaleUp(at, 63, 220); }
 static struct Sst1Memory memoryOf(struct Pc* pc) {
 	uint32_t const at = pcVoodooMemory(pc);
 	return (struct Sst1Memory) { pc->ram + at, pc->touched + (at >> PC_PAGE), pc->voodooPicture };

@@ -11,6 +11,7 @@
 //   - Commands E0h, E4h, E8h, F2h and F3h aren't in the guide, but programs use them to find a card.
 
 #include "pc.h"
+#include "over.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -88,8 +89,9 @@ static void speak(struct PcSound* s, int32_t left, int32_t right) {
 // (By a time constant a sample's time is shared by the channels; by a rate it isn't)
 static void next(struct PcSound* s) {
 	uint64_t const all = (uint64_t) s->steps * (s->constant && s->stereo ? 2 : 1) + s->part;
-	s->due += all / s->per;
-	s->part = (uint32_t) (all % s->per);
+	uint64_t const whole = arqOverAny(all, s->per);
+	s->due += whole;
+	s->part = (uint32_t) (all - whole * s->per);
 }
 
 static void begin(struct PcSound* s, uint8_t kind, int32_t length, bool again, uint64_t now) {

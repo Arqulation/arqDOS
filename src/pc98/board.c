@@ -5,6 +5,7 @@
 // controller, the keyboard's serial chip, the calendar and the system's ports.
 
 #include "pc98.h"
+#include "over.h"
 
 #include <string.h>
 
@@ -29,6 +30,7 @@ static struct X86 cpu;
 static struct Pc98* on;
 static uint64_t now, due, ending;
 static uint32_t fraction, clocksTo, lines, slow;
+static uint64_t clocksInverse;         // of clocksTo
 static uint32_t lowTop, highTop;     // up to where the memory is plain, below 640 KB and from 1 MB on
 static struct Pc98* coded;           // whose memory it is compiled from
 static uint32_t codedTop;            // and what lowTop was then
@@ -239,13 +241,13 @@ static inline void memoryWrite(uint32_t at, unsigned n, uint32_t data) {
 	}
 }
 // The later machines' counter, 307,200 a second from the reset on: its lower 16 bits at 5Ch and its upper ones at 5Eh
-static uint32_t stamp(void) { return (uint32_t) (now * TIMER_UP / TIMER_DOWN >> 3) & 0xffffff; }
+static uint32_t stamp(void) { return (uint32_t) (arqScale(now, TIMER_UP, TIMER_DOWN) >> 3) & 0xffffff; }
 // The bus and the timer have one clock, so an access to a port ends with one of the timer's. How they stand to each other is in no document:
 // this is from the self-test of a 486's, which writes a count, latches it at once and wants it back as it was, so that just one of the timer's
 // clocks has to be in between each time. It is so at 66 MHz; at 33 and with the 80386 the instructions alone take longer than that here
 static void portTime(void) {
-	uint64_t const next = (now + PORT_LEAST) * TIMER_UP / TIMER_DOWN + 1;
-	now = (next * TIMER_DOWN + TIMER_UP - 1) / TIMER_UP;
+	uint64_t const next = arqScale(now + PORT_LEAST, TIMER_UP, TIMER_DOWN) + 1;
+	now = arqScaleUp(next, TIMER_DOWN, TIMER_UP);
 	fraction = 0;
 	spend(0);
 }
@@ -320,7 +322,7 @@ static void doze(void) {
 #define X86P_MORE (now < ending)
 #define X86P_ACKNOWLEDGE() acknowledge()
 #define X86P_ERROR() 0x16
-#define X86P_TIME() ((now * FRACTIONS + fraction) / clocksTo)
+#define X86P_TIME() arqOverBy(now * FRACTIONS + fraction, clocksTo, clocksInverse)
 #include "x86p.inc"
 #include "x86e.inc"
 
@@ -329,7 +331,7 @@ static void doze(void) {
 // The clocks to go before anything is due
 static inline int32_t clocksLeft(void) {
 	uint64_t const end = due < ending ? due : ending;
-	return end > now ? (int32_t) (((end - now < 1 << 20 ? end - now : 1 << 20) * FRACTIONS - 1 - fraction) / clocksTo) : 0;
+	return end > now ? (int32_t) arqOverBy((uint32_t) (end - now < 1 << 20 ? end - now : 1 << 20) * FRACTIONS - 1 - fraction, clocksTo, clocksInverse) : 0;
 }
 // Those that do nothing to the processor but its interrupt line: not those that start it again, turn an address line off or put other
 // memory or another ROM in a place
@@ -371,7 +373,7 @@ static uint32_t writeMany(uint32_t at, const uint8_t* from, uint32_t data, unsig
 	if (end <= now + 1 || at < 0xa8000 || !isDeep(at) || pc98DeepAt(on, at) == UINT32_MAX) {
 		return 0;
 	}
-	uint64_t const each = (uint64_t) (slow + clocks) * clocksTo, room = (end - now - 1) * FRACTIONS / each;
+	uint64_t const each = (uint64_t) (slow + clocks) * clocksTo, room = arqOverAny((end - now - 1) * FRACTIONS, each);
 	uint32_t const fits = (0x8000 - (at & 0x7fff)) / n;
 	count = room < count ? (uint32_t) room : count;
 	count = fits < count ? fits : count;
@@ -384,8 +386,9 @@ static uint32_t writeMany(uint32_t at, const uint8_t* from, uint32_t data, unsig
 		}
 	}
 	uint64_t const all = fraction + count * each;
-	now += all / FRACTIONS;
-	fraction = (uint32_t) (all % FRACTIONS);
+	uint64_t const whole = arqOver(all, FRACTIONS);
+	now += whole;
+	fraction = (uint32_t) (all - whole * FRACTIONS);
 	return count;
 }
 #define X86J_STORE(at, n, data, left, rest) writeSoon(at, n, data, left, rest)
@@ -583,7 +586,7 @@ static bool buzzes(const struct Pc98State* m) { return !(i8255Output(&m->system,
 
 static void catchUp(void) {
 	struct Pc98State* const m = &on->m;
-	uint64_t const timed = now * TIMER_UP / TIMER_DOWN;
+	uint64_t const timed = arqScale(now, TIMER_UP, TIMER_DOWN);
 	for (unsigned n = 0; n < 3; n++) {
 		i8253Run(&m->pit, n, (uint32_t) (timed - m->timed));
 	}
@@ -601,7 +604,7 @@ static void catchUp(void) {
 		uint32_t const edge = i8253Next(&m->pit, 1);
 		next = edge < next ? edge : next;
 	}
-	due = next == UINT32_MAX ? UINT64_MAX : ((timed + next) * TIMER_DOWN + TIMER_UP - 1) / TIMER_UP;
+	due = next == UINT32_MAX ? UINT64_MAX : arqScaleUp(timed + next, TIMER_DOWN, TIMER_UP);
 	uint64_t const line = pc98VideoNext(on);
 	due = line < due ? line : due;
 #ifdef EVERY_LINE
@@ -793,6 +796,7 @@ void pc98BoardPower(struct Pc98* pc) {
 	now = 0;
 	fraction = 0;
 	clocksTo = kinds[m->processor].clock;
+	clocksInverse = arqInverse(clocksTo);
 	i8253Power(&m->pit, true);
 	for (unsigned n = 0; n < 3; n++) {
 		i8253Gate(&m->pit, n, true);
@@ -823,7 +827,7 @@ void pc98BoardLoaded(struct Pc98* pc) {
 	}
 	m->processor = m->processor < PC98_PROCESSORS ? m->processor : 0;
 	m->fraction %= FRACTIONS;
-	m->timed = m->clock * TIMER_UP / TIMER_DOWN;
+	m->timed = arqScale(m->clock, TIMER_UP, TIMER_DOWN);
 	m->keyboard.count = m->keyboard.count <= sizeof(m->keyboard.codes) ? m->keyboard.count : 0;
 	m->keyboard.due = m->keyboard.count && m->keyboard.due <= m->clock + CODE_TIME ? m->keyboard.due : 0;
 	m->cache.watched = m->cache.watched <= WATCHED ? m->cache.watched : 0;
@@ -852,6 +856,7 @@ void pc98BoardRun(struct Pc98* pc, uint64_t until) {
 	now = m->clock;
 	fraction = m->fraction;
 	clocksTo = kinds[m->processor].clock;
+	clocksInverse = arqInverse(clocksTo);
 	slow = SLOW * kinds[m->processor].times;
 	gates();
 	ending = until;

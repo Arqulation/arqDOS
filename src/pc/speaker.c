@@ -2,6 +2,7 @@
  *
  * SPDX-License-Identifier: GPL-2.0-or-later */
 #include "pc.h"
+#include "over.h"
 
 #include <string.h>
 
@@ -23,9 +24,9 @@ static void psgStep(struct PcSpeaker* s) {
 }
 
 // The slots begun by a clock: 192000 to 315000000 / 22 are 176 to 13125
-static uint64_t slotsBy(uint64_t clock) { return clock / 13125 * 176 + clock % 13125 * 176 / 13125; }
+static uint64_t slotsBy(uint64_t clock) { return arqScale(clock, 176, 13125); }
 // The first clock of a slot
-static uint64_t slotStart(uint64_t slot) { return slot / 176 * 13125 + (slot % 176 * 13125 + 175) / 176; }
+static uint64_t slotStart(uint64_t slot) { return arqScaleUp(slot, 13125, 176); }
 
 static void sample(struct Pc* pc) {
 	struct PcSpeaker* const s = &pc->m.speaker;
@@ -54,12 +55,12 @@ void pcSpeakerRun(struct Pc* pc, uint64_t to) {
 		uint64_t const end = slotStart(slot + 1);
 		uint64_t until = end < to ? end : to;
 		if (tandy) {
-			uint64_t const step = (s->run / PSG_STEP + 1) * PSG_STEP;
+			uint64_t const step = (arqOver(s->run, PSG_STEP) + 1) * PSG_STEP;
 			until = step < until ? step : until;
 		}
 		s->area += ((s->high ? LEVEL : 0) + s->psgLevel) * (uint32_t) (until - s->run);
 		s->run = until;
-		if (tandy && until % PSG_STEP == 0) {
+		if (tandy && until == arqOver(until, PSG_STEP) * PSG_STEP) {
 			psgStep(s);
 		}
 		if (until == end) {

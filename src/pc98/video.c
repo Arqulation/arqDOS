@@ -5,6 +5,7 @@
 // that stands between the processor and the four planes.
 
 #include "pc98.h"
+#include "over.h"
 
 #include <string.h>
 
@@ -82,14 +83,15 @@ static unsigned textClock(const struct Pc98Video* v) { return v->swift ? SWIFT_D
 static unsigned graphicsClock(const struct Pc98Video* v) { return textClock(v) * (v->clocks == 3 ? 1 : 2); }
 // How many clocks of a controller go into the time up to there, that so many have gone by, and when the next so many will have
 static uint64_t clocksTo(const struct Pc98Video* v, unsigned which, uint64_t to, unsigned each) {
-	return to > v->ran[which] ? ((to - v->ran[which]) * PARTS - v->parts[which]) / each : 0;
+	return to > v->ran[which] ? arqOverAny((to - v->ran[which]) * PARTS - v->parts[which], each) : 0;
 }
 static void goes(struct Pc98Video* v, unsigned which, uint64_t clocks, unsigned each) {
 	uint64_t const parts = clocks * each + v->parts[which];
-	v->ran[which] += parts / PARTS;
-	v->parts[which] = (uint8_t) (parts % PARTS);
+	uint64_t const whole = arqOver(parts, PARTS);
+	v->ran[which] += whole;
+	v->parts[which] = (uint8_t) (parts - whole * PARTS);
 }
-static uint64_t timeOf(const struct Pc98Video* v, unsigned which, uint64_t clocks, unsigned each) { return v->ran[which] + (clocks * each + v->parts[which] + PARTS - 1) / PARTS; }
+static uint64_t timeOf(const struct Pc98Video* v, unsigned which, uint64_t clocks, unsigned each) { return v->ran[which] + arqOver(clocks * each + v->parts[which] + PARTS - 1, PARTS); }
 
 // A byte's bits, a byte for each with the leftmost first
 static uint64_t apart(unsigned byte) {

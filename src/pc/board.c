@@ -5,6 +5,7 @@
 // CPU's clock drives everything: the chips are caught up when something of theirs is due and at each access to a port.
 
 #include "pc.h"
+#include "over.h"
 #include "service.h"
 
 #include <string.h>
@@ -112,6 +113,7 @@ static struct { uint16_t clock; uint8_t times, model; uint16_t is; } const quick
 	[PC_PENTIUM_MMX_233] = { 119, 7, X86_PENTIUM_MMX, 0x0543 },
 };
 static uint32_t fraction, clocksTo = FAST_CLOCK;
+static uint64_t clocksInverse = UINT64_MAX / FAST_CLOCK;
 static uint32_t lines;               // the address lines let through
 static unsigned times = 1;           // the processor's clocks to one of its bus's
 static unsigned busWaits = QUICK_WAITS;   // from the 80386 on, its clocks for a byte on the slow bus
@@ -179,7 +181,7 @@ static void fastDoze(void) {
 #define X86P_MORE (now < ending)
 #define X86P_ACKNOWLEDGE() acknowledge()
 #include "x86p.inc"
-static uint64_t clocksNow(void) { return (now * PC_FRACTIONS + fraction) / clocksTo; }
+static uint64_t clocksNow(void) { return arqOverBy(now * PC_FRACTIONS + fraction, clocksTo, clocksInverse); }
 #define X86P_TIME() clocksNow()
 
 // The 80386 and 80486, in the same place and with the same about it
@@ -340,7 +342,7 @@ static uint32_t in32(uint16_t port) {
 // The clocks to go before anything is due
 static inline int32_t clocksLeft(void) {
 	uint64_t const end = due < ending ? due : ending;
-	return end > now ? (int32_t) (((end - now < 1 << 20 ? end - now : 1 << 20) * PC_FRACTIONS - 1 - fraction) / clocksTo) : 0;
+	return end > now ? (int32_t) arqOverBy((uint32_t) (end - now < 1 << 20 ? end - now : 1 << 20) * PC_FRACTIONS - 1 - fraction, clocksTo, clocksInverse) : 0;
 }
 // A repeated string's writes to the VGA, n bytes and so many clocks of the processor's each: how many there were in one go, with nothing due
 // before their end and nothing drawn from what they change
@@ -351,14 +353,15 @@ static uint32_t busWriteMany(uint32_t at, const uint8_t* from, uint32_t data, un
 	if (!local || !pcIsVideo(at) || end <= now + 1) {
 		return 0;
 	}
-	uint64_t const each = (uint64_t) (LOCAL_WRITE * times + clocks) * clocksTo, room = ((end - now - 1) * PC_FRACTIONS) / each;
+	uint64_t const each = (uint64_t) (LOCAL_WRITE * times + clocks) * clocksTo, room = arqOverAny((end - now - 1) * PC_FRACTIONS, each);
 	count = room < count ? (uint32_t) room : count;
 	if (count < 2 || !pcEgaWriteMany(on, at, from, data, n, count * n)) {
 		return 0;
 	}
 	uint64_t const all = fraction + count * each;
-	now += all / PC_FRACTIONS;
-	fraction = all % PC_FRACTIONS;
+	uint64_t const whole = arqOver(all, PC_FRACTIONS);
+	now += whole;
+	fraction = (uint32_t) (all - whole * PC_FRACTIONS);
 	return count;
 }
 // A write before pc->quiet, where it is known how: false when it has to be asked about
@@ -734,7 +737,7 @@ static void timerRun(struct PcState* m, unsigned counter, uint32_t clocks) {
 
 static void catchUp(void) {
 	struct PcState* const m = &on->m;
-	uint64_t const timed = now / PC_TIMER_CLOCK;
+	uint64_t const timed = arqOver(now, PC_TIMER_CLOCK);
 	uint32_t const clocks = (uint32_t) (timed - m->timed);
 	for (unsigned n = 0; n < 3; n++) {
 		timerRun(m, n, clocks);
@@ -836,7 +839,7 @@ static uint8_t in(uint16_t port) {
 		data = i8255Read(&m->ppi, port & 3, (port & 3) == 0 ? m->keyboard.latch : (port & 3) == 2 ? portC(m) : 0xff);
 		if (port == 0x61 && m->processor != PC_8088 && !pcHasTandy(on)) {
 			// (An AT's: each refresh turns bit 4 over, by which programs time themselves, and bit 5 is the speaker's timer)
-			data = (uint8_t) ((data & 15) | (now / (REFRESH_TICKS * PC_TIMER_CLOCK) & 1) << 4 | (unsigned) m->pit.counters[2].out << 5);
+			data = (uint8_t) ((data & 15) | (arqOver(now, REFRESH_TICKS * PC_TIMER_CLOCK) & 1) << 4 | (unsigned) m->pit.counters[2].out << 5);
 		}
 		if (m->processor != PC_8088 && port == 0x60 && m->keyboard.full) {
 			keyboardTaken(m);
@@ -1020,6 +1023,7 @@ void pcBoardRun(struct Pc* pc, uint64_t until) {
 	ending = until;
 	times = m->processor >= PC_80386 ? quick[m->processor].times : 1;
 	clocksTo = m->processor >= PC_80386 ? quick[m->processor].clock : FAST_CLOCK;
+	clocksInverse = arqInverse(clocksTo);
 	local = m->processor >= PC_80486;
 	busWaits = times * QUICK_WAITS;
 	if (m->processor >= PC_80386) {

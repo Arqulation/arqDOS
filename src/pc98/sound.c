@@ -9,6 +9,7 @@
 //
 // Everything is on interrupt 5. How loud the parts are to each other is in none of the notes: it is by ear's rule here, not measured.
 #include "pc98.h"
+#include "over.h"
 
 #include <string.h>
 
@@ -32,10 +33,10 @@ static uint16_t const loud[16] = { 0, 32, 45, 64, 91, 128, 181, 256, 362, 512, 7
 
 static struct Pc98* on;
 
-static uint64_t chipClock(uint64_t clock) { return clock / DOTS * CHIP + clock % DOTS * CHIP / DOTS; }
-static uint64_t dotClock(uint64_t chip) { return chip / CHIP * DOTS + (chip % CHIP * DOTS + CHIP - 1) / CHIP; }
+static uint64_t chipClock(uint64_t clock) { return arqScale(clock, CHIP, DOTS); }
+static uint64_t dotClock(uint64_t chip) { return arqScaleUp(chip, DOTS, CHIP); }
 // To the clock the resampler counts in, the PC's of 14.31818 MHz
-static uint64_t levelClock(uint64_t clock) { return clock / 1157893 * 787500 + clock % 1157893 * 787500 / 1157893; }
+static uint64_t levelClock(uint64_t clock) { return arqScale(clock, 787500, 1157893); }
 
 static uint8_t joystick(int port) {
 	// Port A: the first or, by bit 6 of port B, the second one, all of whose lines are low when they are on; and the board's interrupt.
@@ -66,8 +67,9 @@ static bool dacRuns(const struct Pc98Sound* s) { return (s->fifoControl & 0xc0) 
 static void dacNext(struct Pc98Sound* s) {
 	uint64_t const all = (uint64_t) PC98_CLOCK_RATE * DAC_PARTS + s->dacPart;
 	uint32_t const by = DAC_RATE * rates[s->fifoControl & 7];
-	s->dacDue += all / by;
-	s->dacPart = (uint32_t) (all % by);
+	uint64_t const whole = arqOverAny(all, by);
+	s->dacDue += whole;
+	s->dacPart = (uint32_t) (all - whole * by);
 }
 static int16_t take(struct Pc98Sound* s) {
 	unsigned const bytes = s->dacControl & 0x40 ? 1 : 2;
@@ -173,7 +175,7 @@ uint64_t pc98SoundNext(const struct Pc98* pc) {
 	uint64_t next = samples == UINT32_MAX ? UINT64_MAX : dotClock(s->fmNext + (uint64_t) (samples - 1) * (FM_SAMPLE / clocksShare(s)));
 	if (dacRuns(s) && s->fifoControl & 0x20 && s->held > s->threshold * 128u) {
 		uint64_t const steps = (s->held - s->threshold * 128u + frameBytes(s) - 1) / frameBytes(s);
-		uint64_t const dac = s->dacDue + ((steps - 1) * PC98_CLOCK_RATE * DAC_PARTS + s->dacPart) / (DAC_RATE * rates[s->fifoControl & 7]);
+		uint64_t const dac = s->dacDue + arqOverAny((steps - 1) * PC98_CLOCK_RATE * DAC_PARTS + s->dacPart, DAC_RATE * rates[s->fifoControl & 7]);
 		next = dac < next ? dac : next;
 	}
 	return next;

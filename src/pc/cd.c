@@ -5,6 +5,7 @@
 // Interrupt List has them (INT 2F/AX=15xxh and AX=0802h, INT 21/AX=4402h and 4403h).
 
 #include "service.h"
+#include "over.h"
 
 #include <disc.h>
 #include <math.h>
@@ -220,7 +221,7 @@ static int16_t const* phases(void) {
 }
 
 // The output's samples up to a clock: 48000 to 315000000 / 22 are 44 to 13125
-static uint64_t outputBy(uint64_t clock) { return clock / 13125 * 44 + clock % 13125 * 44 / 13125; }
+static uint64_t outputBy(uint64_t clock) { return arqScale(clock, 44, 13125); }
 
 // How many of the disc's samples past the start it is
 static uint64_t played(const struct PcCd* cd, uint64_t output) {
