@@ -340,7 +340,11 @@ static void doze(void) {
 // to have come to its next line. All of it changes only where the time does as well, after which this is asked again
 static uint8_t* quickTo[4];
 static int32_t quickLeast;
-static void quicken(uint64_t end) {
+static uint64_t quickEnd;               // what comes next, until when
+static bool quickKnown;                 // (worked out by the first write that asks: most times none does)
+static __attribute__((noinline)) void quicken(void) {
+	uint64_t const end = quickEnd;
+	quickKnown = true;
 	uint64_t const least = on->quiet < end ? arqOverBy((end - on->quiet) * FRACTIONS + clocksTo - 1, clocksTo, clocksInverse) : 0;
 	quickLeast = least < INT32_MAX ? (int32_t) least : INT32_MAX;
 	for (unsigned n = 0; n < 2; n++) {
@@ -353,8 +357,14 @@ static void quicken(uint64_t end) {
 static inline uint8_t* quickAt(uint32_t at, unsigned n, int32_t left, int32_t rest) {
 	uint32_t const place = at - 0xa8000, high = at >> 19;
 	unsigned const window = high == 0xf00000 >> 19 ? 2 : high == 0xfff00000 >> 19 ? 3 : place < 0x10000 ? place >> 15 : 4;
+	if (window > 3) {
+		return NULL;
+	}
+	if (!quickKnown) {
+		quicken();
+	}
 	left -= (int32_t) slow;
-	if (window > 3 || (at & 0x7fff) + n > 0x8000 || left <= rest || left < quickLeast || !quickTo[window]) {
+	if ((at & 0x7fff) + n > 0x8000 || left <= rest || left < quickLeast || !quickTo[window]) {
 		return NULL;
 	}
 	return quickTo[window] + (window < 2 ? at & 0x7fff : at & 0x7ffff);
@@ -362,11 +372,8 @@ static inline uint8_t* quickAt(uint32_t at, unsigned n, int32_t left, int32_t re
 // The clocks to go before anything is due
 static inline int32_t clocksLeft(void) {
 	uint64_t const end = due < ending ? due : ending;
-	if (on->m.video.deep) {
-		quicken(end);
-	} else {
-		quickTo[0] = quickTo[1] = quickTo[2] = quickTo[3] = NULL;
-	}
+	quickEnd = end;
+	quickKnown = false;
 	return end > now ? (int32_t) arqOverBy((uint32_t) (end - now < 1 << 20 ? end - now : 1 << 20) * FRACTIONS - 1 - fraction, clocksTo, clocksInverse) : 0;
 }
 // Those that do nothing to the processor but its interrupt line: not those that start it again, turn an address line off or put other
