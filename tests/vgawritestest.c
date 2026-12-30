@@ -50,7 +50,7 @@ int main(void) {
 		}
 		struct Pc const *const a = &pcs[0], *const b = &pcs[1];
 		differ += a->m.clock != b->m.clock || a->m.cpu.ip != b->m.cpu.ip || memcmp(a->m.cpu.r, b->m.cpu.r, sizeof(a->m.cpu.r)) || memcmp(a->ram, b->ram, a->ramSize) ||
-			memcmp(a->ram + pcPlanesAt(a), b->ram + pcPlanesAt(b), 1 << 18) || memcmp(a->picture, b->picture, sizeof(a->picture));
+			memcmp(a->ram + pcPlanesAt(a), b->ram + pcPlanesAt(b), (1 << 18) + 16) || memcmp(a->picture, b->picture, sizeof(a->picture));
 	}
 	for (unsigned n = 0; n < 1 << 18; n++) {
 		lit += pcs[0].ram[pcPlanesAt(&pcs[0]) + n] != 0;
