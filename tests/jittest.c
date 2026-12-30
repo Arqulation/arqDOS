@@ -284,7 +284,7 @@ static void instruction(void) {
 	}
 	case 40: put(any(2) ? 0x9f : 0x9c, 1); break;
 	case 41: case 42: {                  // strings, a few times or many
-		static uint8_t const which[] = { 0xa4, 0xaa, 0xac };
+		static uint8_t const which[] = { 0xa4, 0xaa, 0xac, 0xa6, 0xae };
 		if (any(2)) {
 			unsigned const times = any(4) ? any(20) : any(700);
 			put(0xb9, 1); put(times, size);
@@ -301,15 +301,19 @@ static void instruction(void) {
 					put(0xbe + k, 1); put(0xa1000 + any(0x8000), 4);
 				}
 			}
+			// (And now and then what is compared is the same all along)
+			if (!away && any(4) == 0) {
+				put(0xf789, 2);
+			}
 			put(0xf2 | (any(4) != 0), 1);
-			put(which[any(3)] | (any(3) != 0), 1);
+			put(which[any(5)] | (any(3) != 0), 1);
 			put(0xfc, 1);
 			if (away && away < 4) {
 				put(0xbe, 1); put(DATA + any(0x1000), 4);
 				put(0xbf, 1); put(DATA + any(0x1000), 4);
 			}
 		} else {
-			put(which[any(3)] | w, 1);
+			put(which[any(5)] | w, 1);
 		}
 		break;
 	}
