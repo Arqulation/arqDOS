@@ -401,8 +401,13 @@ Its parts, in this order (begun 2026-12-28):
 21. What the PC-98 draws (2026-12-30): a line is drawn again only when its text, dots, colours or modes have changed, by a copy of what it was
    drawn from, and blank text isn't looked at twice. `PC98_CHECK_LINES` draws those left out all the same and compares them: 1.9 million in
    that game, none wrong. With nothing else on the RK3566: 1.10 times real speed before and 1.15 after with the 64-bit core, 0.83 and 0.86
-   with the 32-bit one. (Timings beside other jobs are up to 20% off: old and new belong in one job that has the device to itself.) Next:
-   REPE CMPS and SCAS, and writes to RAM beside code, which are a call each.
+   with the 32-bit one. (Timings beside other jobs are up to 20% off: old and new belong in one job that has the device to itself.)
+22. Writes to the 256 colours (2026-12-30): where they go, and until when they can without the display having come to them, is worked out whenever
+   the time moves, for the two windows and the flat one, so that a write is a few comparisons. CMPS and SCAS that are repeated are compiled
+   code's: while that game loads the interpreter has 176,000 instructions where it had 1,178,000, though in play there were next to none.
+   Alone on the RK3566, in play: 1.14 times real speed before and 1.18 after with the 64-bit core, 0.87 and 0.93 with the 32-bit one.
+   (A job's first run is up to 20% slow whatever it is of, so it doesn't count; 21's figure for the 32-bit core before was such a one.)
+   Next: writes to RAM beside code, which are a call each, and what the display's and the sound's chips take.
 
 ## Before a GitHub repository
 
