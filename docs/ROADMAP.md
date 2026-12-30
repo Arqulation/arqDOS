@@ -413,6 +413,11 @@ Its parts, in this order (begun 2026-12-28):
    Alone on the RK3566, in play: 1.20 times real speed before and 1.45 after with the 64-bit core, 0.92 and 1.08 with the 32-bit one.
    Next: writes to RAM beside code, which are a call each, and what the display's and the sound's chips take.
 
+24. Without the recompiler (2026-12-30): it is for x86-64, AArch64 and ARMv7 on Linux and Android, which is all that is built; elsewhere the plain
+   interpreter runs. Two PC games on the RK3566, other jobs beside them, with it and without: as a 386 1.58 and 0.56 times real speed, and 1.59 and
+   1.11; the second as a 486DX2-66 1.42 and 0.61. Without it the processor is 57 to 69% of the time. An interpreter that keeps what it has
+   decoded isn't to be made for now: a recompiler on more systems would be worth more, and its memory would be Arqulators' to ask for.
+
 ## Before a GitHub repository
 
 The nightly and release workflows from arqCLSC, an icon, and the options in the layout of Arqulators'
