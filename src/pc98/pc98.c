@@ -9,6 +9,7 @@
 bool pc98Create(struct Pc98* pc, uint32_t ramSize, const struct Pc98Roms* roms) {
 	*pc = (struct Pc98) { .ramSize = ramSize, .roms = roms };
 	pc->ram = calloc(1, ramSize);
+	pc98FloppyCreate(pc);
 	return pc->ram;
 }
 

@@ -632,6 +632,15 @@ static void stated(void) {
 	is("a state is taken back", pc98LoadState(&pc, state, size), 1);
 	is("and goes on the same", goesOn() == first, 1);
 	is("not a short one", pc98LoadState(&pc, state, size - 1), 0);
+	// One that was never switched on takes it too, and has the same drives
+	static struct Pc98 fresh;
+	is("a machine that was never on", pc98Create(&fresh, pc.ramSize, pc.roms) && pc98LoadState(&fresh, state, size), 1);
+	is("has its drives", !memcmp(fresh.drives.heads, pc.drives.heads, sizeof(pc.drives.heads)) && fresh.drives.heads[1] == 2 && fresh.drives.cylinders == pc.drives.cylinders && fresh.drives.four && fresh.drives.clock == pc.drives.clock, 1);
+	uint8_t* const again = malloc(size);
+	pc98SaveState(&fresh, again);
+	is("and the same state", memcmp(state, again, size), 0);
+	free(again);
+	pc98Destroy(&fresh);
 	uint32_t random = 1;
 	uint8_t* const spoilt = malloc(size);
 	for (unsigned test = 0; test < 150; test++) {

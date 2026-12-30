@@ -276,6 +276,7 @@ void pc98BoardWrote(struct Pc98* pc, uint32_t at, uint32_t n);   // the memory w
 void pc98BoardForget(struct Pc98* pc);                           // or all of it
 void pc98BoardEnd(struct Pc98* pc);
 void pc98BoardLoaded(struct Pc98* pc);   // brings all that a state said into range
+void pc98FloppyCreate(struct Pc98* pc);
 void pc98FloppyLoaded(struct Pc98* pc);
 void pc98SoundLoaded(struct Pc98* pc);
 void pc98MousePower(struct Pc98* pc);

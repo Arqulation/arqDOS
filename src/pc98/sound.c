@@ -305,7 +305,7 @@ void pc98SoundLoaded(struct Pc98* pc) {
 	s->busy = s->busy <= chip + BUSY ? s->busy : 0;
 	s->fifoControl &= 0xef;
 	s->dacPart %= DAC_RATE * rates[s->fifoControl & 7];
-	if (s->dacDue <= pc->m.clock || s->dacDue > pc->m.clock + 2 * (uint64_t) PC98_CLOCK_RATE * DAC_PARTS / (DAC_RATE * rates[s->fifoControl & 7])) {
+	if (dacRuns(s) && (s->dacDue <= pc->m.clock || s->dacDue > pc->m.clock + 2 * (uint64_t) PC98_CLOCK_RATE * DAC_PARTS / (DAC_RATE * rates[s->fifoControl & 7]))) {
 		s->dacDue = pc->m.clock;
 		dacNext(s);
 	}

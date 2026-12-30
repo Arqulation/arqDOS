@@ -28,17 +28,21 @@ static void motor(struct Pc98* pc) {
 	pc->drives.forced = f->control & LOOK_READY;     // (which is how the BIOS finds the drives there are, with nothing in them)
 }
 
-void pc98FloppyPower(struct Pc98* pc) {
-	struct Pc98Floppy* const f = &pc->m.floppy;
-	upd765Reset(&f->chip);
-	f->mode = PORT_1MB | DISK_1MB;
-	motor(pc);
+// What the drives are, which no state has: a machine can be given one before it was ever switched on
+void pc98FloppyCreate(struct Pc98* pc) {
 	for (unsigned n = 0; n < PC98_DRIVES; n++) {
 		pc->drives.heads[n] = 2;
 	}
 	pc->drives.cylinders = ARQ_DISK_CYLINDERS;
 	pc->drives.four = true;
 	pc->drives.clock = 4000000;
+}
+
+void pc98FloppyPower(struct Pc98* pc) {
+	struct Pc98Floppy* const f = &pc->m.floppy;
+	upd765Reset(&f->chip);
+	f->mode = PORT_1MB | DISK_1MB;
+	motor(pc);
 }
 
 // The DMA's side of the memory: the RAM, and the display's as the processor has it
