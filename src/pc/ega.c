@@ -845,6 +845,48 @@ static uint8_t locked(const struct PcEga* e, unsigned reg, uint8_t data) {
 
 static bool answers(const struct PcEga* e, unsigned port) { return (port & 0x3f0) == 0x3c0 || (port & 0x3f0) == (e->misc & 1 ? 0x3d0 : 0x3b0); }
 
+static uint8_t status(const struct PcEga* e, unsigned column, uint8_t shown) {
+	static uint8_t const pairs[4][2] = { { 0, 2 }, { 1, 3 }, { 4, 5 }, { 6, 7 } };
+	uint8_t const* const seen = pairs[e->attribute[18] >> 4 & 3];
+	bool const off = column > lastShown(e) || e->line >= displayed(e);
+	return (uint8_t) (off | e->vsync << 3 | (shown >> seen[0] & 1) << 4 | (shown >> seen[1] & 1) << 5);
+}
+
+// Programs ask for the status over and over as they wait for the beam. Where it is in the same line still, what it has come to is worked out
+// and nothing drawn: that is done at once later, up to where it is by then. Only for 256 colours that are the DAC's as they are
+bool pcEgaStatus(struct Pc* pc, unsigned port, uint64_t to, uint8_t* data) {
+	struct PcEga* const e = &pc->m.ega;
+	if ((port & 15) != 10 || !answers(e, port) || !e->vga || e->svga || e->run > to) {
+		return false;
+	}
+	struct Rate const r = rate(e);
+	uint32_t const each = characterDots(e) * r.clocks;
+	uint64_t const passed = (to - e->run + 1) * r.dots - 1 - e->part, fit = passed < each ? 0 : arqOverAny(passed, each);
+	unsigned const all = across(e), y = e->line + top(e), most = e->crtc[DISPLAYED] + 2u;
+	if (e->column + fit >= all) {
+		return false;
+	}
+	unsigned const column = e->column + (unsigned) fit, past = column < most ? column : most;
+	uint8_t shown = e->shown;
+	if (e->column < past && e->line < displayed(e) && y < height(e)) {
+		uint8_t const mode = e->crtc[MODE], under = e->crtc[UNDERLINE], control = e->attribute[PALETTE];
+		uint64_t colors[2];
+		memcpy(colors, e->attribute, 16);
+		uint64_t const low = 0x0f0f0f0f0f0f0f0fu, first = 0x0706050403020100u;
+		if ((control & 0x41) != 0x41 || !(e->graphics[5] & 0x40) || (e->attribute[PLANES] & 15) != 15 || e->dacMask != 0xff || !(e->attributeAt & 0x20) ||
+			e->sequencer[1] & 0x20 || (colors[0] & low) != first || (colors[1] & low) != first + 0x0808080808080808u ||
+			under & 0x20 || (mode & 11) != 3 || !((under | mode) & 0x40)) {
+			return false;
+		}
+		unsigned const reach = e->sequencer[4] & 2 ? 0xffff : 0x3fff;
+		unsigned const counted = (e->row + (!isPinned(e) ? e->crtc[PRESET] >> 5 & 3 : 0u) + past - 1) & 0xffff;
+		shown = pc->ram[pcPlanesAt(pc) + ((under & 0x40 ? counted << 2 | counted >> 14 : counted) & reach) * 4];
+	}
+	e->attributeData = 0;
+	*data = status(e, column, shown);
+	return true;
+}
+
 // What only the VGA tells
 static uint8_t vgaIn(struct Pc* pc, unsigned port) {
 	struct PcEga* const e = &pc->m.ega;
@@ -893,13 +935,7 @@ uint8_t pcEgaIn(struct Pc* pc, unsigned port) {
 			return e->crtcAt <= COMPARE ? e->crtc[e->crtcAt] : pcHasSvga(pc) ? pcS3Crtc(pc, e->crtcAt) : 0xff;
 		}
 		return e->crtcAt >= START && e->crtcAt < V_SYNC ? e->crtc[e->crtcAt] : e->crtcAt < V_SYNC || e->crtcAt > V_SYNC_END ? 0xff : 0;
-	case 10: {
-		static uint8_t const pairs[4][2] = { { 0, 2 }, { 1, 3 }, { 4, 5 }, { 6, 7 } };
-		uint8_t const* const seen = pairs[e->attribute[18] >> 4 & 3];
-		bool const off = e->column > lastShown(e) || e->line >= displayed(e);
-		e->attributeData = 0;
-		return (uint8_t) (off | e->vsync << 3 | (e->shown >> seen[0] & 1) << 4 | (e->shown >> seen[1] & 1) << 5);
-	}
+	case 10: e->attributeData = 0; return status(e, e->column, e->shown);
 	default: return 0xff;
 	}
 }

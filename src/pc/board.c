@@ -920,8 +920,10 @@ static uint8_t in(uint16_t port) {
 	case 16: data = (port & 0x3ff) == 0x201 ? joystickIn(&m->joystick) : 0xff; break;
 	case 29: case 30:
 		if (pcHasEga(on)) {
-			pcEgaRun(on, now);
-			data = pcEgaIn(on, port & 0x3ff);
+			if (!pcEgaStatus(on, port & 0x3ff, now, &data)) {
+				pcEgaRun(on, now);
+				data = pcEgaIn(on, port & 0x3ff);
+			}
 		} else if (pcHasHerc(on)) {
 			if ((port & 0x3f0) == 0x3b0) {
 				pcHercRun(on, now);

@@ -71,6 +71,7 @@ enum { PC_EGA_ASK, PC_EGA_MANY, PC_EGA_CHAINED, PC_EGA_APART };   // pc->simple:
 bool pcEgaWriteMany(struct Pc* pc, uint32_t address, const uint8_t* from, uint32_t data, unsigned n, uint32_t size);
 void pcEgaWriteAt(struct Pc* pc, uint32_t address, uint8_t data, uint64_t to);
 uint8_t pcEgaIn(struct Pc* pc, unsigned port);
+bool pcEgaStatus(struct Pc* pc, unsigned port, uint64_t to, uint8_t* data);   // the status, if it can be told without drawing up to there
 void pcEgaOut(struct Pc* pc, unsigned port, uint8_t data);
 void pcEgaLoaded(struct Pc* pc);
 // The processor's side of the memory, A0000h to BFFFFh. (A read fills the latches, which are in the memory array too)
