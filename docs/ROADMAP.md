@@ -387,6 +387,9 @@ Its parts, in this order (begun 2026-12-28):
    with everything loaded. Eight more CDs were tried (2026-12-29), and none needed a change to the machine: one checks the label of the start-up
    floppy that its installer makes, so a floppy that isn't finished says "start from the first drive"; the installer of another reads the
    keyboard twice for each choice and empties it between, so a key has to be pressed twice there, or held.
+18. On a handheld (2026-12-29): the 32-bit ARM core runs on an RK3566 (three floppy games, and a CD game installed on the 120 MB disk, each
+   with the same replay), and its pictures are those of the 64-bit one. Games that were silent had "no sound" in their own set-up program;
+   the ones that ask for the board want the PC-9801-86.
 
 ## Before a GitHub repository
 
