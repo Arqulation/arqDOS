@@ -137,6 +137,7 @@ static bool oDoes(struct OState* s, uint32_t w[16], bool* refused, struct X86jDo
 	case JD_CALL:
 		s->f.a = w[J_A] + 3; s->f.b = w[J_B] ^ s->f.a; s->f.c = w[J_R] - w[J_S]; s->f.s = ~w[J_S];
 		s->f.last[5][2] = s->f.a ^ s->f.b ^ s->f.c ^ s->f.s;
+		w[J_A] = s->f.a; w[J_B] = s->f.b; w[J_R] = s->f.c; w[J_S] = s->f.s;
 		s->f.left -= 9;
 		*refused = oRefuses;
 		break;
@@ -162,15 +163,18 @@ static struct X86jDo* oLanding(int which) {
 }
 
 // Says how often the row was gone through to its end, or -1 when it did something else
-static int oRow(const uint8_t* kinds, unsigned count, const void* asOne, const char* name) {
+// (needs: the registers it counts on. Without them it isn't that row, and has to do the same all the same)
+static int oRow(const uint8_t* kinds, const uint8_t* needs, unsigned count, const void* asOne, const char* name) {
 	static struct OState want, got;
 	static struct X86jDo ops[256];
 	int whole = 0;
-	bool memoryIn = false;
+	bool memoryIn = false, checked = false;
 	unsigned raw = count;
+	bool const leaves = kinds[count - 1] == JD_LEAVE;
 	for (unsigned n = 0; n < count; n++) {
 		bool const isRaw = kinds[n] >= JD_RAWL1 && kinds[n] <= JD_RAWS4;
 		memoryIn |= isRaw;
+		checked |= (kinds[n] >= JD_CHECKR1 && kinds[n] <= JD_CHECKW4);
 		raw = isRaw && raw == count ? n : raw;
 	}
 	for (unsigned time = 0; time < O_TIMES; time++) {
@@ -191,6 +195,7 @@ static int oRow(const uint8_t* kinds, unsigned count, const void* asOne, const c
 		for (unsigned n = 0; n < O_PLACES; n++) { uint32_t const v = oValue(); memcpy((uint8_t*) f.base + 4 * n, &v, 4); }
 		oRefuses = any(2);
 		// The row, with a first operation as a block has it, that sets what isn't given
+		bool const fits = any(4);
 		j_.e.start = j_.e.p = (uint8_t*) ops;
 		j_.e.end = (uint8_t*) (ops + 256);
 		uint32_t w[16] = { 0 };
@@ -198,7 +203,7 @@ static int oRow(const uint8_t* kinds, unsigned count, const void* asOne, const c
 		w[J_A] = f.a; w[J_B] = f.b; w[J_R] = f.c; w[J_S] = f.s;
 		jPut_(JD_DATA, 0, 0, 0, 0, 0);
 		unsigned lead = 1;
-		for (int t = J_T0; t <= J_T2; t++, lead++) { w[t] = memoryIn && !raw ? any(O_MEMORY - 4) : oValue(); jPut_(JD_MOVI, t, 0, 0, 0, w[t]); }
+		for (int t = J_T0; t <= J_T2; t++, lead++) { w[t] = memoryIn && !checked ? any(O_MEMORY / 2) : oValue(); jPut_(JD_MOVI, t, 0, 0, 0, w[t]); }
 		jPut_(JD_DATA, 0, 0, 0, 0, 0);            // (that no row goes over)
 		lead++;
 		uint8_t* sites[J_LONGEST];
@@ -207,8 +212,8 @@ static int oRow(const uint8_t* kinds, unsigned count, const void* asOne, const c
 		for (unsigned n = 0; n < count; n++) {
 			unsigned const kind = kinds[n];
 			bool const check = kind >= JD_CHECKR1 && kind <= JD_CHECKW4, address = memoryIn && n < raw && !check;
-			int const a = check || address || kind == JD_TRANSLATE ? J_T0 : (int) any(J_S + 1), b = address && any(2) ? J_T0 : (int) any(J_S + 1), c = (int) any(J_S + 1);
-			uint32_t const imm = any(4) ? oValue() : w[a];
+			int const a = check || address || kind == JD_TRANSLATE ? J_T0 : (int) any(J_S + 1), b = address && (!checked || any(2)) ? J_T0 : (int) any(J_S + 1), c = (int) any(J_S + 1);
+			uint32_t const imm = address && !checked ? any(O_MEMORY / 2 - 4) : kind == JD_LEAVE ? J_LOOK : any(4) ? oValue() : w[a];
 			struct X86jDo* o;
 			if (kind >= JD_RAWL1 && kind <= JD_RAWS4) { o = jPut_(kind, a, J_T0, 0, 0, 0); }
 			else if (kind == JD_LOADF || kind == JD_STOREF || kind == JD_ADDF) { o = jPut_(kind, a, b, 0, 0, oPlace()); }
@@ -226,6 +231,10 @@ static int oRow(const uint8_t* kinds, unsigned count, const void* asOne, const c
 			else if (kind == JD_CALL) { o = jPut_(kind, (int) any(J_CALLS), 0, 0, 0, 0); }
 			else if (kind == JD_LOOK || kind == JD_LOOKFAR) { o = jPut_(kind, 0, 0, 0, 0, any(3)); }
 			else { o = jPut_(kind, a, b, c, 0, imm); if (kind == JD_JUMP || (kind >= JD_B_EQ && kind <= JD_BI_GT) || kind == JD_REFUSED || check) { o->to = 0; } }
+			if (fits && needs) {
+				o->a = needs[n] & A0 ? J_T0 : needs[n] & A1 ? J_T1 : o->a;
+				o->b = needs[n] & B0 ? J_T0 : needs[n] & B1 ? J_T1 : o->b;
+			}
 			sites[n] = jSite_(o);
 		}
 		oLanding(-1);
@@ -248,13 +257,16 @@ static int oRow(const uint8_t* kinds, unsigned count, const void* asOne, const c
 		for (unsigned n = 0; n < count && out < 0; n++) { out = oDoes(&want, w, &refused, row + n, kinds[n]) ? (int) n : -1; }
 		whole += out < 0 || out == (int) count - 1;
 		memcpy(want.f.r, w, sizeof(want.f.r));
+		memcpy(want.f.t, w + J_T0, sizeof(want.f.t));
 		want.f.a = w[J_A]; want.f.b = w[J_B]; want.f.c = w[J_R]; want.f.s = w[J_S];
-		want.f.at = w[J_T0]; want.f.how = w[J_T1]; want.f.data = w[J_T2];
-		want.f.moved = (uint32_t) out;
+		if (!leaves || out >= 0) {
+			want.f.at = w[J_T0]; want.f.how = w[J_T1]; want.f.data = w[J_T2];
+			want.f.moved = (uint32_t) out;
+		}
 		for (unsigned pass = 0; pass < 1u + (asOne != NULL); pass++) {
 			if (pass) {
 				jFlush(j_.e.start, j_.e.p);
-				if (row->run != asOne) { printf("%s isn't made one\n", name); return -1; }
+				if (row->run != asOne && (fits || jFits_(row, needs, count))) { printf("%s isn't made one\n", name); return -1; }
 			}
 			oFrame = f;
 			memcpy(got.memory, oMemory, sizeof(oMemory));
@@ -276,8 +288,8 @@ static unsigned long operations(void) {
 		J_DOES(X)
 #undef X
 	};
-	static const struct { uint8_t count, of[J_LONGEST]; } rows[] = {
-#define X(...) { JR_COUNT(__VA_ARGS__), { JR_KINDS(__VA_ARGS__) } },
+	static const struct { uint8_t count, of[J_LONGEST], needs[J_LONGEST]; } rows[] = {
+#define X(...) { JR_COUNT(__VA_ARGS__), { JR_KINDS(__VA_ARGS__) }, { JR_NEEDS(__VA_ARGS__) } },
 		J_ROWS(X)
 #undef X
 	};
@@ -294,7 +306,7 @@ static unsigned long operations(void) {
 	for (unsigned k = 0; k < JD_KINDS; k++) {
 		if (k != JD_LEAVE && k != JD_DATA) {
 			uint8_t const of[2] = { (uint8_t) k, JD_DATA };
-			int const whole = oRow(of, k == JD_SAME ? 2 : 1, NULL, names[k]);
+			int const whole = oRow(of, NULL, k == JD_SAME ? 2 : 1, NULL, names[k]);
 			bad += whole < 0;
 			never += !whole;
 		}
@@ -302,7 +314,7 @@ static unsigned long operations(void) {
 	for (unsigned r = 0; r < sizeof(rows) / sizeof(*rows); r++) {
 		char name[160] = "";
 		for (unsigned n = 0; n < rows[r].count; n++) { strcat(strcat(name, n ? " " : ""), names[rows[r].of[n]]); }
-		int const whole = oRow(rows[r].of, rows[r].count, jLabels_[JD_KINDS + r], name);
+		int const whole = oRow(rows[r].of, rows[r].needs, rows[r].count, jLabels_[JD_KINDS + r], name);
 		bad += whole < 0;
 		if (!whole) { printf("%s is never gone through\n", name); never++; }
 	}
