@@ -5,6 +5,7 @@
 #include "service.h"
 
 #include <stdlib.h>
+#include <stddef.h>
 #include <string.h>
 
 // What the states have: the memory, the disk's changes, the EGA's picture, the memory for the modes of more, the Gravis Ultrasound's and the Voodoo's
@@ -103,10 +104,35 @@ static void saveRest(const struct Pc* pc, uint8_t* out, uint32_t mark) {
 	struct Header const header = { STATE_MAGIC, STATE_VERSION, sizeMark(pc), mark };
 	memcpy(out, &header, sizeof(header));
 	memcpy(out + sizeof(header), &pc->m, sizeof(pc->m));
+	// (The count of a sync that is over is 16 or, once loaded, 0, which is the same)
+	uint8_t* const counts[2] = { out + sizeof(header) + offsetof(struct PcState, cga.crtc.vsyncCount), out + sizeof(header) + offsetof(struct PcState, herc.crtc.vsyncCount) };
+	*counts[0] &= 15;
+	*counts[1] &= 15;
+}
+
+// A frame may end without a whole picture of its own where the card gives fewer than there are frames, or none in step with them, and has the last
+// one then. Which that was isn't in a state, so it is kept beside the last one made: with run-ahead it would be one from after it
+static void keepPicture(struct Pc* pc) {
+	struct PcState const* const m = &pc->m;
+	bool const each = m->ega.vga || (!pcHasEga(pc) && !pcHasHerc(pc) && m->cga.steady);   // (the EGA seems so as it is switched on, too)
+	pc->beforeAt = each ? 0 : m->clock;
+	if (!each) {
+		pc->beforeWidth = pc->width;
+		pc->beforeHeight = pc->height;
+		memcpy(pc->before, pc->picture, (size_t) pc->width * pc->height * sizeof(*pc->picture));
+	}
+}
+static void takePicture(struct Pc* pc) {
+	if (pc->beforeAt && pc->beforeAt == pc->m.clock) {
+		pc->width = pc->beforeWidth;
+		pc->height = pc->beforeHeight;
+		memcpy(pc->picture, pc->before, (size_t) pc->width * pc->height * sizeof(*pc->picture));
+	}
 }
 
 void pcSaveState(struct Pc* pc, uint8_t* out) {
 	pcVoodooSettle(pc);
+	keepPicture(pc);
 	saveRest(pc, out, 0);
 	memcpy(out + MEMORY_AT, pc->ram, stored(pc));
 }
@@ -126,6 +152,7 @@ static int placeOf(const struct Pc* pc, const uint8_t* at) {
 
 void pcSaveQuick(struct Pc* pc, uint8_t* out) {
 	pcVoodooSettle(pc);
+	keepPicture(pc);
 	int place = placeOf(pc, out);
 	bool const known = place >= 0;
 	if (!known) {
@@ -184,6 +211,7 @@ bool pcLoadState(struct Pc* pc, const uint8_t* in, size_t size) {
 	pcVoodooSettle(pc);
 	memcpy(&pc->m, in + sizeof(header), sizeof(pc->m));
 	loaded(pc);
+	takePicture(pc);
 	int const place = placeOf(pc, in);
 	if (place < 0) {
 		memcpy(pc->ram, in + MEMORY_AT, stored(pc));

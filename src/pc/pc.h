@@ -237,6 +237,9 @@ struct Pc {
 	uint8_t phosphor;                // enum PcPhosphor
 	unsigned width, height;          // the picture's, its lines one behind the other
 	uint32_t picture[PC_PICTURE_WIDTH * PC_PICTURE_HEIGHT];
+	uint32_t before[PC_PICTURE_WIDTH * PC_PICTURE_HEIGHT];   // the picture there was when the last state was made, at this clock, 0 for none
+	uint64_t beforeAt;
+	unsigned beforeWidth, beforeHeight;
 	int16_t sound[PC_SAMPLES_MOST * 2];
 	unsigned soundCount;             // the last frame's
 	struct PcHeard cardHeard, gusHeard, midiHeard;

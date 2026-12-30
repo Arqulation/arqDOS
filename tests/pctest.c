@@ -103,8 +103,6 @@ static void board(void) {
 	uint8_t* const c = malloc(size);
 	for (int i = 0; i < 20; i++) {
 		pcKey(&pc, (uint8_t) (0x10 + i), i & 1);
-		// (The chip leaves a sync's count at 16 once it's over, a state has it as 0, and the next one starts it at that)
-		pc.m.cga.crtc.vsyncCount &= 15;
 		pcSaveState(&pc, a);
 		frames(3);
 		pcSaveState(&pc, b);
@@ -422,7 +420,6 @@ int main(int argc, char** argv) {
 	for (int i = 0; i < 3000 && !failures; i++) {
 		int const p = (int) (rnd() % PLACES);
 		scribble();
-		pc.m.cga.crtc.vsyncCount &= 15;       // (as above)
 		if (rnd() & 1) {
 			pcSaveState(&pc, whole[p]);
 			pcSaveQuick(&pc, quick[p]);

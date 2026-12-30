@@ -430,8 +430,9 @@ Its parts, in this order (begun 2026-12-28):
    where the game this was found in has mostly words. `vgawritestest` does them all over the memory with the recompiler and without. That
    game as a 486DX2-66, alone on the RK3566 with the 64-bit core: 1.05 to 1.11 times real speed in three runs before, 1.14 and 1.15 in two after.
    Another that writes little there is as it was. Next: drawing the VGA's picture, which is 10% there, and going from block to block.
-26. Open (2026-12-30): the last finished picture isn't in a state, so where a frame finishes none (the Hercules has 50 a second), one from after
-   the state is shown until the next: with run-ahead its cursor blinks a frame early or late.
+26. The last finished picture (2026-12-30) isn't in a state, so where a frame finishes none (the Hercules has 50 a second) run-ahead showed one from
+   after it, and the cursor blinked a frame early or late. It is now kept beside the last state made. A state from elsewhere still has the
+   picture that is there until the next.
 
 
 ## Before a GitHub repository
