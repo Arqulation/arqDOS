@@ -518,7 +518,7 @@ static void sync(struct Pc* pc, bool real) {
 	e->next = (uint16_t) pair(e->crtc, START);
 	unsigned const high = more(e, 0x69) & 15;
 	e->start = ((high ? high : (more(e, 0x31) >> 4 & 3) | (more(e, 0x51) & 3) << 2) << 16 | e->next) * 4 & (PC_VRAM_SIZE - 1);
-	e->s3.events |= 1;
+	e->s3.events |= pcHasSvga(pc);
 	e->frames++;
 	e->below = 0;
 	e->pending |= e->crtc[V_SYNC_END] >> 4 & 1;
