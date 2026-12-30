@@ -7,6 +7,7 @@
 #include "pc98.h"
 #include "over.h"
 
+#include <stddef.h>
 #include <string.h>
 
 // Port 68h's flip-flops and 6Ah's, by their numbers
@@ -110,7 +111,8 @@ unsigned pc98Lines(const struct Pc98Video* v) {
 	unsigned const lines = v->graphics.across && v->graphics.down > v->text.down ? v->graphics.down : v->text.down;
 	return lines < PC98_TALLEST ? lines : PC98_TALLEST;
 }
-static void paintLine(const struct Pc98* pc, uint32_t* out, struct Upd7220Line graphics, struct Upd7220Line line, const uint32_t colors[16]) {
+// Whether any of it was the text's
+static bool paintLine(const struct Pc98* pc, uint32_t* out, struct Upd7220Line graphics, struct Upd7220Line line, const uint32_t colors[16]) {
 	struct Pc98Video const* const v = &pc->m.video;
 	if (!graphics.shown) {
 		memset(out, 0, PC98_WIDTH * 4);
@@ -161,8 +163,9 @@ static void paintLine(const struct Pc98* pc, uint32_t* out, struct Upd7220Line g
 		}
 	}
 	if (!line.shown) {
-		return;
+		return false;
 	}
+	unsigned any = 0;
 	bool const wide = v->modes & WIDE;
 	uint8_t const* const cursor = v->text.cursor;
 	bool const slow = v->frames & 32;   // (blinking text is off for a quarter of the time)
@@ -203,6 +206,7 @@ static void paintLine(const struct Pc98* pc, uint32_t* out, struct Upd7220Line g
 				(cursor[1] & 0x20 || !(v->frames & 16))) {
 			bits ^= 0xff;
 		}
+		any |= bits;
 		if (!bits) {
 			continue;
 		}
@@ -213,6 +217,7 @@ static void paintLine(const struct Pc98* pc, uint32_t* out, struct Upd7220Line g
 			}
 		}
 	}
+	return any;
 }
 
 _Static_assert(sizeof(struct Pc98LineHow) == 88, "struct Pc98LineHow has no padding");
@@ -265,6 +270,7 @@ static void drawLine(struct Pc98* pc, unsigned y) {
 		}
 	}
 	uint8_t const* const cursor = v->text.cursor;
+	bool alike = l->known && !l->own;
 	if (line.shown) {
 		unsigned const at = line.place & 0xfff;
 		how.modes = v->modes & (ON | SIMPLE | WIDE);
@@ -275,12 +281,14 @@ static void drawLine(struct Pc98* pc, unsigned y) {
 		how.from = cursor[0] & 0x80 ? cursor[1] : 0;
 		how.to = cursor[0] & 0x80 ? cursor[2] >> 3 : 0;
 		// (What goes on from the memory's end at its start is always drawn)
-		same = at + 80 <= 0x1000 && stays(l->cells[0], pc->text + at * 2, 160) && same;
-		same = at + 80 <= 0x1000 && stays(l->cells[1], pc->text + 0x2000 + at * 2, 160) && same;
+		alike = at + 80 <= 0x1000 && stays(l->cells[0], pc->text + at * 2, 160) && alike;
+		alike = at + 80 <= 0x1000 && stays(l->cells[1], pc->text + 0x2000 + at * 2, 160) && alike;
 		how.phase = l->blinks ? v->frames & 48 : 0;
 	}
 	uint32_t* const out = pc->picture + y * PC98_WIDTH;
-	if (same && !memcmp(&how, &l->how, sizeof(how))) {
+	enum { TEXT = offsetof(struct Pc98LineHow, text) };
+	alike = alike && !memcmp(&how.text, &l->how.text, sizeof(how) - TEXT);
+	if (same && alike && !memcmp(&how, &l->how, TEXT)) {
 #ifdef PC98_CHECK_LINES
 		// (For trying it out: that it would have been the same)
 		static uint32_t again[PC98_WIDTH];
@@ -289,9 +297,15 @@ static void drawLine(struct Pc98* pc, unsigned y) {
 #endif
 		return;
 	}
-	paintLine(pc, out, graphics, line, how.colors);
-	l->blinks = l->own = false;
-	if (line.shown) {
+	if (alike && l->bare) {
+		line.shown = false;
+	}
+	bool const written = paintLine(pc, out, graphics, line, how.colors);
+	if (!alike) {
+		l->bare = !written;
+		l->blinks = l->own = false;
+	}
+	if (!alike && line.shown) {
 		l->blinks = cursor[0] & 0x80 && !(cursor[1] & 0x20);
 		for (unsigned x = 0; x < 80; x++) {
 			unsigned const at = ((line.place + x) & 0xfff) * 2, row = pc->text[at] & 0x7f;

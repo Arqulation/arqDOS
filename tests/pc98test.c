@@ -839,7 +839,12 @@ static void deep(void) {
 	bytes("b800e0 8ec0 26c70604000100 26c70606000900");     // es = E000h; the windows at the memory's second 32 KB and its tenth
 	bytes("b800a8 8ec0 26c606050077 b800b0 8ec0 26c60607009c");
 	bytes("26a00700 a20020");
+	// RAM from above the first megabyte over the windows, and away again
+	bytes("ba6304 b012 ee b800a8 8ec0 26c606060033 26a00600 a20120 ba6304 b00a ee 26a00600 a20220");
 	run(3);
+	is("RAM over the window has what is written there", pc.ram[0x128006], 0x33);
+	is("and is read", pc.ram[0x2001], 0x33);
+	is("and the dots don't have it", pc.deep[0x8006] | pc.ram[0x2002], 0);
 	is("a dot is in its bank", pc.deep[0x8005], 0x77);
 	is("and one of the other window", pc.deep[0x9 * 0x8000 + 7], 0x9c);
 	is("where it is read again", pc.ram[0x2000], 0x9c);

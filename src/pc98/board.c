@@ -164,8 +164,16 @@ static void cacheRead(uint32_t at) {
 	}
 }
 // (Twice the width of the planes' way to the processor)
-static bool isDeep(uint32_t at) {
-	return on->m.video.deep && ((at - 0xa8000 < 0x10000 && ramAt(at, false) == UINT32_MAX) || at - 0xe0000 < PC98_PLANE || (at >= 0xf00000 && at >= on->ramSize && pc98DeepAt(on, at) != UINT32_MAX));
+static inline bool isDeep(uint32_t at) {
+	if (__builtin_expect(!on->m.video.deep, 1)) {
+		return false;
+	}
+	if (at - 0xa8000 < 0x10000) {
+		// (Unless there is RAM, by ramAt's rules for here)
+		uint32_t const to = (uint32_t) (on->m.windows[1] & 0xfe) << 16 | (at & 0x1ffff);
+		return !(on->m.expanded && at >= 0xb0000) && !(to >= 1 << 20 && to < on->ramSize);
+	}
+	return at - 0xe0000 < PC98_PLANE || (at >= 0xf00000 && at >= on->ramSize && pc98DeepAt(on, at) != UINT32_MAX);
 }
 static bool isEgc(uint32_t at) { return at >= 0xa8000 && pc98IsVideo(at) && at < 0xf0000 && pc98EgcOn(on) && ramAt(at, false) == UINT32_MAX; }
 static inline uint32_t memoryRead(uint32_t at, unsigned n) {

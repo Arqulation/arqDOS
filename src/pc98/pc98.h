@@ -197,10 +197,12 @@ struct Pc98Line {
 		uint32_t colors[16];         // the planes' as they are shown
 		uint32_t deepColors;         // or which of the 256 colours' palettes it was
 		uint32_t place, page;        // of the dots
-		uint16_t text, cursor;       // the first cell, and the one with the cursor
-		uint8_t modes, modes2, deep, scan, under, from, to, phase;   // (phase: of what blinks, if anything does)
+		uint8_t deep, modes2;
+		uint16_t text, cursor;       // from here on it is the text's: the first cell, and the one with the cursor
+		uint8_t modes, scan, under, from, to, phase;   // (phase: of what blinks, if anything does)
 	} how;
 	bool known, blinks, own;         // (own: has a character made by the program, whose dots may change)
+	bool bare;                       // the text has nothing in it
 	uint8_t cells[2][160];           // the characters and their attributes
 	uint8_t dots[PC98_WIDTH];        // or 80 bytes of each plane
 };
