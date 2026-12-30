@@ -339,9 +339,62 @@ static uint32_t in32(uint16_t port) {
 }
 #include "x86e.inc"
 
+// A write to the VGA in a block that is but bytes put in a place: with the planes in a chain, and to a single one of them. How it is and how much
+// has to be left for nothing to be drawn from there before it changes only where the time does as well, after which it isn't known (most times
+// nobody asks)
+static uint64_t quickEnd;
+static int32_t quickLeast;
+static uint32_t quickPlanes, quickApart;     // where the planes are, and the one written to when they aren't in a chain; 4 or more: another way
+static bool quickKnown, quickThere;
+static __attribute__((noinline)) void quicken(void) {
+	quickKnown = true;
+	quickThere = local && pcIsVideo(0xa0000) && !on->m.ega.s3.mapped && (on->simple == PC_EGA_CHAINED || on->simple == PC_EGA_APART);
+	if (!quickThere) {
+		return;
+	}
+	uint64_t const least = on->quiet < quickEnd ? arqOverBy((quickEnd - on->quiet) * PC_FRACTIONS + clocksTo - 1, clocksTo, clocksInverse) : 0;
+	quickLeast = least < INT32_MAX ? (int32_t) least : INT32_MAX;
+	quickPlanes = pcPlanesAt(on);
+	uint32_t const planes = on->simplePlanes;
+	quickApart = on->simple == PC_EGA_CHAINED ? UINT32_MAX : planes == 0xff ? 0 : planes == 0xff00 ? 1 : planes == 0xff0000 ? 2 : planes == 0xff000000 ? 3 : 4;
+}
+static inline uint8_t* quickAt(uint32_t at, unsigned n, int32_t left, int32_t rest) {
+	uint32_t const offset = at - 0xa0000;
+	if (offset >= 0x10000) {
+		return NULL;
+	}
+	if (!quickKnown) {
+		quicken();
+	}
+	left -= (int32_t) (LOCAL_WRITE * times);
+	if (!quickThere || left <= rest || left < quickLeast) {
+		return NULL;
+	}
+	uint32_t four, byte;
+	if (quickApart == UINT32_MAX) {
+		four = quickPlanes + (offset & ~3u) * 4;
+		byte = offset & 3;
+		if (byte + n > 4) {
+			return NULL;
+		}
+	} else {
+		four = quickPlanes + offset * 4;
+		byte = quickApart;
+		if (n > 1 || byte > 3) {
+			return NULL;
+		}
+	}
+	if (four - on->quietFrom < on->quietSize) {
+		return NULL;
+	}
+	on->touched[four >> PC_PAGE] = 0xff;
+	return on->ram + four + byte;
+}
 // The clocks to go before anything is due
 static inline int32_t clocksLeft(void) {
 	uint64_t const end = due < ending ? due : ending;
+	quickEnd = end;
+	quickKnown = false;
 	return end > now ? (int32_t) arqOverBy((uint32_t) (end - now < 1 << 20 ? end - now : 1 << 20) * PC_FRACTIONS - 1 - fraction, clocksTo, clocksInverse) : 0;
 }
 // A repeated string's writes to the VGA, n bytes and so many clocks of the processor's each: how many there were in one go, with nothing due
@@ -417,6 +470,8 @@ static inline unsigned busWriteSoon(uint32_t at, unsigned n, uint32_t data, int3
 	return pcEgaWriteSoon(on, at, n, data) ? took : 0;
 }
 #define X86J_STORE(at, n, data, left, rest) busWriteSoon(at, n, data, left, rest)
+#define X86J_QUICK(at, n, left, rest) quickAt(at, n, left, rest)
+#define X86J_QUICK_CLOCKS ((int32_t) (LOCAL_WRITE * times))
 #define X86J_STORES(at, from, data, n, count, clocks) busWriteMany(at, from, data, n, count, clocks)
 #define X86J_RAM on->ram
 #define X86J_RAM_SIZE on->ramSize
