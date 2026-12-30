@@ -590,6 +590,10 @@ static void set(unsigned which) {
 	device = 1;
 }
 
+#ifdef X86J_OPS
+#include "jitops.inc"
+#endif
+
 int main(int argc, char** argv) {
 	uint32_t const from = argc > 1 ? (uint32_t) strtoul(argv[1], NULL, 0) : 1, count = argc > 2 ? (uint32_t) strtoul(argv[2], NULL, 0) : 300;
 	unsigned long bad = 0;
@@ -655,6 +659,9 @@ int main(int argc, char** argv) {
 #endif
 	}
 	printf("%u programs, %lu differ; %.0f%% of the clocks were compiled code's, %.0f%% with pages, %.0f%% in virtual-8086 mode; %u writes to the device in short\n", count, bad, 100.0 * (double) compiled[0] / (double) (all[0] + 1), 100.0 * (double) compiled[1] / (double) (all[1] + 1), 100.0 * (double) compiled[2] / (double) (all[2] + 1), soon);
+#ifdef X86J_OPS
+	bad += operations();
+#endif
 	x86jEnd();
 	return bad != 0;
 }
