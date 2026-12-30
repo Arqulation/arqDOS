@@ -336,9 +336,31 @@ static void doze(void) {
 
 // --- What the recompiler asks of the board
 
+// The 256 colours' two windows for a write in a block: where they are, NULL when they aren't, and how much has to be left for the display not
+// to have come to its next line. All of it changes only where the time does as well, after which this is asked again
+static uint8_t* quickTo[2];
+static int32_t quickLeast;
+static void quicken(uint64_t end) {
+	uint64_t const least = on->quiet < end ? arqOverBy((end - on->quiet) * FRACTIONS + clocksTo - 1, clocksTo, clocksInverse) : 0;
+	quickLeast = least < INT32_MAX ? (int32_t) least : INT32_MAX;
+	for (unsigned n = 0; n < 2; n++) {
+		uint32_t const at = 0xa8000 + n * 0x8000;
+		quickTo[n] = isDeep(at) ? on->deep + pc98DeepAt(on, at) : NULL;
+	}
+}
+static inline uint8_t* quickAt(uint32_t at, unsigned n, int32_t left, int32_t rest) {
+	uint32_t const place = at - 0xa8000;
+	left -= (int32_t) slow;
+	return place < 0x10000 && (place & 0x7fff) + n <= 0x8000 && left > rest && left >= quickLeast && quickTo[place >> 15] ? quickTo[place >> 15] + (place & 0x7fff) : NULL;
+}
 // The clocks to go before anything is due
 static inline int32_t clocksLeft(void) {
 	uint64_t const end = due < ending ? due : ending;
+	if (on->m.video.deep) {
+		quicken(end);
+	} else {
+		quickTo[0] = quickTo[1] = NULL;
+	}
 	return end > now ? (int32_t) arqOverBy((uint32_t) (end - now < 1 << 20 ? end - now : 1 << 20) * FRACTIONS - 1 - fraction, clocksTo, clocksInverse) : 0;
 }
 // Those that do nothing to the processor but its interrupt line: not those that start it again, turn an address line off or put other
@@ -400,6 +422,8 @@ static uint32_t writeMany(uint32_t at, const uint8_t* from, uint32_t data, unsig
 	return count;
 }
 #define X86J_STORE(at, n, data, left, rest) writeSoon(at, n, data, left, rest)
+#define X86J_QUICK(at, n, left, rest) quickAt(at, n, left, rest)
+#define X86J_QUICK_CLOCKS ((int32_t) slow)
 #define X86J_STORES(at, from, data, n, count, clocks) writeMany(at, from, data, n, count, clocks)
 #define X86J_RAM on->ram
 #define X86J_RAM_SIZE on->ramSize
