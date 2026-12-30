@@ -17,7 +17,7 @@ docs/ROADMAP.md has the scope, what works and the plan.
     cmake -B build
     cmake --build build
 
-makes `arq_dos_libretro.so`. Add `-DARQ_DOS_APP=ON` for the app (it needs SDL2). `ctest --test-dir build`
+makes `arq_dos_libretro.so`. `-DARQ_DOS_RECOMPILER=OFF` is for systems that let no program make code: slower, but the same otherwise. Add `-DARQ_DOS_APP=ON` for the app (it needs SDL2). `ctest --test-dir build`
 runs the tests that need no files.
 
 ## License

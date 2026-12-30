@@ -36,6 +36,12 @@ target_link_libraries(arq_level PUBLIC arqulators-common)
 target_compile_options(arq_level PRIVATE -O3)
 add_library(arq_dos STATIC src/pc/pc.c src/pc/board.c src/pc/cga.c src/pc/ega.c src/pc/s3.c src/pc/voodoo.c src/pc/herc.c src/pc/font.c src/pc/speaker.c src/pc/sound.c src/pc/gus.c src/pc/mpu.c
 	src/pc/bios.c src/pc/video.c src/pc/vesa.c src/pc/dos.c src/pc/disk.c src/pc/shell.c src/pc/xms.c src/pc/ems.c src/pc/mouse.c src/pc/cd.c src/pc/fat.c src/pc/floppy.c)
+# The 80386 and later are recompiled. Where a system lets no program make code, their blocks are operations that C runs: about as fast as the
+# recompiler to two thirds of that. Hosts without a generator (cpu/x86/x86j.inc) have that by themselves
+option(ARQ_DOS_RECOMPILER "Make code for the processors from the 80386 on; OFF for systems that let no program do that" ON)
+if(NOT ARQ_DOS_RECOMPILER)
+	add_compile_definitions(X86J_OPS)
+endif()
 target_link_libraries(arq_dos PUBLIC arq_level arqulators-x86 arqulators-emit arqulators-intelio arqulators-mc6845 arqulators-sst1 arqulators-sn76489 arqulators-opl4 arqulators-gm arqulators-mt32 arqulators-disc)
 target_include_directories(arq_dos PUBLIC src)
 target_compile_options(arq_dos PRIVATE -O3 -falign-functions=64)
@@ -188,5 +194,10 @@ target_link_libraries(cputest286 arqulators-x86 ZLIB::ZLIB)
 add_executable(jittest tests/jittest.c)
 target_link_libraries(jittest arqulators-x86 arqulators-emit)
 add_test(NAME recompiler COMMAND jittest)
+# And as it is where no code can be made
+add_executable(jittest-ops tests/jittest.c)
+target_compile_definitions(jittest-ops PRIVATE X86J_OPS)
+target_link_libraries(jittest-ops arqulators-x86 arqulators-emit)
+add_test(NAME operations COMMAND jittest-ops)
 add_executable(cputest386 tests/cputest386.c)
 target_link_libraries(cputest386 arqulators-x86 ZLIB::ZLIB)

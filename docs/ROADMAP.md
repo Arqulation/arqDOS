@@ -415,8 +415,10 @@ Its parts, in this order (begun 2026-12-28):
 
 24. Without the recompiler (2026-12-30): it is for x86-64, AArch64 and ARMv7 on Linux and Android, which is all that is built; elsewhere the plain
    interpreter runs. Two PC games on the RK3566, other jobs beside them, with it and without: as a 386 1.58 and 0.56 times real speed, and 1.59 and
-   1.11; the second as a 486DX2-66 1.42 and 0.61. Without it the processor is 57 to 69% of the time. An interpreter that keeps what it has
-   decoded isn't to be made for now: a recompiler on more systems would be worth more, and its memory would be Arqulators' to ask for.
+   1.11; the second as a 486DX2-66 1.42 and 0.61. Without it the processor is 57 to 69% of the time. Since then its
+   blocks can also be operations that C runs, for systems that let no program make code (`-DARQ_DOS_RECOMPILER=OFF`, and by itself where there is no
+   generator). On the RK3566 as a 486DX2-66, two games: 0.7 and 1.4 times real speed; the recompiler has 1.05 and 1.5, the plain interpreter 0.65
+   in the second. `jittest-ops` compares it. Still to do: the operations its random programs never reach.
 
 25. Writes to the VGA (2026-12-30): as 22 for the PC, for what is but bytes put in a place: with the planes in a chain, and to a single one of them,
    where the game this was found in has mostly words. `vgawritestest` does them all over the memory with the recompiler and without. That
