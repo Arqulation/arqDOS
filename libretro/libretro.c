@@ -150,41 +150,59 @@ static const struct KeysName keyNames[] = {
 	{ "Mouse Left", MOUSE_LEFT }, { "Mouse Right", MOUSE_RIGHT },
 	{ NULL, 0 },
 };
+// (With what each types while Shift is held)
 static const struct OskKey keyboardKeys[] = {
-	{ "ESC", 0, 0, 3, 0, 0x01 }, { "F1", 0, 3, 3, 0, 0x3b }, { "F2", 0, 6, 3, 0, 0x3c }, { "F3", 0, 9, 3, 0, 0x3d },
-	{ "F4", 0, 12, 3, 0, 0x3e }, { "F5", 0, 15, 3, 0, 0x3f }, { "F6", 0, 18, 3, 0, 0x40 }, { "F7", 0, 21, 3, 0, 0x41 },
-	{ "F8", 0, 24, 3, 0, 0x42 }, { "F9", 0, 27, 3, 0, 0x43 }, { "F10", 0, 30, 4, 0, 0x44 }, { "1", 1, 0, 2, 0, 0x02 },
-	{ "2", 1, 2, 2, 0, 0x03 }, { "3", 1, 4, 2, 0, 0x04 }, { "4", 1, 6, 2, 0, 0x05 }, { "5", 1, 8, 2, 0, 0x06 },
-	{ "6", 1, 10, 2, 0, 0x07 }, { "7", 1, 12, 2, 0, 0x08 }, { "8", 1, 14, 2, 0, 0x09 }, { "9", 1, 16, 2, 0, 0x0a },
-	{ "0", 1, 18, 2, 0, 0x0b }, { "-", 1, 20, 2, 0, 0x0c }, { "=", 1, 22, 2, 0, 0x0d }, { "\\", 1, 24, 2, 0, 0x2b },
-	{ "BS", 1, 26, 4, 0, 0x0e }, { "DEL", 1, 30, 4, 0, 0x53 }, { "TAB", 2, 0, 3, 0, 0x0f }, { "Q", 2, 3, 2, 0, 0x10 },
-	{ "W", 2, 5, 2, 0, 0x11 }, { "E", 2, 7, 2, 0, 0x12 }, { "R", 2, 9, 2, 0, 0x13 }, { "T", 2, 11, 2, 0, 0x14 },
-	{ "Y", 2, 13, 2, 0, 0x15 }, { "U", 2, 15, 2, 0, 0x16 }, { "I", 2, 17, 2, 0, 0x17 }, { "O", 2, 19, 2, 0, 0x18 },
-	{ "P", 2, 21, 2, 0, 0x19 }, { "[", 2, 23, 2, 0, 0x1a }, { "]", 2, 25, 2, 0, 0x1b }, { "RETURN", 2, 27, 7, 0, 0x1c },
-	{ "CTRL", 3, 0, 4, 0, 0x1d }, { "A", 3, 4, 2, 0, 0x1e }, { "S", 3, 6, 2, 0, 0x1f }, { "D", 3, 8, 2, 0, 0x20 },
-	{ "F", 3, 10, 2, 0, 0x21 }, { "G", 3, 12, 2, 0, 0x22 }, { "H", 3, 14, 2, 0, 0x23 }, { "J", 3, 16, 2, 0, 0x24 },
-	{ "K", 3, 18, 2, 0, 0x25 }, { "L", 3, 20, 2, 0, 0x26 }, { ";", 3, 22, 2, 0, 0x27 }, { "'", 3, 24, 2, 0, 0x28 },
-	{ "GRV", 3, 26, 4, 0, 0x29 }, { "INS", 3, 30, 4, 0, 0x52 }, { "SHIFT", 4, 0, 5, 0, 0x2a }, { "Z", 4, 5, 2, 0, 0x2c },
-	{ "X", 4, 7, 2, 0, 0x2d }, { "C", 4, 9, 2, 0, 0x2e }, { "V", 4, 11, 2, 0, 0x2f }, { "B", 4, 13, 2, 0, 0x30 },
-	{ "N", 4, 15, 2, 0, 0x31 }, { "M", 4, 17, 2, 0, 0x32 }, { ",", 4, 19, 2, 0, 0x33 }, { ".", 4, 21, 2, 0, 0x34 },
-	{ "/", 4, 23, 2, 0, 0x35 }, { "SHIFT", 4, 25, 5, 0, 0x36 }, { "CAPS", 4, 30, 4, 0, 0x3a },
-	{ "ALT", 5, 0, 4, 0, 0x38 }, { "SPACE", 5, 4, 14, 0, 0x39 }, { "{", 5, 18, 2, 0, 0x4b }, { "~", 5, 20, 2, 0, 0x50 },
-	{ "^", 5, 22, 2, 0, 0x48 }, { "}", 5, 24, 2, 0, 0x4d }, { "HOME", 5, 26, 4, 0, 0x47 }, { "END", 5, 30, 4, 0, 0x4f },
+	{ "ESC", 0, 0, 3, 0, 0x01 }, { "F1", 0, 3, 3, 0, 0x3b }, { "F2", 0, 6, 3, 0, 0x3c }, { "F3", 0, 9, 3, 0, 0x3d }, { "F4", 0, 12, 3, 0, 0x3e },
+	{ "F5", 0, 15, 3, 0, 0x3f }, { "F6", 0, 18, 3, 0, 0x40 }, { "F7", 0, 21, 3, 0, 0x41 }, { "F8", 0, 24, 3, 0, 0x42 }, { "F9", 0, 27, 3, 0, 0x43 },
+	{ "F10", 0, 30, 4, 0, 0x44 }, { "1\n!", 1, 0, 2, 0, 0x02 }, { "2\n@", 1, 2, 2, 0, 0x03 }, { "3\n#", 1, 4, 2, 0, 0x04 }, { "4\n$", 1, 6, 2, 0, 0x05 },
+	{ "5\n%", 1, 8, 2, 0, 0x06 }, { "6\n\3", 1, 10, 2, 0, 0x07 }, { "7\n&", 1, 12, 2, 0, 0x08 }, { "8\n*", 1, 14, 2, 0, 0x09 },
+	{ "9\n(", 1, 16, 2, 0, 0x0a }, { "0\n)", 1, 18, 2, 0, 0x0b }, { "-\n_", 1, 20, 2, 0, 0x0c }, { "=\n+", 1, 22, 2, 0, 0x0d },
+	{ "\\\n|", 1, 24, 2, 0, 0x2b }, { "BS", 1, 26, 4, 0, 0x0e }, { "DEL", 1, 30, 4, 0, 0x53 }, { "TAB", 2, 0, 3, 0, 0x0f }, { "Q", 2, 3, 2, 0, 0x10 },
+	{ "W", 2, 5, 2, 0, 0x11 }, { "E", 2, 7, 2, 0, 0x12 }, { "R", 2, 9, 2, 0, 0x13 }, { "T", 2, 11, 2, 0, 0x14 }, { "Y", 2, 13, 2, 0, 0x15 },
+	{ "U", 2, 15, 2, 0, 0x16 }, { "I", 2, 17, 2, 0, 0x17 }, { "O", 2, 19, 2, 0, 0x18 }, { "P", 2, 21, 2, 0, 0x19 }, { "[\n\5", 2, 23, 2, 0, 0x1a },
+	{ "]\n\6", 2, 25, 2, 0, 0x1b }, { "RETURN", 2, 27, 7, 0, 0x1c }, { "CTRL", 3, 0, 4, 0, 0x1d }, { "A", 3, 4, 2, 0, 0x1e }, { "S", 3, 6, 2, 0, 0x1f },
+	{ "D", 3, 8, 2, 0, 0x20 }, { "F", 3, 10, 2, 0, 0x21 }, { "G", 3, 12, 2, 0, 0x22 }, { "H", 3, 14, 2, 0, 0x23 }, { "J", 3, 16, 2, 0, 0x24 },
+	{ "K", 3, 18, 2, 0, 0x25 }, { "L", 3, 20, 2, 0, 0x26 }, { ";\n:", 3, 22, 2, 0, 0x27 }, { "'\n\"", 3, 24, 2, 0, 0x28 }, { "`\n\4", 3, 26, 4, 0, 0x29 },
+	{ "INS", 3, 30, 4, 0, 0x52 }, { "SHIFT\n\1", 4, 0, 5, 0, 0x2a }, { "Z", 4, 5, 2, 0, 0x2c }, { "X", 4, 7, 2, 0, 0x2d }, { "C", 4, 9, 2, 0, 0x2e },
+	{ "V", 4, 11, 2, 0, 0x2f }, { "B", 4, 13, 2, 0, 0x30 }, { "N", 4, 15, 2, 0, 0x31 }, { "M", 4, 17, 2, 0, 0x32 }, { ",\n<", 4, 19, 2, 0, 0x33 },
+	{ ".\n>", 4, 21, 2, 0, 0x34 }, { "/\n?", 4, 23, 2, 0, 0x35 }, { "SHIFT\n\1", 4, 25, 5, 0, 0x36 }, { "CAPS", 4, 30, 4, 0, 0x3a },
+	{ "ALT", 5, 0, 4, 0, 0x38 }, { "SPACE", 5, 4, 14, 0, 0x39 }, { "{", 5, 18, 2, 0, 0x4b }, { "~", 5, 20, 2, 0, 0x50 }, { "^", 5, 22, 2, 0, 0x48 },
+	{ "}", 5, 24, 2, 0, 0x4d }, { "HOME", 5, 26, 4, 0, 0x47 }, { "END", 5, 30, 4, 0, 0x4f },
+};
+// The PC-98's own signs, as its BIOS gives them
+static const struct OskKey necKeyboardKeys[] = {
+	{ "ESC", 0, 0, 3, 0, 0x01 }, { "F1", 0, 3, 3, 0, 0x3b }, { "F2", 0, 6, 3, 0, 0x3c }, { "F3", 0, 9, 3, 0, 0x3d }, { "F4", 0, 12, 3, 0, 0x3e },
+	{ "F5", 0, 15, 3, 0, 0x3f }, { "F6", 0, 18, 3, 0, 0x40 }, { "F7", 0, 21, 3, 0, 0x41 }, { "F8", 0, 24, 3, 0, 0x42 }, { "F9", 0, 27, 3, 0, 0x43 },
+	{ "F10", 0, 30, 4, 0, 0x44 }, { "1\n!", 1, 0, 2, 0, 0x02 }, { "2\n\"", 1, 2, 2, 0, 0x03 }, { "3\n#", 1, 4, 2, 0, 0x04 }, { "4\n$", 1, 6, 2, 0, 0x05 },
+	{ "5\n%", 1, 8, 2, 0, 0x06 }, { "6\n&", 1, 10, 2, 0, 0x07 }, { "7\n'", 1, 12, 2, 0, 0x08 }, { "8\n(", 1, 14, 2, 0, 0x09 },
+	{ "9\n)", 1, 16, 2, 0, 0x0a }, { "0", 1, 18, 2, 0, 0x0b }, { "-\n=", 1, 20, 2, 0, 0x0c }, { "\3\n`", 1, 22, 2, 0, 0x0d },
+	{ "\\\n|", 1, 24, 2, 0, 0x2b }, { "BS", 1, 26, 4, 0, 0x0e }, { "DEL", 1, 30, 4, 0, 0x53 }, { "TAB", 2, 0, 3, 0, 0x0f }, { "Q", 2, 3, 2, 0, 0x10 },
+	{ "W", 2, 5, 2, 0, 0x11 }, { "E", 2, 7, 2, 0, 0x12 }, { "R", 2, 9, 2, 0, 0x13 }, { "T", 2, 11, 2, 0, 0x14 }, { "Y", 2, 13, 2, 0, 0x15 },
+	{ "U", 2, 15, 2, 0, 0x16 }, { "I", 2, 17, 2, 0, 0x17 }, { "O", 2, 19, 2, 0, 0x18 }, { "P", 2, 21, 2, 0, 0x19 }, { "[\n\5", 2, 23, 2, 0, 0x1a },
+	{ "]\n\6", 2, 25, 2, 0, 0x1b }, { "RETURN", 2, 27, 7, 0, 0x1c }, { "CTRL", 3, 0, 4, 0, 0x1d }, { "A", 3, 4, 2, 0, 0x1e }, { "S", 3, 6, 2, 0, 0x1f },
+	{ "D", 3, 8, 2, 0, 0x20 }, { "F", 3, 10, 2, 0, 0x21 }, { "G", 3, 12, 2, 0, 0x22 }, { "H", 3, 14, 2, 0, 0x23 }, { "J", 3, 16, 2, 0, 0x24 },
+	{ "K", 3, 18, 2, 0, 0x25 }, { "L", 3, 20, 2, 0, 0x26 }, { ";\n+", 3, 22, 2, 0, 0x27 }, { ":\n*", 3, 24, 2, 0, 0x28 }, { "@\n\4", 3, 26, 4, 0, 0x29 },
+	{ "INS", 3, 30, 4, 0, 0x52 }, { "SHIFT\n\1", 4, 0, 5, 0, 0x2a }, { "Z", 4, 5, 2, 0, 0x2c }, { "X", 4, 7, 2, 0, 0x2d }, { "C", 4, 9, 2, 0, 0x2e },
+	{ "V", 4, 11, 2, 0, 0x2f }, { "B", 4, 13, 2, 0, 0x30 }, { "N", 4, 15, 2, 0, 0x31 }, { "M", 4, 17, 2, 0, 0x32 }, { ",\n<", 4, 19, 2, 0, 0x33 },
+	{ ".\n>", 4, 21, 2, 0, 0x34 }, { "/\n?", 4, 23, 2, 0, 0x35 }, { "SHIFT\n\1", 4, 25, 5, 0, 0x36 }, { "CAPS", 4, 30, 4, 0, 0x3a },
+	{ "GRPH", 5, 0, 4, 0, 0x38 }, { "SPACE", 5, 4, 14, 0, 0x39 }, { "{", 5, 18, 2, 0, 0x4b }, { "~", 5, 20, 2, 0, 0x50 }, { "^", 5, 22, 2, 0, 0x48 },
+	{ "}", 5, 24, 2, 0, 0x4d }, { "CLR", 5, 26, 4, 0, 0x47 }, { "HELP", 5, 30, 4, 0, 0x4f },
 };
 static const struct OskKey numberKeys[] = {
 	{ "7", 0, 0, 2, 0, PAD_7 }, { "8", 0, 2, 2, 0, PAD_8 }, { "9", 0, 4, 2, 0, PAD_9 }, { "-", 0, 6, 2, 0, 0x4a },
 	{ "4", 1, 0, 2, 0, PAD_4 }, { "5", 1, 2, 2, 0, 0x4c }, { "6", 1, 4, 2, 0, PAD_6 }, { "+", 1, 6, 2, 0, 0x4e },
 	{ "1", 2, 0, 2, 0, PAD_1 }, { "2", 2, 2, 2, 0, PAD_2 }, { "3", 2, 4, 2, 0, PAD_3 }, { "*", 2, 6, 2, 0, 0x37 },
 	{ "0", 3, 0, 4, 0, PAD_0 }, { ".", 3, 4, 2, 0, PAD_POINT }, { "PGUP", 0, 9, 5, 0, 0x49 }, { "PGDN", 1, 9, 5, 0, 0x51 },
-	{ "NUM", 2, 9, 5, 0, 0x45 }, { "SCRL", 3, 9, 5, 0, 0x46 },
+	{ "NUM", 2, 9, 5, 0, 0x45 }, { "SCRL", 3, 9, 5, 0, 0x46 }, { "BS", 4, 0, 6, 0, 0x0e }, { "RETURN", 4, 6, 8, 0, 0x1c },
 };
-static const struct OskPage keyboardPage = { "KEYBOARD", keyboardKeys, sizeof(keyboardKeys) / sizeof(*keyboardKeys) };
+static const struct OskPage keyboardPage = { "KEYBOARD", keyboardKeys, sizeof(keyboardKeys) / sizeof(*keyboardKeys), "BS", "RETURN" };
+static const struct OskPage necKeyboardPage = { "KEYBOARD", necKeyboardKeys, sizeof(necKeyboardKeys) / sizeof(*necKeyboardKeys), "BS", "RETURN" };
 static const struct OskKey necKeys[] = {
 	{ "XFER", 0, 0, 5, 0, PC98_XFER }, { "NFER", 0, 5, 5, 0, PC98_NFER }, { "KANA", 1, 0, 5, 0, 0x45 }, { "GRPH", 1, 5, 5, 0, 0x38 },
-	{ "STOP", 2, 0, 5, 0, 0x46 }, { "HELP", 2, 5, 5, 0, 0x4f },
+	{ "STOP", 2, 0, 5, 0, 0x46 }, { "HELP", 2, 5, 5, 0, 0x4f }, { "BS", 3, 0, 5, 0, 0x0e }, { "RETURN", 3, 5, 5, 0, 0x1c },
 };
-static const struct OskPage necPage = { "PC-98", necKeys, sizeof(necKeys) / sizeof(*necKeys) };
-static const struct OskPage numberPage = { "NUMBER PAD", numberKeys, sizeof(numberKeys) / sizeof(*numberKeys) };
+static const struct OskPage necPage = { "PC-98", necKeys, sizeof(necKeys) / sizeof(*necKeys), "BS", "RETURN" };
+static const struct OskPage numberPage = { "NUMBER PAD", numberKeys, sizeof(numberKeys) / sizeof(*numberKeys), "BS", "RETURN" };
 
 static struct retro_core_option_v2_category categories[] = {
 	{ "system", "System", "The PC's processor and cards." },
@@ -229,8 +247,10 @@ static struct retro_core_option_v2_definition optionDefinitions[] = {
 		"system", { { "7", "7" }, { "5", "5" }, { NULL, NULL } }, "7" },
 	{ "arq_dos_voodoo_thread", "Voodoo Drawing Thread", NULL, "The 3dfx Voodoo draws on another of the device's cores, which is faster and looks the same. Turn it off if that slows other things down. Applies on Restart.", NULL,
 		"system_performance", { { "enabled", "On" }, { "disabled", "Off" }, { NULL, NULL } }, "enabled" },
-	{ "arq_dos_osk", "On-Screen Keyboard", NULL, "Select opens a keyboard on the screen. A presses a key, Y holds it down, L and R change the page.", NULL,
+	{ "arq_dos_osk", "On-Screen Keyboard", NULL, "Select opens a keyboard on the screen. The sticks move over its halves and L2 and R2 type, or the D-pad and A. Y holds a key down, X deletes, Start is Return, L and R change the page. On a touch screen, type on the keys.", NULL,
 		"input", { { "enabled", "On" }, { "disabled", "Off" }, { NULL, NULL } }, "enabled" },
+	{ "arq_dos_osk_thumbs", "Two-Thumb Typing", NULL, "How two thumbs type on the on-screen keyboard. Buttons is for controllers without sticks: the D-pad and L type on the left half, A, B, X and Y and R on the right. L2 deletes, R2 holds a key down, Start changes the page.", NULL,
+		"input", { { "sticks", "Sticks" }, { "buttons", "Buttons" }, { NULL, NULL } }, "sticks" },
 	{ "arq_dos_joystick", "Joystick", NULL, "Plugs in a joystick: controller 1's left stick and D-pad move it, and A and B are its buttons instead of keys. Some games ask for it to be centered at their start.", NULL,
 		"input", { { "disabled", "Off" }, { "enabled", "On" }, { NULL, NULL } }, "disabled" },
 	{ "arq_dos_key_up", "Key for D-Pad Up", "D-Pad Up", "The key controller 1's D-pad's up presses.", NULL, "input_keys", { { NULL, NULL } }, "Up" },
@@ -445,8 +465,10 @@ static void readInputOptions(void) {
 	bool const wanted = !environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &osk) || !osk.value || strcmp(osk.value, "disabled");
 	struct retro_variable stick = { "arq_dos_joystick", NULL };
 	joystick = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &stick) && stick.value && !strcmp(stick.value, "enabled");
-	static const struct OskPage* const pages[] = { &keyboardPage, &numberPage, &necPage };
-	oskUse(pages, !wanted ? 0 : nec ? 3 : 2);
+	static const struct OskPage *const pages[] = { &keyboardPage, &numberPage }, *const necPages[] = { &necKeyboardPage, &numberPage, &necPage };
+	oskUse(nec ? necPages : pages, !wanted ? 0 : nec ? 3 : 2);
+	struct retro_variable thumbs = { "arq_dos_osk_thumbs", NULL };
+	oskPadThumbs(environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &thumbs) && thumbs.value && !strcmp(thumbs.value, "buttons"));
 	static struct retro_input_descriptor d[BUTTONS + 6];
 	static char texts[BUTTONS][24];
 	unsigned count = 0;
@@ -481,15 +503,7 @@ static bool button(unsigned id) { return input_state_cb(0, RETRO_DEVICE_JOYPAD, 
 
 static void readPad(void) {
 	if (oskHas()) {
-		unsigned held = button(RETRO_DEVICE_ID_JOYPAD_SELECT) ? OSK_TOGGLE | OSK_HOLDING : 0u;
-		if (oskTakesPad()) {
-			held |= (button(RETRO_DEVICE_ID_JOYPAD_UP) ? OSK_UP : 0u) | (button(RETRO_DEVICE_ID_JOYPAD_DOWN) ? OSK_DOWN : 0u) |
-				(button(RETRO_DEVICE_ID_JOYPAD_LEFT) ? OSK_LEFT : 0u) | (button(RETRO_DEVICE_ID_JOYPAD_RIGHT) ? OSK_RIGHT : 0u) |
-				(button(RETRO_DEVICE_ID_JOYPAD_A) || button(RETRO_DEVICE_ID_JOYPAD_B) ? OSK_PRESS : 0u) |
-				(button(RETRO_DEVICE_ID_JOYPAD_Y) ? OSK_LATCH : 0u) | (button(RETRO_DEVICE_ID_JOYPAD_L) ? OSK_PREVIOUS : 0u) |
-				(button(RETRO_DEVICE_ID_JOYPAD_R) ? OSK_NEXT : 0u);
-		}
-		oskUpdate(held);
+		oskUpdate(oskButtons(input_state_cb, 0, button(RETRO_DEVICE_ID_JOYPAD_SELECT)));
 		oskForEachDown(pressOsk);
 	}
 	for (unsigned n = 0; n < BUTTONS && !oskTakesPad(); n++) {
@@ -533,11 +547,10 @@ static void readJoystick(void) {
 		(uint8_t) (button(RETRO_DEVICE_ID_JOYPAD_A) | button(RETRO_DEVICE_ID_JOYPAD_B) << 1));
 }
 
-// The keyboard is drawn in 16 bits a dot, so the picture goes there and back while it's open
+// The picture shows through the keyboard, and only what has changed of it is drawn anew, so the keyboard goes on a copy
 static void drawOsk(void) {
 	const uint32_t* const picture = nec ? necPicture() : pc.picture;
 	unsigned const across = nec ? NEC_WIDTH : pc.width, down = nec ? necHeight() : pc.height;
-	static uint16_t frame[PC_PICTURE_WIDTH * PC_PICTURE_HEIGHT];
 	static uint32_t shown[PC_PICTURE_WIDTH * PC_PICTURE_HEIGHT];
 	if (across != width || down != height) {
 		struct retro_system_av_info info;
@@ -551,14 +564,9 @@ static void drawOsk(void) {
 		return;
 	}
 	for (unsigned n = 0; n < width * height; n++) {
-		uint32_t const c = picture[n];
-		frame[n] = (uint16_t) ((c >> 8 & 0xf800) | (c >> 5 & 0x07e0) | (c >> 3 & 0x1f));
+		shown[n] = picture[n] | 0xff000000;
 	}
-	oskDraw(frame, width, width, height);
-	for (unsigned n = 0; n < width * height; n++) {
-		uint32_t const c = frame[n], red = c >> 11, green = c >> 5 & 63, blue = c & 31;
-		shown[n] = (red << 3 | red >> 2) << 16 | (green << 2 | green >> 4) << 8 | (blue << 3 | blue >> 2);
-	}
+	oskDraw32(shown, width, width, height);
 	video_cb(shown, width, height, width * sizeof(uint32_t));
 }
 
@@ -590,6 +598,11 @@ static int stickSpeed(unsigned id) {
 	return at < 0 ? -speed : speed;
 }
 static void readMouse(int* across, int* down, uint8_t* held) {
+	// (While the keyboard is open the stick is its own, and so are the touches that a frontend gives as a mouse)
+	if (oskTakesPad()) {
+		*across = *down = *held = 0;
+		return;
+	}
 	int const x = input_state_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_X), y = input_state_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_Y);
 	bool const left = input_state_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_LEFT) || pressed[MOUSE_LEFT];
 	bool const right = input_state_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_RIGHT) || pressed[MOUSE_RIGHT];
