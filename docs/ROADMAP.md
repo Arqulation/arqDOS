@@ -397,8 +397,12 @@ Its parts, in this order (begun 2026-12-28):
 20. Programs under a DOS extender (2026-12-29): the processor's table of pages was one for code and data, and where both wanted the same
    place in it the compiled code gave up at that instruction every time. Each has its own now, as on the Pentium, and a protected mode jump
    within a segment is compiled: of a million instructions in 500 frames that were left to the interpreter 100,000 remain. The
-   same game on the RK3566: 1.07 times real speed with the 64-bit core and 0.79 with the 32-bit one. Next: REPE CMPS and SCAS, writes to
-   the 256 colours, and the text and lines the PC-98 draws though nothing has changed.
+   same game on the RK3566: 1.07 times real speed with the 64-bit core and 0.79 with the 32-bit one.
+21. What the PC-98 draws (2026-12-30): a line is drawn again only when its text, dots, colours or modes have changed, by a copy of what it was
+   drawn from, and blank text isn't looked at twice. `PC98_CHECK_LINES` draws those left out all the same and compares them: 1.9 million in
+   that game, none wrong. With nothing else on the RK3566: 1.10 times real speed before and 1.15 after with the 64-bit core, 0.83 and 0.86
+   with the 32-bit one. (Timings beside other jobs are up to 20% off: old and new belong in one job that has the device to itself.) Next:
+   REPE CMPS and SCAS, and writes to RAM beside code, which are a call each.
 
 ## Before a GitHub repository
 
