@@ -93,11 +93,11 @@ static void goes(struct Pc98Video* v, unsigned which, uint64_t clocks, unsigned 
 }
 static uint64_t timeOf(const struct Pc98Video* v, unsigned which, uint64_t clocks, unsigned each) { return v->ran[which] + arqOver(clocks * each + v->parts[which] + PARTS - 1, PARTS); }
 
-// A byte's bits, a byte for each with the leftmost first
-static uint64_t apart(unsigned byte) {
-	uint64_t const each = (byte * 0x0101010101010101u) & 0x0102040810204080u;
-	return ((each + 0x7f7f7f7f7f7f7f7fu) >> 7 | each >> 7) & 0x0101010101010101u;
-}
+// Four bits, a byte for each with the leftmost first
+#define FOUR(n) ((n) >> 3 & 1u) | ((n) >> 2 & 1u) << 8 | ((n) >> 1 & 1u) << 16 | ((n) & 1u) << 24
+static uint32_t const apart[16] = { FOUR(0), FOUR(1), FOUR(2), FOUR(3), FOUR(4), FOUR(5), FOUR(6), FOUR(7), FOUR(8), FOUR(9), FOUR(10), FOUR(11), FOUR(12), FOUR(13),
+	FOUR(14), FOUR(15) };
+#undef FOUR
 
 // Each of the two has lines of its own number, and starts with the other: 480 of dots go with 475 of 25 rows of text
 unsigned pc98Lines(const struct Pc98Video* v) {
@@ -129,20 +129,16 @@ static void drawLine(struct Pc98* pc, unsigned y) {
 		for (unsigned x = 0; x < PC98_WIDTH; ) {
 			uint32_t const at = (graphics.place * 16 + x) & within, left = within + 1 - at, end = left < PC98_WIDTH - x ? x + left : PC98_WIDTH;
 			uint8_t const* from = pc->deep + (page | at);
-			// (Eight at a time, and most often two and two are the same)
-			for (; x + 8 <= end; x += 8, from += 8) {
-				uint64_t eight;
-				memcpy(&eight, from, 8);
-				uint32_t const c0 = colors[eight & 255], c2 = colors[eight >> 16 & 255], c4 = colors[eight >> 32 & 255], c6 = colors[eight >> 48 & 255];
-				bool const twice = !((eight ^ eight >> 8) & 0x00ff00ff00ff00ff);
+			// (Four at a time, and most often two and two are the same)
+			for (; x + 4 <= end; x += 4, from += 4) {
+				uint32_t four;
+				memcpy(&four, from, 4);
+				uint32_t const c0 = colors[four & 255], c2 = colors[four >> 16 & 255];
+				bool const twice = !((four ^ four >> 8) & 0x00ff00ff);
 				out[x] = c0;
-				out[x + 1] = twice ? c0 : colors[eight >> 8 & 255];
+				out[x + 1] = twice ? c0 : colors[four >> 8 & 255];
 				out[x + 2] = c2;
-				out[x + 3] = twice ? c2 : colors[eight >> 24 & 255];
-				out[x + 4] = c4;
-				out[x + 5] = twice ? c4 : colors[eight >> 40 & 255];
-				out[x + 6] = c6;
-				out[x + 7] = twice ? c6 : colors[eight >> 56];
+				out[x + 3] = twice ? c2 : colors[four >> 24];
 			}
 			for (; x < end; x++) {
 				out[x] = colors[*from++];
@@ -154,19 +150,24 @@ static void drawLine(struct Pc98* pc, unsigned y) {
 			colors[n] = colorOf(v, n);
 		}
 		uint8_t const (*const planes)[PC98_PLANE] = pc->planes[v->shown];
-		bool const four = v->modes2 & SIXTEEN;
+		bool const sixteen = v->modes2 & SIXTEEN;
 		for (unsigned x = 0; x < 80; x++) {
 			unsigned const at = (graphics.place * 2 + x) & (PC98_PLANE - 1);
-			unsigned const b = planes[0][at], r = planes[1][at], g = planes[2][at], i = four ? planes[3][at] : 0;
+			unsigned const b = planes[0][at], r = planes[1][at], g = planes[2][at], i = sixteen ? planes[3][at] : 0;
 			if (!(b | r | g | i)) {
 				for (unsigned n = 0; n < 8; n++) {
 					out[x * 8 + n] = colors[0];
 				}
 				continue;
 			}
-			uint64_t const eight = apart(b) | apart(r) << 1 | apart(g) << 2 | apart(i) << 3;
-			for (unsigned n = 0; n < 8; n++) {
-				out[x * 8 + n] = colors[eight >> 8 * n & 15];
+			for (unsigned half = 0; half < 2; half++) {
+				unsigned const by = half ? 0 : 4;
+				uint32_t const four = apart[b >> by & 15] | apart[r >> by & 15] << 1 | apart[g >> by & 15] << 2 | apart[i >> by & 15] << 3;
+				uint32_t* const to = out + x * 8 + half * 4;
+				to[0] = colors[four & 15];
+				to[1] = colors[four >> 8 & 15];
+				to[2] = colors[four >> 16 & 15];
+				to[3] = colors[four >> 24];
 			}
 		}
 	}
@@ -180,11 +181,19 @@ static void drawLine(struct Pc98* pc, unsigned y) {
 	bool const wide = v->modes & WIDE;
 	uint8_t const* const cursor = v->text.cursor;
 	bool const slow = v->frames & 32;   // (blinking text is off for a quarter of the time)
+	uint8_t const* const font = pc->roms->font + 0x800 + (line.scan & 15);
+	unsigned const at = v->text.place & 0xfff;
+	enum { PLAIN = UNDER | BESIDE | REVERSED };
 	uint8_t const* before = NULL;    // the cell whose right half comes next
 	for (unsigned x = 0; x < 80; x += wide ? 2 : 1) {
 		unsigned const place = (line.place + x) & 0xfff;
 		uint8_t const* const cell = pc->text + place * 2;
 		uint8_t const how = pc->text[0x2000 + place * 2];
+		// (Most cells of a game's are blank: a narrow character with nothing on this line, no line of its own and no cursor, not after a wide one)
+		if (!cell[1] && !(before && before[1]) && !(how & PLAIN) && place != at && line.scan < 16 && !font[cell[0] * 16]) {
+			before = NULL;
+			continue;
+		}
 		uint8_t const* const left = before && isPair(before, cell) ? before : NULL;
 		before = left || cell[0] & 0x80 ? NULL : cell;
 		unsigned bits = 0;
@@ -205,7 +214,7 @@ static void drawLine(struct Pc98* pc, unsigned y) {
 				bits ^= 0xff;
 			}
 		}
-		if (cursor[0] & 0x80 && place == (v->text.place & 0xfff) && line.scan >= (cursor[1] & 31) && line.scan <= cursor[2] >> 3 &&
+		if (cursor[0] & 0x80 && place == at && line.scan >= (cursor[1] & 31) && line.scan <= cursor[2] >> 3 &&
 				(cursor[1] & 0x20 || !(v->frames & 16))) {
 			bits ^= 0xff;
 		}

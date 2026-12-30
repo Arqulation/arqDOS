@@ -445,6 +445,7 @@ static void written(void) {
 	pc.ownFont[0][0x21 * 32 + 16] = 0x42;
 	bytes("26c7060e005621 26c70610005621 26c70612005621 26c70614000000 26c6060e20e1 26c6061020e1 26c6061220e1");
 	bytes("26c6060020e1 26c6060220e1 26c6060420f1 26c6060620e1 26c6060820e1 26c6060a20e1");
+	bytes("26c7061800267c 26c7061a000000 26c6061820e1 26c6061a20e1");      // and one with an empty cell after it, where its right half still is
 	static uint8_t const sync[8] = { 0x10, 0x4e, 0x07, 0x25, 0x07, 0x07, 0x90, 0x65 };
 	out(0x62, 0x0e);
 	for (unsigned n = 0; n < 8; n++) {
@@ -472,6 +473,11 @@ static void written(void) {
 		got = got << 1 | (pc.picture[x] != 0);
 	}
 	is("and with a character made here", got, 0x814281);
+	got = 0;
+	for (unsigned x = 96; x < 112; x++) {
+		got = got << 1 | (pc.picture[x] != 0);
+	}
+	is("and with an empty cell after it", got, 0x8142);
 	is("simple graphics", blocks, 0xf0);
 	is("and three blocks on", pc.picture[12 * 640 + 16] ? 1 : 0, 1);
 }
