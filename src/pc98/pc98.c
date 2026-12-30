@@ -70,7 +70,7 @@ void pc98Key(struct Pc98* pc, uint8_t code, bool down) {
 
 // --- Save states: a header, the machine and its memories as they are
 
-enum { STATE_MAGIC = 0x38395141, STATE_VERSION = 4 };
+enum { STATE_MAGIC = 0x38395141, STATE_VERSION = 5 };
 struct Header { uint32_t magic, version, ramSize, size; };
 _Static_assert(offsetof(struct Pc98, switches) - offsetof(struct Pc98, text) - PC98_SWITCHES + 24 == PC98_BATTERY, "what has a battery is in one piece");
 enum { MEMORIES = offsetof(struct Pc98, switches) + 24 - offsetof(struct Pc98, planes) };   // from the planes to the switches

@@ -235,7 +235,10 @@ static void instruction(void) {
 		}
 		break;
 	case 37:
-		if (wide) {
+		if (wide && size == 4 && any(4) == 0) {
+			// To the next instruction, by the segment there is most often
+			put(0xea, 1); put(at + 6, 4); put(any(8) ? 8 + (any(2) ? 3 : 0) : any(11) * 8 + any(4), 2);
+		} else if (wide) {
 			static uint8_t const which[] = { 0xc0, 0xe0, 0xe8 }, pushed[] = { 0x07, 0xa1, 0xa9 };
 			unsigned const s = any(3), selector = (any(8) ? 4 + any(2) : any(11)) * 8 + (any(4) ? 0 : 3);
 			if (any(2)) {
