@@ -418,6 +418,11 @@ Its parts, in this order (begun 2026-12-28):
    1.11; the second as a 486DX2-66 1.42 and 0.61. Without it the processor is 57 to 69% of the time. An interpreter that keeps what it has
    decoded isn't to be made for now: a recompiler on more systems would be worth more, and its memory would be Arqulators' to ask for.
 
+25. Writes to the VGA (2026-12-30): as 22 for the PC, for what is but bytes put in a place: with the planes in a chain, and to a single one of them,
+   where the game this was found in has mostly words. `vgawritestest` does them all over the memory with the recompiler and without. That
+   game as a 486DX2-66, alone on the RK3566 with the 64-bit core: 1.05 to 1.11 times real speed in three runs before, 1.14 and 1.15 in two after.
+   Another that writes little there is as it was. Next: drawing the VGA's picture, which is 10% there, and going from block to block.
+
 ## Before a GitHub repository
 
 The nightly and release workflows from arqCLSC, an icon, and the options in the layout of Arqulators'
