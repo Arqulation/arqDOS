@@ -426,6 +426,12 @@ Its parts, in this order (begun 2026-12-28):
 
    All end in the same state. `jittest-ops` runs made-up programs with them, and each operation and each row that is done as one by itself.
 
+   Later the same day, by the processor's own count of cycles on the RG353M, as other work there makes times differ by a quarter: operations that
+   are done as one save little by being fewer, and with 426 kinds of them the Cortex-A55 waited longer for their code (the 16-bit game took 8 to
+   12% more cycles than with the 40 best). With those 40, the registers in the frame, and a segment that is of another kind leading straight to the
+   next view, the operations take up to 2.5% fewer cycles than before and the recompiler 2 to 3% fewer. The operations take 1.45 times the
+   recompiler's cycles in the 32-bit game and 1.25 times in the other. What is left is in making fewer of them: copies of registers first.
+
 25. Writes to the VGA (2026-12-30): as 22 for the PC, for what is but bytes put in a place: with the planes in a chain, and to a single one of them,
    where the game this was found in has mostly words. `vgawritestest` does them all over the memory with the recompiler and without. That
    game as a 486DX2-66, alone on the RK3566 with the 64-bit core: 1.05 to 1.11 times real speed in three runs before, 1.14 and 1.15 in two after.
