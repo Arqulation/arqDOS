@@ -103,6 +103,8 @@ static void board(void) {
 	uint8_t* const c = malloc(size);
 	for (int i = 0; i < 20; i++) {
 		pcKey(&pc, (uint8_t) (0x10 + i), i & 1);
+		// (The chip leaves a sync's count at 16 once it's over, a state has it as 0, and the next one starts it at that)
+		pc.m.cga.crtc.vsyncCount &= 15;
 		pcSaveState(&pc, a);
 		frames(3);
 		pcSaveState(&pc, b);
@@ -254,7 +256,7 @@ static void pictures(void) {
 			// (Half through the card's second place)
 			pcWrite8(&pc, (n & 1 ? 0xbc000 : 0xb8000) + n, (uint8_t) (mode == 1 && n < 512 ? (n & 1 ? 0x1e : n >> 1) : rnd()));
 		}
-		frames(4);
+		frames(8);                            // (from its power-on the chip goes through all 128 rows once before it is where it should be)
 		uint64_t const synced = pc.m.cga.synced;
 		unsigned seen = 0;
 		for (unsigned f = 0; f < 40; f++) {
@@ -420,6 +422,7 @@ int main(int argc, char** argv) {
 	for (int i = 0; i < 3000 && !failures; i++) {
 		int const p = (int) (rnd() % PLACES);
 		scribble();
+		pc.m.cga.crtc.vsyncCount &= 15;       // (as above)
 		if (rnd() & 1) {
 			pcSaveState(&pc, whole[p]);
 			pcSaveQuick(&pc, quick[p]);
