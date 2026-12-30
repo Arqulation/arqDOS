@@ -336,9 +336,9 @@ static void doze(void) {
 
 // --- What the recompiler asks of the board
 
-// The 256 colours' two windows for a write in a block: where they are, NULL when they aren't, and how much has to be left for the display not
+// The 256 colours' two windows for a write in a block, and all of them in one piece at the two places that is: where they are, NULL when they aren't, and how much has to be left for the display not
 // to have come to its next line. All of it changes only where the time does as well, after which this is asked again
-static uint8_t* quickTo[2];
+static uint8_t* quickTo[4];
 static int32_t quickLeast;
 static void quicken(uint64_t end) {
 	uint64_t const least = on->quiet < end ? arqOverBy((end - on->quiet) * FRACTIONS + clocksTo - 1, clocksTo, clocksInverse) : 0;
@@ -346,12 +346,18 @@ static void quicken(uint64_t end) {
 	for (unsigned n = 0; n < 2; n++) {
 		uint32_t const at = 0xa8000 + n * 0x8000;
 		quickTo[n] = isDeep(at) ? on->deep + pc98DeepAt(on, at) : NULL;
+		uint32_t const flat = n ? 0xfff00000 : 0xf00000;
+		quickTo[2 + n] = lines & 1 << 20 && isDeep(flat) ? on->deep + pc98DeepAt(on, flat) : NULL;
 	}
 }
 static inline uint8_t* quickAt(uint32_t at, unsigned n, int32_t left, int32_t rest) {
-	uint32_t const place = at - 0xa8000;
+	uint32_t const place = at - 0xa8000, high = at >> 19;
+	unsigned const window = high == 0xf00000 >> 19 ? 2 : high == 0xfff00000 >> 19 ? 3 : place < 0x10000 ? place >> 15 : 4;
 	left -= (int32_t) slow;
-	return place < 0x10000 && (place & 0x7fff) + n <= 0x8000 && left > rest && left >= quickLeast && quickTo[place >> 15] ? quickTo[place >> 15] + (place & 0x7fff) : NULL;
+	if (window > 3 || (at & 0x7fff) + n > 0x8000 || left <= rest || left < quickLeast || !quickTo[window]) {
+		return NULL;
+	}
+	return quickTo[window] + (window < 2 ? at & 0x7fff : at & 0x7ffff);
 }
 // The clocks to go before anything is due
 static inline int32_t clocksLeft(void) {
@@ -359,7 +365,7 @@ static inline int32_t clocksLeft(void) {
 	if (on->m.video.deep) {
 		quicken(end);
 	} else {
-		quickTo[0] = quickTo[1] = NULL;
+		quickTo[0] = quickTo[1] = quickTo[2] = quickTo[3] = NULL;
 	}
 	return end > now ? (int32_t) arqOverBy((uint32_t) (end - now < 1 << 20 ? end - now : 1 << 20) * FRACTIONS - 1 - fraction, clocksTo, clocksInverse) : 0;
 }

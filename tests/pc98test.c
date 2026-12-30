@@ -867,6 +867,63 @@ static void deep(void) {
 	is("and the other page", pc.picture[640 * 3 + 22] & 0xffffff, 0x341256);
 }
 
+// Writes all over the 256 colours' windows and what is beside them, while their banks change: the same whether they are compiled code's or not
+static uint32_t scattered(bool interpreted) {
+	pc.interpreted = interpreted;
+	begin();
+	out(0xf2, 0);                    // all the address lines
+	out(0x6a, 7); out(0x6a, 0x21); out(0x68, 0x0f);
+	static uint8_t const sync[2][8] = { { 0x02, 0x4e, 0x07, 0x25, 0x07, 0x07, 0x90, 0x65 }, { 0x02, 0x26, 0x03, 0x11, 0x83, 0x07, 0x90, 0x65 } };
+	for (unsigned g = 0; g < 2; g++) {
+		out(g ? 0xa2 : 0x62, 0x0e);
+		for (unsigned n = 0; n < 8; n++) {
+			out(g ? 0xa0 : 0x60, sync[g][n]);
+		}
+	}
+	out(0x62, 0x6f); out(0xa2, 0x6e); out(0x62, 0x0d); out(0xa2, 0x0d);
+	bytes("b90001 88c8 e6a8 e6aa f6d0 e6ac e6ae e2f2");   // the colours
+	// es from 0 to the end of all addresses, by way of protected mode; the flat window; then to 1000:0
+	bytes("2e0f0116f006 0f20c0 0c01 0f22c0 eb00 b80800 8ec0 0f20c0 24fe 0f22c0 2667c60502010e0001");
+	bytes("0e 1f be0008 06 b80010 8ec0 31ff b90002 f3a4 07 31c0 8ed8 66bb78563412 ea00000010");
+	uint8_t* const main = at;
+	at = roms.itf + 0x6f0;
+	bytes("0f00 00870f00");
+	at = roms.itf + 0x708;
+	bytes("ffff0000 0092cf00");
+	at = roms.itf + 0x800;
+	static const char* const places[] = { "6681e7ffff0100 6681c700800a00", "6681e7ffff0f00 6681c70000f000", "6681e7ffff0700 6681c70000f0ff" };
+	for (unsigned n = 0; n < 3; n++) {
+		bytes("6669db0d661900 6681c35ff36e3c 6689df 66c1ef07");
+		bytes(places[n]);
+		bytes("266766891f 2667895f05 2667885f0b");
+	}
+	bytes("2667881d04000e00 66ff060410 e9");
+	unsigned const back = 0x800 - (unsigned) (at + 2 - roms.itf);
+	*at++ = (uint8_t) back;
+	*at++ = (uint8_t) (back >> 8);
+	at = main;
+	bytes("f4 ebfd");
+	pc98Power(&pc);
+	uint32_t sum = 2166136261;
+	for (unsigned n = 0; n < 20; n++) {
+		pc98RunFrame(&pc);
+		sum = sumOf(pc.m.cpu.r, sizeof(pc.m.cpu.r), sumOf(&pc.m.clock, 8, sumOf(pc.ram, 0x20000, sumOf(pc.planes, sizeof(pc.planes), sumOf(pc.deep, sizeof(pc.deep), sumOf(pc.picture, PC98_WIDTH * 400 * 4, sum))))));
+	}
+	pc.interpreted = false;
+	return sum;
+}
+static void scattering(void) {
+	uint32_t const own = scattered(true);
+	uint32_t rounds, lit[2] = { 0 };
+	memcpy(&rounds, pc.ram + 0x1004, 4);
+	for (unsigned n = 0; n < sizeof(pc.deep); n++) {
+		lit[n >= sizeof(pc.deep) / 2] += !!pc.deep[n];
+	}
+	is("writes to the windows go on", rounds > 500, 1);
+	is("and reach all of the dots", lit[0] > 1000 && lit[1] > 1000, 1);
+	is("the same when compiled", scattered(false) == own, 1);
+}
+
 // Lines that stay as they were aren't drawn again: a frame after any change is as one drawn with nothing known
 static uint32_t dice = 1;
 static unsigned any(unsigned below) {
@@ -1374,6 +1431,7 @@ int main(int argc, char** argv) {
 		cdRom();
 		boxed();
 		deep();
+		scattering();
 		windowed();
 		redrawn();
 		tall();
