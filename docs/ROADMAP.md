@@ -390,6 +390,10 @@ Its parts, in this order (begun 2026-12-28):
 18. On a handheld (2026-12-29): the 32-bit ARM core runs on an RK3566 (three floppy games, and a CD game installed on the 120 MB disk, each
    with the same replay), and its pictures are those of the 64-bit one. Games that were silent had "no sound" in their own set-up program;
    the ones that ask for the board want the PC-9801-86.
+19. The 32-bit ARM core's speed (2026-12-29): a fifth of its time went on 64-bit divisions, which such a processor has no instruction for.
+   They are multiplications now with the same results (`common/over.h`). A PC-98 game in 256 colours on an RK3566 with a 486DX2-66, in the
+   test tool and times real speed: 0.54 before and 0.71 after, starting up 0.74 and 1.71; the 64-bit one has about 0.9. Two PC games take
+   12 and 14% less time. Thumb code is quicker than ARM code here, and tuning for the Cortex-A53 brings nothing.
 
 ## Before a GitHub repository
 
