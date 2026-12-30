@@ -53,6 +53,9 @@ void pc98RunFrame(struct Pc98* pc) {
 	unsigned const height = pc->m.video.text.across && pc98Lines(&pc->m.video) > PC98_HEIGHT ? PC98_TALLEST : PC98_HEIGHT;
 	if (height != pc->height) {
 		memset(pc->picture + PC98_WIDTH * PC98_HEIGHT, 0, sizeof(*pc->picture) * PC98_WIDTH * (PC98_TALLEST - PC98_HEIGHT));
+		for (unsigned y = PC98_HEIGHT; y < PC98_TALLEST; y++) {
+			pc->drawn[y].known = false;
+		}
 		pc->height = height;
 	}
 }

@@ -16,9 +16,15 @@ enum { SHOWN = 1, BLINKS = 2, REVERSED = 4, UNDER = 8, BESIDE = 16 };   // the t
 // One of the controller's clocks is four dots, two of them to a character: of 21.0526 MHz, which is the machine's own clock here, or of 25.175 for 31.47 kHz
 enum { PARTS = 200, SLOW_DOTS = 4 * PARTS, SWIFT_DOTS = 669 };
 
+static void forget(struct Pc98* pc) {
+	for (unsigned y = 0; y < PC98_TALLEST; y++) {
+		pc->drawn[y].known = false;
+	}
+}
 void pc98VideoPower(struct Pc98* pc) {
 	pc->quiet = 0;
 	pc->deepKnown = false;
+	forget(pc);
 	struct Pc98Video* const v = &pc->m.video;
 	upd7220Power(&v->text);
 	upd7220Power(&v->graphics);
@@ -104,26 +110,13 @@ unsigned pc98Lines(const struct Pc98Video* v) {
 	unsigned const lines = v->graphics.across && v->graphics.down > v->text.down ? v->graphics.down : v->text.down;
 	return lines < PC98_TALLEST ? lines : PC98_TALLEST;
 }
-static void drawLine(struct Pc98* pc, unsigned y) {
+static void paintLine(const struct Pc98* pc, uint32_t* out, struct Upd7220Line graphics, struct Upd7220Line line, const uint32_t colors[16]) {
 	struct Pc98Video const* const v = &pc->m.video;
-	uint32_t* const out = pc->picture + y * PC98_WIDTH;
-	struct Upd7220Line graphics = { .shown = false };
-	if (v->modes & ON && v->graphics.shown && y < v->graphics.down && !(v->modes & HIDES_ODD && y & 1)) {
-		graphics = upd7220Line(&pc->m.video.graphics, y);
-	}
 	if (!graphics.shown) {
 		memset(out, 0, PC98_WIDTH * 4);
 	}
-	if (!(v->modes & ON)) {
-		return;
-	}
 	if (graphics.shown && v->deep) {
-		uint32_t* const colors = pc->deepShown;
-		for (unsigned n = 0; n < 256 && !pc->deepKnown; n++) {
-			uint8_t const* const c = v->deepColors[n];
-			colors[n] = (uint32_t) c[1] << 16 | (uint32_t) c[0] << 8 | c[2];
-		}
-		pc->deepKnown = true;
+		uint32_t const* const deepColors = pc->deepShown;
 		// (The controller counts 16 dots to a word here too)
 		uint32_t const page = v->deepWhole ? 0 : (uint32_t) v->shown << 18, within = v->deepWhole ? PC98_DEEP - 1 : PC98_DEEP / 2 - 1;
 		for (unsigned x = 0; x < PC98_WIDTH; ) {
@@ -133,22 +126,18 @@ static void drawLine(struct Pc98* pc, unsigned y) {
 			for (; x + 4 <= end; x += 4, from += 4) {
 				uint32_t four;
 				memcpy(&four, from, 4);
-				uint32_t const c0 = colors[four & 255], c2 = colors[four >> 16 & 255];
+				uint32_t const c0 = deepColors[four & 255], c2 = deepColors[four >> 16 & 255];
 				bool const twice = !((four ^ four >> 8) & 0x00ff00ff);
 				out[x] = c0;
-				out[x + 1] = twice ? c0 : colors[four >> 8 & 255];
+				out[x + 1] = twice ? c0 : deepColors[four >> 8 & 255];
 				out[x + 2] = c2;
-				out[x + 3] = twice ? c2 : colors[four >> 24];
+				out[x + 3] = twice ? c2 : deepColors[four >> 24];
 			}
 			for (; x < end; x++) {
-				out[x] = colors[*from++];
+				out[x] = deepColors[*from++];
 			}
 		}
 	} else if (graphics.shown) {
-		uint32_t colors[16];
-		for (unsigned n = 0; n < 16; n++) {
-			colors[n] = colorOf(v, n);
-		}
 		uint8_t const (*const planes)[PC98_PLANE] = pc->planes[v->shown];
 		bool const sixteen = v->modes2 & SIXTEEN;
 		for (unsigned x = 0; x < 80; x++) {
@@ -171,10 +160,6 @@ static void drawLine(struct Pc98* pc, unsigned y) {
 			}
 		}
 	}
-	if (!v->text.shown || y >= v->text.down) {
-		return;
-	}
-	struct Upd7220Line const line = upd7220Line(&v->text, y);
 	if (!line.shown) {
 		return;
 	}
@@ -228,6 +213,95 @@ static void drawLine(struct Pc98* pc, unsigned y) {
 			}
 		}
 	}
+}
+
+_Static_assert(sizeof(struct Pc98LineHow) == 88, "struct Pc98LineHow has no padding");
+// Whether what a line is from is as it was, which it is from then on
+static bool stays(uint8_t* was, const uint8_t* is, size_t size) {
+	if (!memcmp(was, is, size)) {
+		return true;
+	}
+	memcpy(was, is, size);
+	return false;
+}
+static void drawLine(struct Pc98* pc, unsigned y) {
+	struct Pc98Video const* const v = &pc->m.video;
+	struct Pc98Line* const l = &pc->drawn[y];
+	struct Upd7220Line graphics = { .shown = false }, line = { .shown = false };
+	struct Pc98LineHow how;
+	memset(&how, 0, sizeof(how));
+	if (v->modes & ON && v->graphics.shown && y < v->graphics.down && !(v->modes & HIDES_ODD && y & 1)) {
+		graphics = upd7220Line(&v->graphics, y);
+	}
+	if (v->modes & ON && v->text.shown && y < v->text.down) {
+		line = upd7220Line(&v->text, y);
+	}
+	bool same = l->known && !l->own;
+	if (graphics.shown && v->deep) {
+		for (unsigned n = 0; n < 256 && !pc->deepKnown; n++) {
+			uint8_t const* const c = v->deepColors[n];
+			pc->deepShown[n] = (uint32_t) c[1] << 16 | (uint32_t) c[0] << 8 | c[2];
+		}
+		pc->deepPalettes += !pc->deepKnown;
+		pc->deepKnown = true;
+		how.deep = v->deepWhole ? 2 : 1;
+		how.deepColors = pc->deepPalettes;
+		how.place = graphics.place;
+		how.page = v->deepWhole ? 0 : v->shown;
+		uint32_t const size = v->deepWhole ? PC98_DEEP : PC98_DEEP / 2, at = graphics.place * 16 & (size - 1);
+		same = at + PC98_WIDTH <= size && stays(l->dots, pc->deep + how.page * (PC98_DEEP / 2) + at, PC98_WIDTH) && same;
+	} else if (graphics.shown) {
+		for (unsigned n = 0; n < 16; n++) {
+			how.colors[n] = colorOf(v, n);
+		}
+		how.deep = 3;
+		how.modes2 = v->modes2 & SIXTEEN;
+		how.place = graphics.place;
+		how.page = v->shown;
+		unsigned const at = graphics.place * 2 & (PC98_PLANE - 1);
+		same = at + 80 <= PC98_PLANE && same;
+		for (unsigned n = 0; n < (how.modes2 ? 4 : 3) && at + 80 <= PC98_PLANE; n++) {
+			same = stays(l->dots + 80 * n, pc->planes[v->shown][n] + at, 80) && same;
+		}
+	}
+	uint8_t const* const cursor = v->text.cursor;
+	if (line.shown) {
+		unsigned const at = line.place & 0xfff;
+		how.modes = v->modes & (ON | SIMPLE | WIDE);
+		how.text = (uint16_t) at;
+		how.scan = line.scan;
+		how.under = v->lines[1];
+		how.cursor = cursor[0] & 0x80 ? v->text.place & 0xfff : 0xffff;
+		how.from = cursor[0] & 0x80 ? cursor[1] : 0;
+		how.to = cursor[0] & 0x80 ? cursor[2] >> 3 : 0;
+		// (What goes on from the memory's end at its start is always drawn)
+		same = at + 80 <= 0x1000 && stays(l->cells[0], pc->text + at * 2, 160) && same;
+		same = at + 80 <= 0x1000 && stays(l->cells[1], pc->text + 0x2000 + at * 2, 160) && same;
+		how.phase = l->blinks ? v->frames & 48 : 0;
+	}
+	uint32_t* const out = pc->picture + y * PC98_WIDTH;
+	if (same && !memcmp(&how, &l->how, sizeof(how))) {
+#ifdef PC98_CHECK_LINES
+		// (For trying it out: that it would have been the same)
+		static uint32_t again[PC98_WIDTH];
+		paintLine(pc, again, graphics, line, how.colors);
+		PC98_CHECK_LINES(!memcmp(again, out, sizeof(again)), y);
+#endif
+		return;
+	}
+	paintLine(pc, out, graphics, line, how.colors);
+	l->blinks = l->own = false;
+	if (line.shown) {
+		l->blinks = cursor[0] & 0x80 && !(cursor[1] & 0x20);
+		for (unsigned x = 0; x < 80; x++) {
+			unsigned const at = ((line.place + x) & 0xfff) * 2, row = pc->text[at] & 0x7f;
+			l->blinks |= (pc->text[0x2000 + at] & BLINKS) != 0;
+			l->own |= pc->text[at + 1] && (row == 0x56 || row == 0x57);
+		}
+		how.phase = l->blinks ? v->frames & 48 : 0;
+	}
+	l->how = how;
+	l->known = true;
 }
 
 // --- The planes. The graphics controller's words are changed through the GRCG as well

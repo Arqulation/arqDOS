@@ -191,6 +191,20 @@ struct Pc98State {
 	uint8_t reserved[2];
 };
 
+// What a line of the picture was drawn from: while all of it stays, so does the line
+struct Pc98Line {
+	struct Pc98LineHow {
+		uint32_t colors[16];         // the planes' as they are shown
+		uint32_t deepColors;         // or which of the 256 colours' palettes it was
+		uint32_t place, page;        // of the dots
+		uint16_t text, cursor;       // the first cell, and the one with the cursor
+		uint8_t modes, modes2, deep, scan, under, from, to, phase;   // (phase: of what blinks, if anything does)
+	} how;
+	bool known, blinks, own;         // (own: has a character made by the program, whose dots may change)
+	uint8_t cells[2][160];           // the characters and their attributes
+	uint8_t dots[PC98_WIDTH];        // or 80 bytes of each plane
+};
+
 struct Pc98 {
 	struct Pc98State m;
 	uint8_t* ram;                    // from address 0 on; what is between 640 KB and 1 MB is the ROM's copy
@@ -214,6 +228,8 @@ struct Pc98 {
 	uint64_t quiet;                  // when the display has its next line's end: nothing written to its memory before then can be seen. 0 when it isn't known
 	uint32_t deepShown[256];         // the 256 colours as the picture has them, for as long as
 	bool deepKnown;                  // this is so
+	uint32_t deepPalettes;           // how many there have been
+	struct Pc98Line drawn[PC98_TALLEST];
 	void (*trace)(bool write, uint16_t port, uint8_t data);   // for finding out what a program wants of the board
 	uint32_t picture[PC98_WIDTH * PC98_TALLEST];
 	unsigned height;                 // its lines: 400, or 480 when a program has asked for more than those

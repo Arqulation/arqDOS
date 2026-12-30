@@ -862,6 +862,78 @@ static void deep(void) {
 	is("and the other page", pc.picture[640 * 3 + 22] & 0xffffff, 0x341256);
 }
 
+// Lines that stay as they were aren't drawn again: a frame after any change is as one drawn with nothing known
+static uint32_t dice = 1;
+static unsigned any(unsigned below) {
+	dice ^= dice << 13;
+	dice ^= dice >> 17;
+	dice ^= dice << 5;
+	return (dice >> 8) % below;
+}
+static void redrawn(void) {
+	static uint32_t picture[PC98_WIDTH * PC98_TALLEST];
+	uint8_t* const state = malloc(pc98StateSize(&pc));
+	begin();
+	for (unsigned n = 0; n < sizeof(roms.font); n++) {
+		roms.font[n] = any(3) ? 0 : (uint8_t) any(256);
+	}
+	static uint8_t const sync[2][8] = { { 0x10, 0x4e, 0x07, 0x25, 0x07, 0x07, 0x90, 0x65 }, { 0x06, 0x26, 0x03, 0x11, 0x83, 0x07, 0x90, 0x65 } };
+	for (unsigned g = 0; g < 2; g++) {
+		unsigned const port = g ? 0xa0 : 0x60;
+		out(port + 2, 0x0e);
+		for (unsigned n = 0; n < 8; n++) {
+			out(port, sync[g][n]);
+		}
+		out(port + 2, 0x47); out(port, g ? 40 : 80);
+		out(port + 2, 0x4b); out(port, g ? 0 : 0x0f); out(port, 0); out(port, 0x7b);
+	}
+	out(0xa2, 0x70); out(0xa0, 0); out(0xa0, 0); out(0xa0, 0); out(0xa0, 0x19);
+	out(0x68, 0x0f); out(0x62, 0x6f); out(0xa2, 0x6e); out(0x62, 0x0d); out(0xa2, 0x0d);
+	run(3);
+	unsigned differ = 0, still = 0, lit = 0;
+	for (unsigned round = 0; round < 400; round++) {
+		for (unsigned changes = any(4); changes; changes--) {
+			unsigned const place = any(80 * 25) * 2;
+			switch (any(16)) {
+			case 0: case 1: pc.text[place] = (uint8_t) (any(3) ? any(256) : 0x36 + any(2) * 128); break;
+			case 2: pc.text[place + 1] = (uint8_t) (any(2) ? any(128) : 0); break;
+			case 3: case 4: pc.text[0x2000 + place] = (uint8_t) any(256); break;
+			case 5: pc.text[place] = 0x56; pc.text[place + 1] = 0x21; pc.text[0x2000 + place] = 0xe1; break;
+			case 6: pc.ownFont[any(2)][0x21 * 32 + any(32)] = (uint8_t) any(256); break;
+			case 7: case 8: pc.planes[any(2)][any(4)][any(80 * 400)] = (uint8_t) any(256); break;
+			case 9: pc.deep[any(PC98_DEEP)] = (uint8_t) any(256); break;
+			case 10: pc98VideoOut(&pc, 0x68, any(6) ? any(12) : 14 + (any(4) != 0)); break;
+			case 11: pc98VideoOut(&pc, 0xa8, any(256)); pc98VideoOut(&pc, 0xaa + 2 * any(3), any(256)); break;
+			case 12: pc98VideoOut(&pc, 0x6a, any(2)); pc98VideoOut(&pc, 0xa4, any(2)); break;
+			case 13: pc.m.video.deep = any(3) == 0; pc.m.video.deepWhole = any(2); break;
+			case 14: pc.m.video.text.cursor[any(3)] = (uint8_t) any(256); pc.m.video.text.place = any(80 * 25); break;
+			default: pc.m.video.lines[1] = (uint8_t) any(16); break;
+			}
+		}
+		pc98SaveState(&pc, state);
+		pc98RunFrame(&pc);
+		memcpy(picture, pc.picture, sizeof(picture));
+		unsigned known = 0;
+		for (unsigned y = 0; y < PC98_TALLEST; y++) {
+			known += pc.drawn[y].known;
+			pc.drawn[y].known = false;
+		}
+		still += known >= PC98_HEIGHT;
+		pc98LoadState(&pc, state, pc98StateSize(&pc));
+		pc98RunFrame(&pc);
+		differ += memcmp(picture, pc.picture, sizeof(picture)) != 0;
+		for (unsigned n = 0; n < PC98_WIDTH * PC98_HEIGHT; n++) {
+			if (picture[n]) {
+				lit++;
+				break;
+			}
+		}
+	}
+	is("frames that weren't as if all of it were drawn", differ, 0);
+	is("(and something was seen in most)", lit > 200 && still > 200, 1);
+	free(state);
+}
+
 // The window on a character has both halves of a wide one, and one half of the special rows'
 static void windowed(void) {
 	begin();
@@ -1298,6 +1370,7 @@ int main(int argc, char** argv) {
 		boxed();
 		deep();
 		windowed();
+		redrawn();
 		tall();
 		emptyDrive();
 		speed();
