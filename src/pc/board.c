@@ -344,51 +344,66 @@ static uint32_t in32(uint16_t port) {
 // nobody asks)
 static uint64_t quickEnd;
 static int32_t quickLeast;
-static uint32_t quickPlanes, quickApart;     // where the planes are, and the one written to when they aren't in a chain; 4 or more: another way
+static uint32_t quickPlanes, quickApart;     // where the planes are, and the one written to when they aren't in a chain
 static bool quickKnown, quickThere;
+static uint32_t quickPlane(void) {
+	uint32_t const planes = on->simplePlanes;
+	return planes == 0xff ? 0 : planes == 0xff00 ? 1 : planes == 0xff0000 ? 2 : planes == 0xff000000 ? 3 : 4;
+}
 static __attribute__((noinline)) void quicken(void) {
 	quickKnown = true;
-	quickThere = local && pcIsVideo(0xa0000) && !on->m.ega.s3.mapped && (on->simple == PC_EGA_CHAINED || on->simple == PC_EGA_APART);
+	quickThere = local && pcIsVideo(0xa0000) && !on->m.ega.s3.mapped && (on->simple == PC_EGA_CHAINED || (on->simple == PC_EGA_APART && quickPlane() < 4));
 	if (!quickThere) {
 		return;
 	}
 	uint64_t const least = on->quiet < quickEnd ? arqOverBy((quickEnd - on->quiet) * PC_FRACTIONS + clocksTo - 1, clocksTo, clocksInverse) : 0;
 	quickLeast = least < INT32_MAX ? (int32_t) least : INT32_MAX;
 	quickPlanes = pcPlanesAt(on);
-	uint32_t const planes = on->simplePlanes;
-	quickApart = on->simple == PC_EGA_CHAINED ? UINT32_MAX : planes == 0xff ? 0 : planes == 0xff00 ? 1 : planes == 0xff0000 ? 2 : planes == 0xff000000 ? 3 : 4;
+	quickApart = on->simple == PC_EGA_CHAINED ? UINT32_MAX : quickPlane();
 }
-static inline uint8_t* quickAt(uint32_t at, unsigned n, int32_t left, int32_t rest) {
+static inline bool quickly(uint32_t at, unsigned n, uint32_t data, int32_t left, int32_t rest) {
 	uint32_t const offset = at - 0xa0000;
 	if (offset >= 0x10000) {
-		return NULL;
+		return false;
 	}
 	if (!quickKnown) {
 		quicken();
 	}
 	left -= (int32_t) (LOCAL_WRITE * times);
 	if (!quickThere || left <= rest || left < quickLeast) {
-		return NULL;
+		return false;
 	}
-	uint32_t four, byte;
 	if (quickApart == UINT32_MAX) {
-		four = quickPlanes + (offset & ~3u) * 4;
-		byte = offset & 3;
-		if (byte + n > 4) {
-			return NULL;
+		uint32_t const four = quickPlanes + (offset & ~3u) * 4;
+		if ((offset & 3) + n > 4 || four - on->quietFrom < on->quietSize) {
+			return false;
 		}
-	} else {
-		four = quickPlanes + offset * 4;
-		byte = quickApart;
-		if (n > 1 || byte > 3) {
-			return NULL;
+		on->touched[four >> PC_PAGE] = 0xff;
+		uint8_t* const to = on->ram + four + (offset & 3);
+		if (n == 1) {
+			*to = (uint8_t) data;
+		} else if (n == 2) {
+			memcpy(to, &data, 2);
+		} else {
+			memcpy(to, &data, 4);
 		}
+		return true;
 	}
-	if (four - on->quietFrom < on->quietSize) {
-		return NULL;
+	uint32_t const four = quickPlanes + offset * 4, last = four + (n - 1) * 4;
+	if (offset + n > 0x10000 || four - on->quietFrom < on->quietSize || last - on->quietFrom < on->quietSize) {
+		return false;
 	}
-	on->touched[four >> PC_PAGE] = 0xff;
-	return on->ram + four + byte;
+	on->touched[four >> PC_PAGE] = on->touched[last >> PC_PAGE] = 0xff;
+	uint8_t* const to = on->ram + four + quickApart;
+	to[0] = (uint8_t) data;
+	if (n > 1) {
+		to[4] = (uint8_t) (data >> 8);
+	}
+	if (n > 2) {
+		to[8] = (uint8_t) (data >> 16);
+		to[12] = (uint8_t) (data >> 24);
+	}
+	return true;
 }
 // The clocks to go before anything is due
 static inline int32_t clocksLeft(void) {
@@ -470,7 +485,7 @@ static inline unsigned busWriteSoon(uint32_t at, unsigned n, uint32_t data, int3
 	return pcEgaWriteSoon(on, at, n, data) ? took : 0;
 }
 #define X86J_STORE(at, n, data, left, rest) busWriteSoon(at, n, data, left, rest)
-#define X86J_QUICK(at, n, left, rest) quickAt(at, n, left, rest)
+#define X86J_QUICK(at, n, data, left, rest) quickly(at, n, data, left, rest)
 #define X86J_QUICK_CLOCKS ((int32_t) (LOCAL_WRITE * times))
 #define X86J_STORES(at, from, data, n, count, clocks) busWriteMany(at, from, data, n, count, clocks)
 #define X86J_RAM on->ram

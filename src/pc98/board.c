@@ -354,20 +354,28 @@ static __attribute__((noinline)) void quicken(void) {
 		quickTo[2 + n] = lines & 1 << 20 && isDeep(flat) ? on->deep + pc98DeepAt(on, flat) : NULL;
 	}
 }
-static inline uint8_t* quickAt(uint32_t at, unsigned n, int32_t left, int32_t rest) {
+static inline bool quickly(uint32_t at, unsigned n, uint32_t data, int32_t left, int32_t rest) {
 	uint32_t const place = at - 0xa8000, high = at >> 19;
 	unsigned const window = high == 0xf00000 >> 19 ? 2 : high == 0xfff00000 >> 19 ? 3 : place < 0x10000 ? place >> 15 : 4;
 	if (window > 3) {
-		return NULL;
+		return false;
 	}
 	if (!quickKnown) {
 		quicken();
 	}
 	left -= (int32_t) slow;
 	if ((at & 0x7fff) + n > 0x8000 || left <= rest || left < quickLeast || !quickTo[window]) {
-		return NULL;
+		return false;
 	}
-	return quickTo[window] + (window < 2 ? at & 0x7fff : at & 0x7ffff);
+	uint8_t* const to = quickTo[window] + (window < 2 ? at & 0x7fff : at & 0x7ffff);
+	if (n == 1) {
+		*to = (uint8_t) data;
+	} else if (n == 2) {
+		memcpy(to, &data, 2);
+	} else {
+		memcpy(to, &data, 4);
+	}
+	return true;
 }
 // The clocks to go before anything is due
 static inline int32_t clocksLeft(void) {
@@ -435,7 +443,7 @@ static uint32_t writeMany(uint32_t at, const uint8_t* from, uint32_t data, unsig
 	return count;
 }
 #define X86J_STORE(at, n, data, left, rest) writeSoon(at, n, data, left, rest)
-#define X86J_QUICK(at, n, left, rest) quickAt(at, n, left, rest)
+#define X86J_QUICK(at, n, data, left, rest) quickly(at, n, data, left, rest)
 #define X86J_QUICK_CLOCKS ((int32_t) slow)
 #define X86J_STORES(at, from, data, n, count, clocks) writeMany(at, from, data, n, count, clocks)
 #define X86J_RAM on->ram

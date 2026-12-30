@@ -58,7 +58,26 @@ writes:
 	ja odd
 	mov [es:di+1], ebx
 odd:
-	loop writes
+	; from a line's last byte to the next one's first
+	call dice
+	mov al, dh
+	mov ah, 80
+	mul ah
+	dec ax
+	mov di, ax
+	cmp di, 0xfff0
+	ja over
+	mov [es:di], bx
+over:
+	dec cx
+	jnz writes
+	; and from the window's end to what is after it
+	push es
+	push word 0xa001
+	pop es
+	mov [es:0xffef], bx
+	mov [es:0xffed], ebx
+	pop es
 	inc bp
 	mov [count], bp
 	jmp again
