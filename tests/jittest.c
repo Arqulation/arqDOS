@@ -238,6 +238,18 @@ static void instruction(void) {
 		if (wide && size == 4 && any(4) == 0) {
 			// To the next instruction, by the segment there is most often
 			put(0xea, 1); put(at + 6, 4); put(any(8) ? 8 + (any(2) ? 3 : 0) : any(11) * 8 + any(4), 2);
+		} else if (wide && size == 4 && any(2)) {
+			// Of one kind and then of another, and what is there is used, at the end of one too
+			static uint8_t const which[] = { 0xc0, 0xe0, 0xe8 }, prefix[] = { 0x26, 0x64, 0x65 }, kinds[] = { 4, 5, 7, 10, 2, 0 };
+			unsigned const s = any(3), one = any(6);
+			for (unsigned k = 0; k < 2; k++) {
+				unsigned const kind = kinds[(one + k * (1 + any(5))) % 6];
+				put(0xb8, 1); put(kind * 8 + (any(4) ? 0 : 3), 4);
+				put(0x8e, 1); put(which[s], 1);
+				if (kind || any(8) == 0) {
+					put(prefix[s], 1); put(0xa0 | (any(4) ? 0 : 2) | any(2), 1); put(any(4) ? DATA % (kind == 7 ? 0x10000 : SIZE) + any(0x3000) : (kind == 7 ? 0xfffc : 0x23ffc) + any(6), 4);
+				}
+			}
 		} else if (wide) {
 			static uint8_t const which[] = { 0xc0, 0xe0, 0xe8 }, pushed[] = { 0x07, 0xa1, 0xa9 };
 			unsigned const s = any(3), selector = (any(8) ? 4 + any(2) : any(11)) * 8 + (any(4) ? 0 : 3);
