@@ -177,8 +177,13 @@ static void characters(struct Pc* pc, struct PcEga* e, unsigned y, unsigned colu
 				typedef uint8_t Dots __attribute__((vector_size(16)));
 				Dots dots;
 				memcpy(&dots, four, 16);
+#ifdef __clang__
+				Dots const low = __builtin_shufflevector(dots, dots, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7);
+				Dots const high = __builtin_shufflevector(dots, dots, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13, 14, 14, 15, 15);
+#else
 				Dots const low = __builtin_shuffle(dots, (Dots) { 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7 });
 				Dots const high = __builtin_shuffle(dots, (Dots) { 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13, 14, 14, 15, 15 });
+#endif
 				memcpy(out, &low, 16);
 				memcpy(out + 16, &high, 16);
 			}
