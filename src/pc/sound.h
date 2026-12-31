@@ -36,7 +36,8 @@ struct PcSound {
 	uint8_t bits, codes, codesLeft, step, reference, value;   // ADPCM
 	uint8_t interrupts;              // bit 0 the 8-bit one, bit 1 the 16-bit one
 	uint8_t mixerAt, mixer[256];
-	uint8_t reserved[11];
+	uint8_t reserved[3];
+	int16_t low[2], band[2];         // the output filter: what comes out of it, and what it goes by
 };
 
 struct Pc;

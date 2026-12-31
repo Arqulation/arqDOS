@@ -6,7 +6,9 @@
 //   - Every card has the YMF262; the AdLib and the 2.0 show only the half of it that is a YM3812.
 //   - The mixers' volumes are up after a reset, as the cards' own software sets them, and not at -11 to -14 dB.
 //   - A new transfer replaces one that repeats at once, not at its block's end.
-//   - Recording gives silence. The filters, tone controls and MIDI aren't here, nor commands E2h and E3h.
+//   - The output filters are of the second order: the guide has the Pro's at 3.2 kHz, and says only that the 16's goes by the sampling
+//     rate, which is taken for 0.45 of it. The 2.0's, if it has one, isn't described.
+//   - Recording gives silence. The input filters, tone controls and MIDI aren't here, nor commands E2h and E3h.
 //   - The ADPCM formats aren't described there: they are as is generally known of them, not checked against a card.
 //   - Commands E0h, E4h, E8h, F2h and F3h aren't in the guide, but programs use them to find a card.
 
@@ -35,9 +37,45 @@ static inline int32_t within(int32_t v) { return v > 32767 ? 32767 : v < -32768 
 
 // --- What comes out
 
-static void mix(struct PcSound* s) {
+// How far the filter goes in half a sample of the FM chip's, in 65536ths: twice the sine of pi times its frequency over 99432 Hz. 0 for none
+static int32_t filterStep(const struct PcSound* s) {
+	if (s->card == PC_SOUND_SBPRO) {
+		return s->mixer[0x0e] & 0x20 ? 0 : 13229;
+	}
+	if (!is16(s) || !s->steps || !s->per) {
+		return 0;
+	}
+	uint64_t const x = 13341490ull * s->per / s->steps;
+	if (x > 31500) {                 // (from 34 kHz on it is past what can be heard)
+		return 0;
+	}
+	uint64_t const cube = x * x * x >> 32;
+	return (int32_t) (2 * (x - cube / 6 + (cube * x >> 16) * x / 120 / 65536));
+}
+// True when what comes out has changed
+static bool filterRun(struct PcSound* s, int32_t step) {
+	bool changed = false;
 	for (unsigned n = 0; n < 2; n++) {
-		int32_t fm = s->fmLevel[n], voice = s->dac[n];
+		int32_t low = s->low[n], band = s->band[n];
+		for (unsigned twice = 0; twice < 2; twice++) {
+			low = within(low + (int32_t) (((int64_t) step * band + 32768) >> 16));
+			int32_t const more = s->dac[n] - low - (int32_t) ((92682ll * band + 32768) >> 16);
+			band = within(band + (int32_t) (((int64_t) step * more + 32768) >> 16));
+		}
+		changed |= low != s->low[n];
+		s->low[n] = (int16_t) low;
+		s->band[n] = (int16_t) band;
+	}
+	return changed;
+}
+
+static void mix(struct PcSound* s) {
+	if (!filterStep(s)) {
+		memcpy(s->low, s->dac, sizeof(s->low));
+		s->band[0] = s->band[1] = 0;
+	}
+	for (unsigned n = 0; n < 2; n++) {
+		int32_t fm = s->fmLevel[n], voice = s->low[n];
 		if (s->card == PC_SOUND_SBPRO) {
 			unsigned const shift = n ? 1 : 5;
 			fm = fm * levels3[s->mixer[0x26] >> shift & 7] >> 12;
@@ -56,11 +94,17 @@ static void mix(struct PcSound* s) {
 
 static void listen(struct Pc* pc, uint64_t to) {
 	struct PcSound* const s = &pc->m.sound;
+	int32_t const step = filterStep(s);
 	for (; s->fmNext <= to; s->fmNext += YMF262_SAMPLE) {
-		if (!s->fmUsed) {
+		bool const changed = step && filterRun(s, step);
+		if (!s->fmUsed && !changed) {
 			continue;
 		}
 		pcLevelHold(&s->out, &pc->cardHeard, s->fmNext);
+		if (!s->fmUsed) {
+			mix(s);
+			continue;
+		}
 		int32_t out[4];
 		ymf262Clock(&s->fm);
 		ymf262Output(&s->fm, out);

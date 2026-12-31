@@ -315,6 +315,32 @@ static void states(void) {
 	free(state);
 }
 
+// A tone of a quarter of 10,000 Hz, and the one the steps between its samples leave at three quarters: what the filter lets of each
+static void filters(void) {
+	double plain[2] = { 0 };
+	for (unsigned which = 0; which < 3; which++) {
+		start(PC_8088, which == 2 ? PC_SOUND_SB16 : PC_SOUND_SBPRO);
+		reset();
+		for (unsigned n = 0; n < 4000; n++) {
+			store(BUFFER + n, (uint8_t) lrint(128 + 100 * sin(2 * M_PI * n / 4 + 0.5)));
+		}
+		dma(1, BUFFER, 4000);
+		if (!which) {
+			out(0x224, 0x0e), out(0x225, 0x20);
+		}
+		dsp(0xd1), dsp(0x40), dsp(256 - 100), dsp(0x48), dsp(0xcf), dsp(0x07), dsp(0x1c);
+		run(60, true);
+		for (unsigned tone = 0; tone < 2; tone++) {
+			double const f = tone ? 7500 : 2500, edge = which == 2 ? 4500 : 3200, now = loud(0, f);
+			if (!which) {
+				plain[tone] = now;
+			} else {
+				CHECK(near(now, plain[tone] / sqrt(1 + pow(f / edge, 4)), 0.08));
+			}
+		}
+	}
+}
+
 int main(void) {
 	if (!pcCreate(pc, 4 << 20)) {
 		return 1;
@@ -323,6 +349,7 @@ int main(void) {
 	voices();
 	music();
 	mixers();
+	filters();
 	states();
 	pcDestroy(pc);
 	puts(failed ? "FAILED" : "OK");
