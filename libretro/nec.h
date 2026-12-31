@@ -37,6 +37,10 @@ const int16_t* necSound(size_t* count);
 size_t necStateSize(void);
 bool necSave(uint8_t* out);
 bool necLoad(const uint8_t* in, size_t size);
+// And behind it, apart, as states from before don't have it: the hard disk's place. NULL for one of those
+enum { NEC_PLACE = 16 };
+void necPlace(uint8_t* out);
+void necGo(const uint8_t* in);
 void* necMemory(unsigned id, size_t* size);
 
 #endif

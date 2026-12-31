@@ -70,6 +70,66 @@ int main(void) {
 	hardClose(h);
 	is("another disk doesn't get what was written over this one", hardOpenOver(own, over) == NULL, 1);
 	is("nor is a file that isn't a disk one", hardOpen(over, 10) == NULL, 1);
+	remove(over);
+
+	// The history: back and forward to any place it has been at, whatever was written since, also after it was closed
+	static const char past[] = "diskfiletest.history";
+	remove(past);
+	enum { SECTORS_USED = 6, PLACES = 40 };
+	static uint8_t disk[SECTORS_USED], were[PLACES][SECTORS_USED], place[PLACES][HARD_PLACE];
+	unsigned seed = 1, bad = 0, went = 0;
+	for (unsigned kind = 0; kind < 2; kind++) {
+		remove(own);
+		h = hardOpen(own, 10);
+		if (kind) {
+			hardClose(h);
+			h = hardOpenOver(own, over);
+		}
+		hardHistory(h, past);
+		memset(disk, 0, sizeof(disk));
+		unsigned places = 0;
+		for (unsigned n = 0; n < 6000; n++) {
+			seed = seed * 1103515245 + 12345;
+			unsigned const what = seed >> 16 & 63, which = seed >> 22 & 255;
+			if (what < 40) {
+				disk[which % SECTORS_USED] = (uint8_t) (which % 5);
+				memset(data, which % 5, sizeof(data));
+				bad += !hardWrite(h, which % SECTORS_USED * 200, data);
+			} else if (what < 48) {
+				unsigned const at = places < PLACES ? places++ : which % PLACES;
+				hardPlace(h, place[at]);
+				memcpy(were[at], disk, sizeof(disk));
+			} else if (what < 60 && places) {
+				unsigned const at = which % places;
+				bad += !hardGo(h, place[at]);
+				memcpy(disk, were[at], sizeof(disk));
+				went++;
+			} else if (what == 60) {
+				hardFlush(h);
+				hardClose(h);
+				h = kind ? hardOpenOver(own, over) : hardOpen(own, 10);
+				hardHistory(h, past);
+			}
+			for (unsigned k = 0; k < SECTORS_USED; k++) {
+				bad += !hardRead(h, k * 200, back) || back[0] != disk[k] || back[511] != disk[k];
+			}
+		}
+		// Changed without it, the disk begins another
+		hardFlush(h);
+		hardClose(h);
+		h = kind ? hardOpenOver(own, over) : hardOpen(own, 10);
+		memset(data, 0x77, sizeof(data));
+		for (unsigned k = 0; k < SECTORS_USED; k++) {
+			hardWrite(h, k * 200, data);
+		}
+		hardHistory(h, past);
+		is("a place in another history isn't gone to", hardGo(h, place[0]), 0);
+		is("and nothing is changed for it", hardRead(h, 0, back) && back[0] == 0x77, 1);
+		hardClose(h);
+	}
+	is("the disk goes where a state has it", bad, 0);
+	is("many times", went > 1000, 1);
+	remove(past);
 	remove(own);
 	remove(over);
 	printf("%u checks, %u wrong\n", checks, wrong);

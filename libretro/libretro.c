@@ -243,6 +243,8 @@ static struct retro_core_option_v2_definition optionDefinitions[] = {
 		"system", { { "vga", "VGA" }, { "ega", "EGA" }, { "cga", "CGA" }, { "tandy", "Tandy" }, { "hercules", "Hercules" }, { NULL, NULL } }, "vga" },
 	{ "arq_dos_voodoo", "3dfx Voodoo", NULL, "A 3D card beside the VGA, for the games of 1996 to 1999 with a version for 3dfx or Glide. Choose the Pentium with it, or at least the 80486. Only with the VGA. Applies when a game is opened.", NULL,
 		"system", { { "disabled", "Off" }, { "enabled", "On" }, { NULL, NULL } }, "disabled" },
+	{ "arq_dos_rate", "Frame Rate", NULL, "VGA shows 70 pictures a second in most games, more than a 60 Hz screen can, so at 60 one in seven is left out. If your screen does 70 Hz or more, follow the graphics card for smoother movement. The screen may blink when a game changes modes.", NULL,
+		"system", { { "60", "60 a Second" }, { "card", "Follow the Graphics Card" }, { NULL, NULL } }, "60" },
 	{ "arq_dos_mono_display", "Hercules Display", NULL, "The color of the monochrome display. Only for the Hercules Graphics Card.", NULL,
 		"system", { { "green", "Green" }, { "amber", "Amber" }, { "white", "White" }, { NULL, NULL } }, "green" },
 	{ "arq_dos_cga_display", "CGA Display", NULL, "Composite shows the CGA as a television did. Some early games are made for its extra colors. Only for the CGA Graphics Card.", NULL,
@@ -455,6 +457,8 @@ static void readOptions(void) {
 	if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &ems) && ems.value) {
 		pc.noEms = !strcmp(ems.value, "disabled") ? 1 : !strcmp(ems.value, "none") ? 2 : 0;
 	}
+	struct retro_variable rate = { "arq_dos_rate", NULL };
+	pc.ownRate = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &rate) && rate.value && !strcmp(rate.value, "card");
 	struct retro_variable mono = { "arq_dos_mono_display", NULL };
 	bool const colored = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &mono) && mono.value;
 	pc.phosphor = colored && !strcmp(mono.value, "amber") ? PC_AMBER : colored && !strcmp(mono.value, "white") ? PC_WHITE : PC_GREEN;
@@ -680,6 +684,9 @@ void retro_get_system_info(struct retro_system_info* info) {
 	info->block_extract = true;    // (a zip's files belong together)
 }
 
+static uint32_t ratedAs;       // a frame's clocks as the frontend knows them, 0 the usual
+static unsigned otherFor;      // frames that weren't as long as that, one after another
+
 void retro_get_system_av_info(struct retro_system_av_info* info) {
 	memset(info, 0, sizeof(*info));
 	info->geometry.base_width = loaded && nec ? NEC_WIDTH : loaded ? pc.width : PC_WIDTH;
@@ -687,7 +694,7 @@ void retro_get_system_av_info(struct retro_system_av_info* info) {
 	info->geometry.base_height = loaded && nec ? necHeight() : loaded ? pc.height : PC_HEIGHT;
 	info->geometry.max_height = PC_PICTURE_HEIGHT;
 	info->geometry.aspect_ratio = 4.f / 3.f;
-	info->timing.fps = loaded && nec ? necRate() : PC_CLOCK_RATE / PC_FRAME_CLOCKS;
+	info->timing.fps = loaded && nec ? necRate() : (double) PC_CLOCK_RATE / (ratedAs ? ratedAs : PC_FRAME_CLOCKS);
 	info->timing.sample_rate = PC_SOUND_RATE;
 }
 
@@ -710,6 +717,16 @@ void retro_run(void) {
 	pcMouse(&pc, x, y, held);
 	readJoystick();
 	pcRunFrame(&pc);
+	// (A new rate can make the frontend set up its display again, so it has to have lasted)
+	uint32_t const known = ratedAs ? ratedAs : PC_FRAME_CLOCKS, apart = pc.frameClocks > known ? pc.frameClocks - known : known - pc.frameClocks;
+	otherFor = apart > known / 200 ? otherFor + 1 : 0;
+	if (otherFor >= 20) {
+		ratedAs = pc.frameClocks;
+		otherFor = 0;
+		struct retro_system_av_info info;
+		retro_get_system_av_info(&info);
+		environ_cb(RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO, &info);
+	}
 	if (midiSent && midiOut.flush) {
 		midiOut.flush();
 		midiSent = false;
@@ -830,6 +847,7 @@ void retro_unload_game(void) {
 		mt32Forget();
 	}
 	loaded = false;
+	ratedAs = otherFor = 0;
 	nec = false;
 	oskUse(NULL, 0);
 }
@@ -837,14 +855,15 @@ void retro_unload_game(void) {
 // --- Save states and memory
 
 static size_t machineSize(void) { return nec ? necStateSize() : pcStateSize(&pc); }
-size_t retro_serialize_size(void) { return loaded ? machineSize() + OSK_STATE_SIZE : 0; }
+size_t retro_serialize_size(void) { return loaded ? machineSize() + OSK_STATE_SIZE + (nec ? NEC_PLACE : 0) : 0; }
 
 bool retro_serialize(void* data, size_t size) {
-	if (!loaded || size < machineSize() + OSK_STATE_SIZE) {
+	if (!loaded || size < retro_serialize_size()) {
 		return false;
 	}
 	if (nec) {
 		oskSave((uint8_t*) data + machineSize());
+		necPlace((uint8_t*) data + machineSize() + OSK_STATE_SIZE);
 		return necSave(data);
 	}
 	// Run-ahead's states are only for this core as it runs, and made every frame
@@ -864,7 +883,9 @@ bool retro_unserialize(const void* data, size_t size) {
 		return false;
 	}
 	oskLoad((const uint8_t*) data + own, OSK_STATE_SIZE);
-	if (!nec) {
+	if (nec) {
+		necGo(size >= own + OSK_STATE_SIZE + NEC_PLACE ? (const uint8_t*) data + own + OSK_STATE_SIZE : NULL);
+	} else {
 		cdsLoaded();
 	}
 	return true;

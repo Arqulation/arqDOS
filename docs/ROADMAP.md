@@ -46,7 +46,7 @@ yet: sectors (INT 13h, 25h).
 
 The VGA is the default. It is the EGA's code with the registers, the 256 colours and the timing IBM's reference gives it, and a 16-line
 font of our own. Colours changed while a picture is drawn count from there on. It sends 70 pictures a second in most modes: frames stay
-at 59.92 a second and have the newest whole one, so one in seven isn't shown. Not there: blinking graphics, the light pen, the skews,
+at 59.92 a second and have the newest whole one, so one in seven isn't shown, unless the Frame Rate option has frames follow the card. Not there: blinking graphics, the light pen, the skews,
 memory waits, INT 10h function 1Ch, and mode 7.
 
 The EGA (`src/pc/ega.c`) has 256 KB and an Enhanced Color Display, with BIOS services and a 14-line font of our own, made from the
@@ -146,7 +146,7 @@ Check: a protected-mode CPU test program, then games that use DOS extenders.
 Done: the PC speaker, and in `src/pc/sound.c` the AdLib and the Sound Blaster 2.0, Pro 2 and 16 at port 220h, IRQ 7 or 5, DMA 1 and 5,
 from Creative's programming guide, with the YMF262 of `snd/opl4`. The 80286 and 80386 have the PC AT's second DMA controller for the
 16-bit channel. A test of our own (`tests/soundtest.c`) checks what is heard by its pitch and loudness; nothing was compared with a
-real card. Not there: the cards' filters and tone controls, recording (it gives silence), MIDI, commands E2h and E3h, the Game
+real card. The Pro's output filter is on until a program turns it off, and the 16's goes by the sampling rate. Not there: the input filters and tone controls, recording (it gives silence), MIDI, commands E2h and E3h, the Game
 Blaster's chips, and the second interrupt controller. The ADPCM formats aren't in the guide and no game has shown them right yet.
 
 The Tandy 1000 is a choice of graphics card: the CGA with the PCjr's palette, 16-colour modes and pages (`src/pc/cga.c`), the picture in
@@ -332,8 +332,8 @@ Its parts, in this order (begun 2026-12-28):
    are written on, which is kept apart from the image (Arqulators' `libretro/disks`). A blank one is offered to save on, and the second drive
    has the game's second disk or one chosen. The hard disk (done 2026-12-28: `io/ata` in Arqulators, `src/pc98/ide.c`, `libretro/hard.c`) is one
    of the core's own in the save folder, for all games, or an .hdi or .nhd image, which isn't changed. NEC's BIOS takes it, and their DOS
-   6.2 partitions it, formats it, installs itself from its eight disks and starts from it. Only 512 bytes to a sector, and save states
-   don't have it in them. The CD-ROM drive (done 2026-12-28: `io/atapi` in Arqulators, by SFF-8020 revision 1.2) is on the second
+   6.2 partitions it, formats it, installs itself from its eight disks and starts from it. Only 512 bytes to a sector. A save state
+   has the disk's place in the history of its writes, a file beside it, and takes the disk back there. The CD-ROM drive (done 2026-12-28: `io/atapi` in Arqulators, by SFF-8020 revision 1.2) is on the second
    connector. NEC's driver takes only a drive of NEC's name, and has its times in BCD both ways, which isn't the specification's. No machine
    starts from it: the games want NEC's DOS and its driver on the hard disk, installed by the player. The core takes a CD for a PC-98's when
    it is in a folder named pc98, or when the machine is chosen. The CD's music goes through the sound card's own volume for it. Real discs

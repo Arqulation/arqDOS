@@ -25,4 +25,11 @@ bool hardRead(void* h, uint32_t number, uint8_t* data);
 bool hardWrite(void* h, uint32_t number, const uint8_t* data);
 void hardFlush(struct Hard* h);      // at a frame's end: what was written is in the file
 
+// Every write, with what was there before, in a third file: a save state has the disk's place in it, and the disk goes back there with the state,
+// or forward again. (Without the file, or once it's full and starts anew, states from before leave the disk as it is.)
+enum { HARD_PLACE = 16 };
+void hardHistory(struct Hard* h, const char* path);
+void hardPlace(const struct Hard* h, uint8_t out[HARD_PLACE]);      // all 0 without a history
+bool hardGo(struct Hard* h, const uint8_t in[HARD_PLACE]);          // false: that isn't in it
+
 #endif

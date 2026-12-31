@@ -67,18 +67,20 @@ void pcPower(struct Pc* pc) {
 void pcRunFrame(struct Pc* pc) {
 	struct PcState* const m = &pc->m;
 	// A frame ends a line after the card's vertical sync, while those come steadily, so that each has a whole picture
-	uint64_t const least = m->frameEnd + PC_FRAME_CLOCKS * 3 / 4, most = m->frameEnd + PC_FRAME_CLOCKS * 5 / 4;
+	uint32_t const shortest = pc->ownRate ? PC_FRAME_CLOCKS / 2 : PC_FRAME_CLOCKS * 3 / 4;
+	uint64_t const least = m->frameEnd + shortest, most = m->frameEnd + PC_FRAME_CLOCKS * 5 / 4;
 	// (The Hercules's 50 pictures a second never are, either)
 	// (The Voodoo's are what is seen when it has the monitor)
 	bool const voodoo = m->voodoo.there && sst1Shows(&m->voodoo.card);
-	bool const ega = pcHasEga(pc), steady = voodoo ? pcVoodooPeriod(pc) > PC_FRAME_CLOCKS * 3 / 4 && pcVoodooPeriod(pc) < PC_FRAME_CLOCKS * 5 / 4 : ega ? m->ega.steady : !pcHasHerc(pc) && m->cga.steady;
+	bool const ega = pcHasEga(pc), steady = voodoo ? pcVoodooPeriod(pc) > shortest && pcVoodooPeriod(pc) < PC_FRAME_CLOCKS * 5 / 4 : ega ? m->ega.steady : !pcHasHerc(pc) && m->cga.steady;
 	uint32_t const period = voodoo ? pcVoodooPeriod(pc) : ega ? m->ega.period : PC_FRAME_CLOCKS;
 	uint64_t end = (voodoo ? pcVoodooSynced(pc) : ega ? m->ega.synced : m->cga.synced) + 912;
 	if (end < least) {
 		end += (least - end + period - 1) / period * period;
 	}
-	// (After a change of mode the two may be out of step: longer frames until they aren't. The VGA's 70 pictures a second never are
-	// steady: frames of the usual length have the last whole one, as few displays could show them all)
+	// (After a change of mode the two may be out of step: longer frames until they aren't. The VGA's 70 pictures a second are
+	// only steady when they are asked for: else frames of the usual length have the last whole one, as few displays could show them all)
+	pc->frameClocks = steady ? period : PC_FRAME_CLOCKS;
 	m->frameEnd = !steady ? m->frameEnd + PC_FRAME_CLOCKS : end <= most ? end : most;
 	pc->soundCount = pc->cardHeard.count = pc->cardHeard.mixed = pc->gusHeard.count = pc->gusHeard.mixed = pc->midiHeard.count = pc->midiHeard.mixed = 0;
 	pcBoardRun(pc, m->frameEnd);

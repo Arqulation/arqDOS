@@ -252,6 +252,8 @@ struct Pc {
 	unsigned beforeWidth, beforeHeight;
 	int16_t sound[PC_SAMPLES_MOST * 2];
 	unsigned soundCount;             // the last frame's
+	bool ownRate;                    // frames come as often as the card's pictures do, up to 120 a second, and not always 59.92 times
+	uint32_t frameClocks;            // how long they are now
 	struct PcHeard cardHeard, gusHeard, midiHeard;
 };
 

@@ -450,6 +450,27 @@ int main(void) {
 		CHECK(pcLoadState(pc, other, size));
 		frames(2);
 	}
+	// Its 70 pictures a second, each in a frame of its own
+	pc->card = PC_CARD_VGA;
+	pcPower(pc);
+	frames(30);
+	video(0x13, 0, 0, 0);
+	fill();
+	for (unsigned own = 0; own < 2; own++) {
+		pc->ownRate = own;
+		frames(10);
+		uint64_t const from = pc->m.frameEnd;
+		uint32_t const drawn = pc->m.ega.frames;
+		unsigned count = 0;
+		for (unsigned n = 0; n < 60; n++) {
+			frames(1);
+			count += pc->soundCount;
+		}
+		uint32_t const apart = (uint32_t) ((pc->m.frameEnd - from) / 60), pictures = pc->m.ega.frames - drawn;
+		CHECK(own ? apart > 204000 && apart < 204600 && pc->frameClocks - apart < 2 && pictures == 60 : apart == PC_FRAME_CLOCKS && (pictures == 70 || pictures == 71));
+		CHECK(count * 60ull > (own ? 51 : 60) * (uint64_t) (PC_SOUND_RATE - 200) && count * 60ull < (own ? 52 : 61) * (uint64_t) (PC_SOUND_RATE + 200));
+	}
+	pc->ownRate = false;
 	free(state), free(after), free(other);
 	pcDestroy(pc);
 	puts(failed ? "FAILED" : "OK");

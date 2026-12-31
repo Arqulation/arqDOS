@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 enum { HEADS = 8, SECTORS = 17, HEADER = 4096 };
 
@@ -16,7 +17,15 @@ struct Hard {
 	uint8_t* has;                    // a bit for each sector that is in the second file
 	uint32_t overFrom;
 	bool dirty;
+	// The history: its writes are numbered from 1, each after another or 0, which is how the disk was at first
+	FILE* past;
+	uint8_t mark[8];                 // which history it is
+	uint32_t at, writes, room;
+	struct Write* list;
+	char pastPath[4096];
 };
+struct Write { uint32_t after, sector, next, first; };   // (next: another after the same one; first: of those after this one)
+enum { PAST_HEAD = 32, PAST_WRITE = 16 + 2 * HARD_SECTOR, PAST_MOST = 1 << 16 };
 
 static uint32_t word(const uint8_t* p) { return p[0] | (uint32_t) p[1] << 8 | (uint32_t) p[2] << 16 | (uint32_t) p[3] << 24; }
 static void put(uint8_t* p, uint32_t n) {
@@ -133,6 +142,10 @@ void hardClose(struct Hard* h) {
 		if (h->over) {
 			fclose(h->over);
 		}
+		if (h->past) {
+			fclose(h->past);
+		}
+		free(h->list);
 		free(h->has);
 		free(h);
 	}
@@ -154,8 +167,7 @@ bool hardRead(void* on, uint32_t number, uint8_t* data) {
 	memset(data + got, 0, HARD_SECTOR - got);
 	return !ferror(f);
 }
-bool hardWrite(void* on, uint32_t number, const uint8_t* data) {
-	struct Hard* const h = on;
+static bool store(struct Hard* h, uint32_t number, const uint8_t* data) {
 	FILE* const f = h->over ? h->over : h->file;
 	if (number >= h->count || fseek(f, (long) ((h->over ? h->overFrom : h->from) + number * HARD_SECTOR), SEEK_SET) || fwrite(data, HARD_SECTOR, 1, f) != 1) {
 		return false;
@@ -167,9 +179,176 @@ bool hardWrite(void* on, uint32_t number, const uint8_t* data) {
 	}
 	return true;
 }
+static void pastHead(struct Hard* h);
 void hardFlush(struct Hard* h) {
 	if (h && h->dirty) {
 		h->dirty = false;
 		fflush(h->over ? h->over : h->file);
+		pastHead(h);
 	}
+}
+
+// --- The history
+
+static void pastForget(struct Hard* h) {
+	if (h->past) {
+		fclose(h->past);
+	}
+	free(h->list);
+	h->past = NULL;
+	h->list = NULL;
+	h->at = h->writes = h->room = 0;
+}
+static void pastHead(struct Hard* h) {
+	uint8_t head[PAST_HEAD] = "ARQPAST";
+	memcpy(head + 8, h->mark, 8);
+	put(head + 16, h->count);
+	put(head + 20, h->at);
+	if (h->past && (fseek(h->past, 0, SEEK_SET) || fwrite(head, sizeof(head), 1, h->past) != 1 || fflush(h->past))) {
+		pastForget(h);
+	}
+}
+// One write's before (0) or after (1)
+static bool pastData(struct Hard* h, uint32_t n, unsigned after, uint8_t data[HARD_SECTOR]) {
+	return !fseek(h->past, (long) (PAST_HEAD + (n - 1) * PAST_WRITE + 16 + after * HARD_SECTOR), SEEK_SET) && fread(data, HARD_SECTOR, 1, h->past) == 1;
+}
+static bool pastAdd(struct Hard* h, uint32_t after, uint32_t sector) {
+	if (h->writes + 1 >= h->room) {
+		uint32_t const room = h->room ? h->room * 2 : 1024;
+		struct Write* const list = realloc(h->list, room * sizeof(*list));
+		if (!list) {
+			return false;
+		}
+		memset(list + h->room, 0, (room - h->room) * sizeof(*list));
+		h->list = list;
+		h->room = room;
+	}
+	h->list[++h->writes] = (struct Write) { after, sector, h->list[after].first, 0 };
+	h->list[after].first = h->writes;
+	return true;
+}
+// Whether the file is this disk's as it is now: it may have been changed elsewhere, or the last run been cut short
+static bool pastFits(struct Hard* h) {
+	uint8_t head[PAST_HEAD], one[16], data[HARD_SECTOR], now[HARD_SECTOR];
+	if (fread(head, sizeof(head), 1, h->past) != 1 || memcmp(head, "ARQPAST", 8) || word(head + 16) != h->count || !pastAdd(h, 0, 0)) {
+		return false;
+	}
+	h->writes = 0;
+	h->list[0].first = 0;
+	memcpy(h->mark, head + 8, 8);
+	h->at = word(head + 20);
+	while (h->writes < PAST_MOST && !fseek(h->past, (long) (PAST_HEAD + h->writes * PAST_WRITE), SEEK_SET) && fread(one, sizeof(one), 1, h->past) == 1) {
+		if (word(one) > h->writes || word(one + 4) >= h->count || !pastAdd(h, word(one), word(one + 4))) {
+			return false;
+		}
+	}
+	if (h->at > h->writes || (h->writes && !pastData(h, h->writes, 1, data))) {
+		return false;
+	}
+	uint32_t seen[64];
+	unsigned count = 0;
+	for (uint32_t n = h->at; n && count < 64; n = h->list[n].after) {
+		bool again = false;
+		for (unsigned k = 0; k < count; k++) {
+			again |= seen[k] == h->list[n].sector;
+		}
+		seen[count++] = h->list[n].sector;
+		if (!again && (!pastData(h, n, 1, data) || !hardRead(h, h->list[n].sector, now) || memcmp(data, now, sizeof(now)))) {
+			return false;
+		}
+	}
+	return true;
+}
+static void pastStart(struct Hard* h, const char* path) {
+	pastForget(h);
+	h->past = fopen(path, "w+b");
+	static uint32_t counted;
+	uint64_t const mark = ((uint64_t) time(NULL) << 24 ^ (uint64_t) clock() << 8 ^ ++counted) | 1;
+	put(h->mark, (uint32_t) mark);
+	put(h->mark + 4, (uint32_t) (mark >> 32));
+	if (h->past && !pastAdd(h, 0, 0)) {
+		pastForget(h);
+	}
+	h->writes = 0;
+	if (h->past) {
+		h->list[0].first = 0;
+	}
+	pastHead(h);
+}
+void hardHistory(struct Hard* h, const char* path) {
+	pastForget(h);
+	snprintf(h->pastPath, sizeof(h->pastPath), "%s", path);
+	h->past = fopen(path, "r+b");
+	if (!h->past || !pastFits(h)) {
+		pastStart(h, path);
+	}
+}
+void hardPlace(const struct Hard* h, uint8_t out[HARD_PLACE]) {
+	memset(out, 0, HARD_PLACE);
+	if (h && h->past) {
+		memcpy(out, h->mark, 8);
+		put(out + 8, h->at);
+	}
+}
+bool hardGo(struct Hard* h, const uint8_t in[HARD_PLACE]) {
+	uint32_t from = h ? h->at : 0, to = word(in + 8);
+	if (!h || !h->past || memcmp(in, h->mark, 8) || to > h->writes) {
+		return false;
+	}
+	if (from == to) {
+		return true;
+	}
+	// Back to where the two ways part, and from there on to the other
+	uint32_t* const way = malloc((h->writes + 1) * sizeof(*way));
+	uint8_t data[HARD_SECTOR];
+	unsigned steps = 0;
+	bool good = way != NULL;
+	while (good && from != to) {
+		if (from > to) {
+			good = pastData(h, from, 0, data) && store(h, h->list[from].sector, data);
+			from = h->list[from].after;
+			h->at = from;
+		} else {
+			way[steps++] = to;
+			to = h->list[to].after;
+		}
+	}
+	while (good && steps) {
+		uint32_t const n = way[--steps];
+		good = pastData(h, n, 1, data) && store(h, h->list[n].sector, data);
+		h->at = n;
+	}
+	free(way);
+	hardFlush(h);
+	return good;
+}
+
+bool hardWrite(void* on, uint32_t number, const uint8_t* data) {
+	struct Hard* const h = on;
+	uint8_t was[HARD_SECTOR], other[HARD_SECTOR];
+	if (!h->past || number >= h->count || !hardRead(h, number, was)) {
+		return store(h, number, data);
+	}
+	if (!memcmp(was, data, HARD_SECTOR)) {
+		return true;
+	}
+	// (After going back the same is often written again)
+	for (uint32_t n = h->list[h->at].first; n; n = h->list[n].next) {
+		if (h->list[n].sector == number && pastData(h, n, 1, other) && !memcmp(other, data, HARD_SECTOR)) {
+			h->at = n;
+			return store(h, number, data);
+		}
+	}
+	if (h->writes == PAST_MOST) {
+		pastStart(h, h->pastPath);
+	}
+	uint8_t head[16] = { 0 };
+	put(head, h->at);
+	put(head + 4, number);
+	if (h->past && (fseek(h->past, (long) (PAST_HEAD + h->writes * PAST_WRITE), SEEK_SET) || fwrite(head, sizeof(head), 1, h->past) != 1 ||
+			fwrite(was, HARD_SECTOR, 1, h->past) != 1 || fwrite(data, HARD_SECTOR, 1, h->past) != 1 || !pastAdd(h, h->at, number))) {
+		pastForget(h);
+	}
+	h->at = h->past ? h->writes : 0;
+	return store(h, number, data);
 }

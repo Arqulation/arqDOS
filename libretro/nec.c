@@ -178,7 +178,7 @@ static void closeHard(void) {
 // False when an image can't be used; without one the machine does without
 static bool openHard(retro_log_printf_t log, const char* image, unsigned megabytes) {
 	const char* folder = NULL;
-	char path[4096];
+	char path[4096], past[4104];
 	bool const saves = environ_cb(RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY, &folder) && folder && *folder;
 	if (saves && image) {
 		const char* const slash = strrchr(image, '/');
@@ -192,6 +192,8 @@ static bool openHard(retro_log_printf_t log, const char* image, unsigned megabyt
 		unsigned cylinders, heads, sectors;
 		hardShape(hard, &cylinders, &heads, &sectors);
 		struct AtaStore const store = { hardRead, hardWrite, hard };
+		snprintf(past, sizeof(past), "%s.history", path);
+		hardHistory(hard, past);
 		pc.hard = ataOpenStore(&store, cylinders, heads, sectors, PC98_CLOCK_RATE);
 	}
 	if (pc.hard && roms.hasDisk) {
@@ -400,6 +402,14 @@ bool necSave(uint8_t* out) {
 		out[n] = (uint8_t) ((settingUp | cdsIn() << 16) >> 8 * n);
 	}
 	return disksSave(out + 4);
+}
+// Where the hard disk is in its history
+void necPlace(uint8_t* out) { hardPlace(hard, out); }
+void necGo(const uint8_t* in) {
+	if (hard && (!in || !hardGo(hard, in))) {
+		struct retro_message const said = { "This state doesn't have the hard disk as it was then: that stays as it is now", 5 * 60 };
+		environ_cb(RETRO_ENVIRONMENT_SET_MESSAGE, (void*) &said);
+	}
 }
 bool necLoad(const uint8_t* in, size_t size) {
 	size_t const own = pc98StateSize(&pc);

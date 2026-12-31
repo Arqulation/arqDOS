@@ -556,7 +556,7 @@ static void sync(struct Pc* pc, bool real) {
 	struct PcEga* const e = &pc->m.ega;
 	uint64_t const apart = e->run - e->synced;
 	uint32_t const off = e->vga ? PC_FRAME_CLOCKS / 32 : PC_FRAME_CLOCKS / 4;
-	e->steady = real && apart > PC_FRAME_CLOCKS - off && apart < PC_FRAME_CLOCKS + off;
+	e->steady = real && (pc->ownRate ? apart > PC_FRAME_CLOCKS / 2 && apart < PC_FRAME_CLOCKS * 5 / 4 : apart > PC_FRAME_CLOCKS - off && apart < PC_FRAME_CLOCKS + off);
 	e->period = e->steady ? (uint32_t) apart : PC_FRAME_CLOCKS;
 	e->synced = e->run;
 	e->next = (uint16_t) pair(e->crtc, START);
@@ -1217,7 +1217,7 @@ void pcEgaLoaded(struct Pc* pc) {
 	e->steady = e->steady != 0;
 	e->vsync = e->vsync != 0;
 	e->pending = e->pending != 0;
-	if (e->period <= PC_FRAME_CLOCKS * 3 / 4 || e->period >= PC_FRAME_CLOCKS * 5 / 4) {
+	if (e->period <= PC_FRAME_CLOCKS / 2 || e->period >= PC_FRAME_CLOCKS * 5 / 4) {
 		e->period = PC_FRAME_CLOCKS;
 	}
 	if (e->run > pc->m.clock || pc->m.clock - e->run >= 18) {
