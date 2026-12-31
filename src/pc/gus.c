@@ -407,7 +407,8 @@ bool pcGusIn(struct Pc* pc, uint16_t port, uint64_t now, uint8_t* data) {
 		g->midiFull = 0;
 		break;
 	case 0x342: *data = g->page; break;
-	case 0x343: *data = g->select; break;
+	// (One maker's drivers write 0CEh to a register's data and want it back here, or there is no card for them)
+	case 0x343: *data = g->wrote; break;
 	case 0x344: *data = isVoice && isWide(at) ? (uint8_t) wideRegister(g, at) : 0; break;
 	case 0x345: *data = isVoice && isWide(at) ? (uint8_t) (wideRegister(g, at) >> 8) : byteRegister(g, isVoice ? at | 0x80 : at); break;
 	case 0x347: *data = memory(pc)[g->peekAt & MEMORY]; break;
@@ -476,13 +477,15 @@ void pcGusOut(struct Pc* pc, uint16_t port, uint8_t data, uint64_t now) {
 		g->midi = now + MIDI_TIME;
 		break;
 	case 0x342: g->page = data & 31; break;
-	case 0x343: g->select = data; break;
+	case 0x343: g->select = g->wrote = data; break;
 	case 0x344:
+		g->wrote = data;
 		if (isWide(g->select)) {
 			setWide(g, g->select, (uint16_t) ((wideRegister(g, g->select) & 0xff00) | data));
 		}
 		break;
 	case 0x345:
+		g->wrote = data;
 		if (isWide(g->select)) {
 			setWide(g, g->select, (uint16_t) ((wideRegister(g, g->select) & 0x00ff) | data << 8));
 		} else {

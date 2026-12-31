@@ -49,7 +49,8 @@ struct PcGus {
 	uint8_t irqs, dmas;              // what that one has set
 	uint8_t midiControl, midiData, midiFull, midiSent, midiIrq;
 	uint8_t last;                    // the voice whose interrupt was reported
-	uint8_t reserved[4];
+	uint8_t wrote;                   // the last byte to the register select or the data ports
+	uint8_t reserved[3];
 };
 
 struct Pc;

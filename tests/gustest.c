@@ -296,12 +296,21 @@ static void states(void) {
 	free(one), free(two);
 }
 
+// The register select port gives the last byte that went to it or to the data
+static void lastByte(void) {
+	set8(0x0e, 0xce);
+	CHECK(in(0x343) == 0xce);
+	out(0x343, 0x4c);
+	CHECK(in(0x343) == 0x4c);
+}
+
 int main(void) {
 	if (!pcCreate(pc, 16 << 20)) {
 		return 1;
 	}
 	found();
 	tones();
+	lastByte();
 	ends();
 	timers();
 	midi();
