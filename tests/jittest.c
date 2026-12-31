@@ -181,6 +181,7 @@ static void operand(unsigned reg, bool memoryOnly) {
 	}
 }
 static void keep(void);
+static bool stacks;                         // a program that goes from stack to stack
 static void instruction(void) {
 	unsigned const big = wide ? any(8) != 0 : any(6) == 0;
 	unsigned const size = big ? 4 : 2;
@@ -189,7 +190,7 @@ static void instruction(void) {
 	}
 	unsigned const w = any(3) != 0, n = w ? size : 1;
 	unsigned const kind = any(vectors ? 51 : 48);
-	switch (kind == 47 && !vectors ? 50 : kind) {
+	switch (stacks && any(2) ? 36 : kind == 47 && !vectors ? 50 : kind) {
 	case 0 ... 5: put(any(8) << 3 | any(2) << 1 | w, 1); operand(any(8), false); break;
 	case 6: case 7: put(any(8) << 3 | 4 | w, 1); put(number(), n); break;
 	case 8 ... 10: {
@@ -230,6 +231,40 @@ static void instruction(void) {
 	case 35: put(0xfa | any(2), 1); break;
 	case 38: { bool const named = any(2); put((named ? 0xe4 : 0xec) | any(4), 1); if (named) { put(any(256), 1); } break; }
 	case 36:                             // segments: a push of one, or one read
+		if (any(3) == 0) {
+			// Another stack for a while: no interrupt comes right after either load
+			if (wide && any(stacks ? 1 : 3) == 0) {
+				for (unsigned k = 0; k < 2; k++) {
+					put(0x8c, 1); put(0xd1, 1);
+					put(0xb8, 1); put((12 + k) * 8, 4);
+					put(0x8e, 1); put(0xd0, 1);
+					if (!k) {
+						// (ESP points elsewhere than SP)
+						put(0x89, 1); put(0xe5, 1); put(0x81, 1); put(0xcc, 1); put(0x10000, 4);
+						put(0x53, 1); put(0x5a, 1);
+						put(0x89, 1); put(0xec, 1);
+					}
+					put(0x8e, 1); put(0xd1, 1);
+				}
+				break;
+			}
+			static uint8_t const kinds[] = { 1, 2, 2, 4, 5, 7, 10, 12, 13 };
+			put(0x8c, 1); put(0xd1, 1);
+			put(0xb8, 1); put(wide ? kinds[any(9)] * 8u + (any(2) ? 3 : 0) : ((STACK - 0x8000) >> 4) + any(64), size);
+			if (any(3)) {
+				put(0x8e, 1); put(0xd0, 1);
+			} else {
+				put(0x50, 1); put(0x17, 1);
+			}
+			switch (any(4)) {
+			case 0: put(0x53, 1); put(0x5a, 1); break;
+			case 1: put(0x89, 1); put(0xe3, 1); break;
+			case 2: put(0xfb, 1); break;
+			default: break;
+			}
+			put(0x8e, 1); put(0xd1, 1);
+			break;
+		}
 		if (any(2)) {
 			put(any(4) << 3 | 6, 1);
 			if (start[at - 1] == 0x0e || any(3) == 0) {
@@ -553,7 +588,9 @@ static void set(unsigned which) {
 	x86ePower(model);
 	static uint32_t const gdt[] = { 0, 0, 0x0000ffff, 0x00cf9a00, 0x0000ffff, 0x00cf9200, 0x0000ffff, 0x00409200,
 		// And for ES, FS and GS: some alike, one not yet read, one of 64 KB, one that isn't there, all there is
-		0x00003fff, 0x0042f300, 0x00403fff, 0x0042f300, 0x00803fff, 0x0042f200, 0x0000ffff, 0x0040f300, 0x00003fff, 0x00427300, 0x0000ffff, 0x00cff300 };
+		0x00003fff, 0x0042f300, 0x00403fff, 0x0042f300, 0x00803fff, 0x0042f200, 0x0000ffff, 0x0040f300, 0x00003fff, 0x00427300, 0x0000ffff, 0x00cff300,
+		// And for SS: two that differ only in how wide its pointer is
+		0x00003fff, 0x00029300, 0x00003fff, 0x00429300 };
 	memcpy(memory + 0x800, gdt, sizeof(gdt));
 	lines = which & 4 ? 0xffffffff : 0xffefffff;
 	for (unsigned s = 0; s < 6; s++) {
@@ -631,6 +668,7 @@ int main(int argc, char** argv) {
 	uint64_t all[3] = { 0 }, compiled[3] = { 0 };   // the clocks, without pages, with them, and of virtual-8086 mode
 	for (uint32_t s = from; s < from + count && bad < 5; s++) {
 		seed = s * 2654435761u | 1;
+		stacks = s % 8 == 5;
 		unsigned const which = any(64);
 		interrupts = any(2);
 		model = which & 2 ? (enum X86Model) (X86_486 + any(3)) : X86_386;
@@ -640,7 +678,8 @@ int main(int argc, char** argv) {
 		static struct { struct X86 cpu; uint64_t now; uint32_t device; } was[STOPS];
 		uint32_t gaps[STOPS];
 		for (unsigned i = 0; i < STOPS; i++) {
-			gaps[i] = 1 + any(i % 64 ? 500 : 20000);
+			// (Small ones for some: to stop right after an instruction that lets no interrupt in is rare)
+			gaps[i] = 1 + any(i % 64 ? (s % 4 ? 500 : 50) : 20000);
 		}
 		uint32_t const calls = any(0xffffffff);
 		for (unsigned pass = 0; pass < 2; pass++) {
@@ -659,7 +698,7 @@ int main(int argc, char** argv) {
 					was[i].cpu = cpu;
 					was[i].now = now;
 					was[i].device = device;
-				} else if (memcmp(&was[i].cpu.r, &cpu.r, 32) || was[i].cpu.ip != cpu.ip || was[i].cpu.flags != cpu.flags || memcmp(&was[i].cpu.s, &cpu.s, 12) || memcmp(&was[i].cpu.base, &cpu.base, 24) || memcmp(&was[i].cpu.tlb, &cpu.tlb, sizeof(cpu.tlb)) || memcmp(&was[i].cpu.fpu, &cpu.fpu, sizeof(cpu.fpu)) || was[i].cpu.pipe != cpu.pipe || was[i].now != now || was[i].device != device) {
+				} else if (memcmp(&was[i].cpu.r, &cpu.r, 32) || was[i].cpu.ip != cpu.ip || was[i].cpu.flags != cpu.flags || was[i].cpu.inhibit != cpu.inhibit || memcmp(&was[i].cpu.s, &cpu.s, 12) || memcmp(&was[i].cpu.base, &cpu.base, 24) || memcmp(&was[i].cpu.tlb, &cpu.tlb, sizeof(cpu.tlb)) || memcmp(&was[i].cpu.fpu, &cpu.fpu, sizeof(cpu.fpu)) || was[i].cpu.pipe != cpu.pipe || was[i].now != now || was[i].device != device) {
 					bad++;
 					printf("seed %u (%u, %u) stop %u, from ip %x: ip %x not %x, flags %x not %x, clock %llu not %llu, device %x not %x\n", s, which, model, i, i ? was[i - 1].cpu.ip : 0, cpu.ip, was[i].cpu.ip, cpu.flags,
 						was[i].cpu.flags, (unsigned long long) now, (unsigned long long) was[i].now, device, was[i].device);
