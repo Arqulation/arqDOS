@@ -432,6 +432,56 @@ static void floppy(void) {
 	}
 }
 
+// A 1.44 MB disk: its last sector is read with the drive set for one by port 4BEh, and nothing is found without; nor on a 1 MB disk with it
+static void dense(void) {
+	static uint8_t file[1474560];
+	for (unsigned n = 0; n < sizeof(file) / 512; n++) {
+		memset(file + 512 * n, (int) (n * 7 + (n >> 8)), 512);
+	}
+	unsigned const which = (5 * 2 + 1) * 18 + 17;
+	for (unsigned form = 0; form < 3; form++) {
+		begin();
+		disk();
+		is("the disk is one", put(0, file, form == 2 ? 1228800 : sizeof(file)), 1);
+		bytes(form ? "babe04 b011 ee ec a2201a" : "babe04 b010 ee ec a2201a");
+		bytes("b020 ee ec a2211a");
+		bytes("c7064c000005 c7064e0000f8");
+		out(0x00, 0x11); out(0x02, 0x08); out(0x02, 0x80); out(0x02, 0x1d); out(0x02, 0x7f);
+		out(0x08, 0x11); out(0x0a, 0x10); out(0x0a, 0x07); out(0x0a, 0x09); out(0x0a, 0xf7);
+		out(0x94, 0x80); out(0x94, 0x00);
+		bytes("fb 803e001a01 72f9");
+		command("08");
+		in(0x92, 0x1a10); in(0x92, 0x1a11);
+		bytes("c606001a00");
+		command("0f0405");
+		bytes("803e001a01 72f9");
+		command("08");
+		in(0x92, 0x1a14); in(0x92, 0x1a15);
+		bytes("c606001a00");
+		out(0x29, 2); out(0x17, 0x46); out(0x19, 0);
+		out(0x09, 0x00); out(0x09, 0xe0); out(0x23, 1);
+		out(0x0b, 0xff); out(0x0b, 0x01);
+		out(0x15, 2);
+		command(form == 2 ? "4604050101020f1bff" : "460405011202121bff");
+		bytes("803e001a01 72f9");
+		for (unsigned n = 0; n < 7; n++) {
+			in(0x92, 0x1a16 + n);
+		}
+		bytes("c606ff1a01");
+		uint8_t* const main = at;
+		at = roms.itf + 0x500;
+		bytes("50 fe06001a b020 e608 e600 58 cf");
+		at = main;
+		run(150);
+		is("the dense disk's program is through", pc.ram[0x1aff], 1);
+		is("the first drive's mode", pc.ram[0x1a20], form ? 0xff : 0xfe);
+		is("the second one's", pc.ram[0x1a21], 0xfe);
+		is("whether it was read", pc.ram[0x1a16] >> 6, form != 1);
+		is("what was", pc.ram[0x1e000], form == 1 ? (uint8_t) (which * 7 + (which >> 8)) : 0);
+		put(0, NULL, 0);
+	}
+}
+
 // A kanji in the text, its two halves told apart by the first byte's bit 7, and the simple graphics
 static void written(void) {
 	begin();
@@ -1454,6 +1504,7 @@ int main(int argc, char** argv) {
 			same();
 		}
 		floppy();
+		dense();
 		waiting();
 		kept();
 		memset(pc.text, 0, sizeof(pc.text));

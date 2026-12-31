@@ -145,7 +145,8 @@ struct Pc98Floppy {
 	uint8_t timed;                   // the timer's interrupt
 	uint8_t byProcessor;             // no DMA
 	uint8_t specify;                 // the bytes to come of that command
-	uint8_t reserved[3];
+	uint8_t dense, asked;            // port 4BEh: the drives set for 1.44 MB, a bit each, and which it was asked about last
+	uint8_t reserved;
 };
 
 struct Pc98Mouse {
@@ -219,6 +220,7 @@ struct Pc98 {
 	// The host's side, in no state
 	const struct Pc98Roms* roms;
 	struct Upd765Drives drives;
+	bool denseDisk[PC98_DRIVES];     // the disk there is one of 1.44 MB
 	struct AtaDisk* hard;            // the hard disk, which is the caller's, or NULL; from a power-on to the next it stays
 	struct AtapiDrive* cd;           // and so is the CD-ROM drive: zeroed, with a disc or without
 	uint8_t pads[2];                 // the joysticks, a bit each for up, down, left, right and the two buttons

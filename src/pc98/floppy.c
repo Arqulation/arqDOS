@@ -4,11 +4,13 @@
 // The PC-98's floppy disks: one controller that's at either of two places, each with its own ports, interrupt and DMA channel, as the
 // drives with 1 MB disks and those with 640 KB ones had before one drive read both. Port BEh says which, and how the disk is read.
 //
-// Not here: 1.44 MB disks (port 4BEh says that no drive reads them).
+// A 1.44 MB disk turns 300 times a minute where the 1 MB ones turn 360, with its cells as long; here it turns as they do, its cells
+// closer together, and takes 5/6 as long to go round as it should.
 #include "pc98.h"
 #include <stdlib.h>
 
 enum { PORT_1MB = 1, DISK_1MB = 2, MOTOR_CONTROLLED = 4 };                         // port BEh
+enum { DENSE_SET = 0x10 };                                                        // port 4BEh
 enum { RESET = 0x80, LOOK_READY = 0x40, MOTOR = 8, TIMER_ON = 4, TIMER_START = 1 };    // ports 94h and CCh
 // (Bit 4 of the control ports, which the notes have as the DMA's, isn't needed: the BIOS reads 1 MB disks without it)
 enum { COMMAND_UNDER_WAY = 0x10, EXECUTING = 0x20, TO_PROCESSOR = 0x40, READY = 0x80 };                      // the controller's status
@@ -20,11 +22,19 @@ enum {
 
 static unsigned channel(const struct Pc98Floppy* f) { return f->mode & PORT_1MB ? 2 : 3; }
 
+// A drive set for 1.44 MB finds nothing on a 1 MB disk, and the other way round
+static void density(struct Pc98* pc) {
+	struct Pc98Floppy* const f = &pc->m.floppy;
+	unsigned const drive = f->chip.command[1] & 1;
+	bool const isDense = f->mode & PORT_1MB && f->dense >> drive & 1;
+	upd765Density(&f->chip, f->mode & DISK_1MB && (!pc->drives.disk[drive] || !arqDiskHigh(pc->drives.disk[drive]) || isDense == pc->denseDisk[drive]));
+}
+
 static void motor(struct Pc98* pc) {
 	struct Pc98Floppy* const f = &pc->m.floppy;
 	bool const always = f->mode & PORT_1MB && !(f->mode & MOTOR_CONTROLLED);
 	upd765Motor(&f->chip, always || f->control & MOTOR);
-	upd765Density(&f->chip, f->mode & DISK_1MB);
+	density(pc);
 	pc->drives.forced = f->control & LOOK_READY;     // (which is how the BIOS finds the drives there are, with nothing in them)
 }
 
@@ -161,7 +171,8 @@ bool pc98FloppyIn(struct Pc98* pc, uint16_t port, uint8_t* data) {
 		return true;
 	}
 	if (port == 0x4be) {
-		*data = 0xee;
+		bool const can = f->mode & PORT_1MB && f->asked < PC98_DRIVES;
+		*data = (uint8_t) (0xee | can << 4 | (can && f->dense >> f->asked & 1));
 		return true;
 	}
 	if (!isOurs(f, port)) {
@@ -182,6 +193,14 @@ bool pc98FloppyOut(struct Pc98* pc, uint16_t port, uint8_t data) {
 		motor(pc);
 		return true;
 	}
+	if (port == 0x4be) {
+		f->asked = data >> 5 & 3;
+		if (data & DENSE_SET && f->asked < PC98_DRIVES) {
+			f->dense = (uint8_t) ((f->dense & ~(1u << f->asked)) | (data & 1u) << f->asked);
+			density(pc);
+		}
+		return true;
+	}
 	if (!isOurs(f, port)) {
 		return false;
 	}
@@ -195,6 +214,7 @@ bool pc98FloppyOut(struct Pc98* pc, uint16_t port, uint8_t data) {
 			f->specify = 2;
 		}
 		upd765Write(&f->chip, &pc->drives, data);
+		density(pc);                 // (the drive may be another one now)
 		break;
 	default:
 		if (data & RESET) {
@@ -220,9 +240,39 @@ struct ArqDisk* pc98Disk(const uint8_t* image, size_t size) {
 	return disk;
 }
 
+// Whether a disk is one of 1.44 MB: more sectors of 512 bytes to a track than a 1 MB disk has room for, on two of its tracks
+static bool isDense(struct ArqDisk* disk) {
+	enum { MOST = 16 };
+	for (unsigned cylinder = 1; cylinder < 3; cylinder++) {
+		const struct ArqDiskTrack* const t = arqDiskTrack(disk, cylinder, 0);
+		unsigned found = 0;
+		uint64_t last = 0;
+		uint32_t mark = 0;
+		for (uint32_t n = 0; n < t->count && found <= MOST; n++) {
+			last = last << 1 | (t->cells[n >> 3] >> (~n & 7) & 1);
+			if (last == 0x4489448944895554) {   // three A1h without a clock, and FEh: a sector's ID, whose last byte is its size
+				mark = n;
+			} else if (mark && n == mark + 64) {
+				unsigned size = 0;
+				for (unsigned bit = 0; bit < 8; bit++) {
+					size |= (unsigned) (last >> 2 * bit & 1) << bit;
+				}
+				found += size == 2;
+				mark = 0;
+			}
+		}
+		if (found <= MOST) {
+			return false;
+		}
+	}
+	return true;
+}
+
 void pc98Give(struct Pc98* pc, unsigned drive, struct ArqDisk* disk) {
 	if (pc->drives.disk[drive] != disk) {
 		pc->drives.disk[drive] = disk;
+		pc->denseDisk[drive] = disk && arqDiskHigh(disk) && isDense(disk);
+		density(pc);
 		upd765Changed(&pc->m.floppy.chip, &pc->drives);
 	}
 }
@@ -232,6 +282,8 @@ void pc98FloppyLoaded(struct Pc98* pc) {
 	f->time = pc->m.clock * 95 / 2;
 	f->timer = f->timer && f->timer <= f->time + TIMER ? f->timer : 0;
 	f->mode &= 7;
+	f->dense &= 3;
+	f->asked &= 3;
 	f->specify = f->specify > 2 ? 0 : f->specify;
 	upd765Loaded(&f->chip, &pc->drives);
 	motor(pc);

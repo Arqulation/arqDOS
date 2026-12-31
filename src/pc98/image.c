@@ -158,7 +158,7 @@ static bool nfd(struct Making* m, const uint8_t* data, size_t size) {
 
 static bool any(struct Making* m, const uint8_t* data, size_t size) {
 	static struct { uint32_t size; uint16_t bytes; uint8_t sectors, cylinders; } const plains[] = {
-		{ 1261568, 1024, 8, 77 }, { 1228800, 512, 15, 80 }, { 1025024, 256, 26, 77 }, { 1021696, 256, 26, 77 }, { 737280, 512, 9, 80 }, { 655360, 512, 8, 80 },
+		{ 1474560, 512, 18, 80 }, { 1261568, 1024, 8, 77 }, { 1228800, 512, 15, 80 }, { 1025024, 256, 26, 77 }, { 1021696, 256, 26, 77 }, { 737280, 512, 9, 80 }, { 655360, 512, 8, 80 },
 	};
 	if (size > 16 && !memcmp(data, "VFD1.00", 7)) {
 		return fdd(m, data, size);

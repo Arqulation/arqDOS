@@ -323,7 +323,7 @@ Its parts, in this order (begun 2026-12-28):
    DMA; a port's access ends with the timer's clock (taken from what the test wants, at 66 MHz; not measured). The recompiler (done
    2026-12-28) runs what the interpreter does to the clock: eight games as a 386 and six as a 486 agree in every frame, sound and picture
    too. A change of port 534h's speed bit starts the processor again once it halts with interrupts off: from what the ROMs do, not the notes.
-   Still to come: 1.44 MB disks, and 640 KB disks tried.
+   1.44 MB disks work since 2026-12-31, by port 4BEh. Still to come: 640 KB disks tried.
 3. The picture (done 2026-12-28 but for the rest named here): text with its kanji ROM and attributes, 640 by 400 in 8 and 16 of 4096
    colours, two pages, the GRCG, and the EGC, tested against the same moves made dot by dot. The notes have the EGC's mask the other way
    round from what programs write; its shifter's inside is ours. Still to come: the EGC for what the graphics controller draws, and pictures
