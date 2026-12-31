@@ -261,10 +261,12 @@ static struct retro_core_option_v2_definition optionDefinitions[] = {
 		"system_performance", { { "enabled", "On" }, { "disabled", "Off" }, { NULL, NULL } }, "enabled" },
 	{ "arq_dos_archives", "Archives", NULL, "How a disc in a .zip or .7z is read. In Place reads it from the archive as it is (a .7z, or a CHD inside, goes to RAM). RAM refuses a disc it has no room for; Compressed RAM needs about a quarter less. Programs in an archive aren't affected. Applies when a game next starts.", NULL,
 		"media", { { "In Place", NULL }, { "RAM", NULL }, { "RAM, compressed", "Compressed RAM" }, { "Storage", NULL }, { NULL, NULL } }, "In Place" },
-	{ "arq_dos_osk", "On-Screen Keyboard", NULL, "Select opens a keyboard on the screen. The sticks move over its halves and L2 and R2 type, or the D-pad and A. Y holds a key down, X deletes, Start is Return, L and R change the page. On a touch screen, type on the keys.", NULL,
+	{ "arq_dos_osk", "On-Screen Keyboard", NULL, "Select opens a keyboard on the screen. The sticks move over its halves and L2 and R2 type, or the D-pad and A. R3 moves it to the picture's other end. Y holds a key down, X deletes, Start is Return, L and R change the page. On a touch screen, type on the keys.", NULL,
 		"input", { { "enabled", "On" }, { "disabled", "Off" }, { NULL, NULL } }, "enabled" },
 	{ "arq_dos_osk_thumbs", "Two-Thumb Typing", NULL, "How two thumbs type on the on-screen keyboard. Buttons is for controllers without sticks: the D-pad and L type on the left half, A, B, X and Y and R on the right. L2 deletes, R2 holds a key down, Start changes the page.", NULL,
 		"input", { { "sticks", "Sticks" }, { "buttons", "Buttons" }, { NULL, NULL } }, "sticks" },
+	{ "arq_dos_osk_type", "Keyboard Typing Buttons", NULL, "Which buttons press the on-screen keyboard's highlighted keys. The other two then do what these did. Auto is L2 and R2 with sticks, and L and R with Two-Thumb Typing on Buttons.", NULL,
+		"input", { { "auto", "Auto" }, { "l_r", "L and R" }, { "l2_r2", "L2 and R2" }, { NULL, NULL } }, "auto" },
 	{ "arq_dos_osk_opacity", "Keyboard Opacity", NULL, "How much of the picture the on-screen keyboard's keys hide.", NULL,
 		"input", { OSK_OPACITY_VALUES, { NULL, NULL } }, "50" },
 	{ "arq_dos_osk_place", "Keyboard Position", NULL, "Where on the picture the on-screen keyboard is. Top is for what is shown or typed at the bottom.", NULL,
@@ -498,6 +500,9 @@ static void readInputOptions(void) {
 	oskUse(nec ? necPages : pages, !wanted ? 0 : nec ? 3 : 2);
 	struct retro_variable thumbs = { "arq_dos_osk_thumbs", NULL };
 	oskPadThumbs(environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &thumbs) && thumbs.value && !strcmp(thumbs.value, "buttons"));
+	struct retro_variable type = { "arq_dos_osk_type", NULL };
+	char const* const by = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &type) && type.value ? type.value : "auto";
+	oskTypeWith(!strcmp(by, "l_r") ? OSK_TYPE_L_R : !strcmp(by, "l2_r2") ? OSK_TYPE_L2_R2 : OSK_TYPE_AUTO);
 	struct retro_variable opacity = { "arq_dos_osk_opacity", NULL };
 	oskOpacity(environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &opacity) && opacity.value ? (unsigned) atoi(opacity.value) : 50);
 	struct retro_variable place = { "arq_dos_osk_place", NULL };
