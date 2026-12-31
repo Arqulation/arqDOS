@@ -30,7 +30,7 @@ static const char* word(const char* at, char out[PC_LINE]) {
 	return at;
 }
 
-// --- What a command says, which goes to the screen, or by > and >> to a file or nowhere. (A program's own output stays on the screen.)
+// --- What a command says, which goes to the screen, or by > and >> to a file or nowhere. (A program that is started gets it as its handle 1.)
 
 enum Where { SCREEN, NOWHERE, INTO };
 static struct { enum Where where; int file; uint32_t at; } output;      // only while one command is carried out
@@ -282,8 +282,13 @@ static enum Did tryPath(struct Pc* pc, const char* name, const char* tail, bool 
 		if (strcmp(dot, ".COM") && strcmp(dot, ".EXE")) {
 			continue;
 		}
+		if (output.where != SCREEN) {
+			pcShellOutput(pc, output.where == INTO ? output.file : -1, output.at);
+			output.where = SCREEN;
+		}
 		uint16_t const error = pcExecute(pc, path, tail);
 		if (error) {
+			pcShellOutputBack(pc);
 			say(pc, error == 8 ? "Program too big to fit in memory\n" : "Error in program file\n");
 			return DONE;
 		}
@@ -914,9 +919,9 @@ static enum Did plainCommand(struct Pc* pc, const char* text, bool called) {
 			}
 		}
 	} else {
-		output.where = SCREEN;
 		enum Did const did = start(pc, name, rest, called);
 		if (did == UNKNOWN) {
+			output.where = SCREEN;
 			say(pc, "Bad command or file name\n");
 		}
 		return did;
@@ -1046,6 +1051,7 @@ void pcShellStart(struct Pc* pc) {
 void pcShell(struct Pc* pc) {
 	struct PcDos* const d = &pc->m.dos;
 	pcShellFrame(pc);
+	pcShellOutputBack(pc);
 	// (Some batch files start themselves for ever: so many lines, and then the next interrupt is waited for)
 	for (unsigned n = 0; n < 32; n++) {
 		char line[PC_LINE], full[PC_LINE];

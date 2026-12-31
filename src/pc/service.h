@@ -176,6 +176,8 @@ bool pcMatches(const char* name, const char* pattern);
 // shell.c
 void pcShellStart(struct Pc* pc);
 void pcShell(struct Pc* pc);
+void pcShellOutput(struct Pc* pc, int file, uint32_t at);      // where the next program's output goes: a file, or nowhere (-1)
+void pcShellOutputBack(struct Pc* pc);
 // A program asked COMMAND.COM for it: 0 with the program started, 1 done already, or 2 no such program
 int pcShellCommand(struct Pc* pc, const char* line);
 

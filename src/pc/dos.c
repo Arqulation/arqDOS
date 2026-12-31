@@ -1378,6 +1378,36 @@ static void writeHandle(struct Pc* pc) {
 	done(pc, 0);
 }
 
+// A character by the calls without a handle: they are for handle 1 too, so that > gets them
+static void characterOut(struct Pc* pc, uint8_t c) {
+	struct PcOpen* const o = opened(pc, 1);
+	if (!o || o->device == CON) {
+		typeOut(pc, c);
+	} else if (!o->device && o->mode) {
+		int const file = changing(pc, o->file);
+		if (file >= 0) {
+			o->written = 1;
+			o->at += pcDiskWrite(pc, file, o->at, &c, 1);
+		}
+	}
+}
+
+// The shell's own handle 1, which the program it starts next gets: a file from this place on, or NUL when there's none. And the screen again
+void pcShellOutput(struct Pc* pc, int file, uint32_t at) {
+	uint16_t handle;
+	closeHandle(pc, 1);
+	if (!openNew(pc, file, file < 0 ? NUL : FILE_, 1, &handle)) {
+		opened(pc, handle)->at = at;
+	}
+}
+void pcShellOutputBack(struct Pc* pc) {
+	if (get8(pc, ROOT_PSP, 0x19)) {
+		closeHandle(pc, 1);
+		put8(pc, ROOT_PSP, 0x19, 0);
+		pc->m.dos.open[0].uses++;
+	}
+}
+
 static void seek(struct Pc* pc) {
 	struct PcOpen* const o = opened(pc, BX);
 	struct PcInfo info = { 0 };
@@ -1635,14 +1665,14 @@ static void dos(struct Pc* pc) {
 			terminate(pc, 0, 1, 0);
 		} else {
 			if (AH == 0x01) {
-				typeOut(pc, (uint8_t) c);
+				characterOut(pc, (uint8_t) c);
 			}
 			AL = (uint8_t) c;
 		}
 		break;
 	}
 	case 0x02:
-		typeOut(pc, DL);
+		characterOut(pc, DL);
 		AL = DL;
 		break;
 	case 0x03: AL = 0; break;
@@ -1653,13 +1683,13 @@ static void dos(struct Pc* pc) {
 			setFlag(pc, X86_ZF, c < 0);
 			AL = c < 0 ? 0 : (uint8_t) c;
 		} else {
-			typeOut(pc, DL);
+			characterOut(pc, DL);
 			AL = DL;
 		}
 		break;
 	case 0x09:
 		for (unsigned n = 0; n < 0x10000 && get8(pc, SEG(X86_DS), DX + n) != '$'; n++) {
-			typeOut(pc, get8(pc, SEG(X86_DS), DX + n));
+			characterOut(pc, get8(pc, SEG(X86_DS), DX + n));
 		}
 		AL = '$';
 		break;

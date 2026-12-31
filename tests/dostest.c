@@ -17,10 +17,16 @@ static int failures;
 static struct Pc pc;
 static uint8_t data[3000];
 static char const batch[] = "@echo off\r\nset WHO=you\r\necho one>r.txt\r\nif %WHO%==you echo two >>r.txt\r\nif %WHO%==me echo three>>r.txt\r\n"
-	"type r.txt > s.txt\r\ntype r.txt >>s.txt\r\necho unseen>nul\r\necho Hello %WHO% %0\r\nif exist data.bin goto there\r\necho missing\r\n:there\r\n"
+	"type r.txt > s.txt\r\ntype r.txt >>s.txt\r\necho unseen>nul\r\nsay>p.txt\r\nsay >>p.txt\r\nsay>nul\r\necho Hello %WHO% %0\r\nif exist data.bin goto there\r\necho missing\r\n:there\r\n"
 	"test\r\nif errorlevel 4 echo four\r\nif errorlevel 3 echo three\a\r\ncall \"\"\r\nchoice /c:xYz Which\r\nif errorlevel = 3 echo no\r\nif not errorlevel 3 if errorlevel 2 echo second\r\ncd sub\r\n";
+// Says "nine" by AH=09h, "!" by 02h and "two" by 40h
+static uint8_t const sayProgram[] = {
+	0xba, 0x1b, 0x01, 0xb4, 0x09, 0xcd, 0x21, 0xb2, '!', 0xb4, 0x02, 0xcd, 0x21, 0xb4, 0x40, 0xbb, 0x01, 0x00, 0xb9, 0x03, 0x00, 0xba, 0x20, 0x01, 0xcd, 0x21, 0xc3,
+	'n', 'i', 'n', 'e', '$', 't', 'w', 'o',
+};
 static struct { const char* name; const void* bytes; uint32_t size; } const files[] = {
 	{ "Go.bat", batch, sizeof(batch) - 1 }, { "test.com", dosProgram, sizeof(dosProgram) }, { "data.bin", data, sizeof(data) },
+	{ "say.com", sayProgram, sizeof(sayProgram) },
 	{ "sub/", NULL, 0 }, { "sub/A long name.text", data, 5 }, { "sub/A long nose.text", data, 6 },
 };
 static const char* name(void* from, unsigned n) { return (void) from, files[n].name; }
@@ -121,6 +127,8 @@ int main(int argc, char** argv) {
 	char said[40] = "";
 	CHECK(pcDiskRead(&pc, pcDiskFind(&pc, "R.TXT"), 0, said, 39) == 11 && !strcmp(said, "one\r\ntwo \r\n"));
 	CHECK(pcDiskRead(&pc, pcDiskFind(&pc, "S.TXT"), 0, said, 39) == 22 && !strcmp(said, "one\r\ntwo \r\none\r\ntwo \r\n") && !strstr(first, "unseen"));
+	memset(said, 0, sizeof(said));
+	CHECK(pcDiskRead(&pc, pcDiskFind(&pc, "P.TXT"), 0, said, 39) == 16 && !strcmp(said, "nine!twonine!two") && !strstr(first, "nine"));
 	CHECK(pcDiskFind(&pc, "NEW.TXT") < 0 && pcDiskFind(&pc, "SUB\\NEWER.TXT") < 0);
 	pcPower(&pc);
 	frames(220);
