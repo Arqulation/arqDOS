@@ -52,6 +52,7 @@ void pcPower(struct Pc* pc) {
 	memset(pc->ram + pcDrawn(pc), 0, PC_EGA_DRAWN_SIZE + pcVramSize(pc) + pcGusSize(pc));
 	memset(pc->touched, 0xff, stored(pc) >> PC_PAGE);
 	memset(pc->picture, 0, sizeof(pc->picture));
+	pc->shownAs = 0;
 	pc->soundCount = pc->cardHeard.count = pc->cardHeard.mixed = pc->gusHeard.count = pc->gusHeard.mixed = pc->midiHeard.count = pc->midiHeard.mixed = 0;
 	pc->width = PC_WIDTH;
 	pc->height = PC_HEIGHT;
@@ -126,6 +127,7 @@ static void takePicture(struct Pc* pc) {
 	if (pc->beforeAt && pc->beforeAt == pc->m.clock) {
 		pc->width = pc->beforeWidth;
 		pc->height = pc->beforeHeight;
+		pc->shownAs = 0;
 		memcpy(pc->picture, pc->before, (size_t) pc->width * pc->height * sizeof(*pc->picture));
 	}
 }

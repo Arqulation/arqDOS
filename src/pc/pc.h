@@ -237,6 +237,11 @@ struct Pc {
 	uint8_t phosphor;                // enum PcPhosphor
 	unsigned width, height;          // the picture's, its lines one behind the other
 	uint32_t picture[PC_PICTURE_WIDTH * PC_PICTURE_HEIGHT];
+	// What the EGA's or the VGA's picture was made of, for the lines that stay: its dots, their colours and how it lies on the screen, which is
+	// 0 for not known. So it is made by all others that write to the picture
+	uint8_t shown[PC_WIDTH_MOST * PC_HEIGHT_MOST];
+	uint32_t shownColors[256];
+	uint64_t shownAs;
 	uint32_t before[PC_PICTURE_WIDTH * PC_PICTURE_HEIGHT];   // the picture there was when the last state was made, at this clock, 0 for none
 	uint64_t beforeAt;
 	unsigned beforeWidth, beforeHeight;

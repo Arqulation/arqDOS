@@ -103,6 +103,7 @@ void pcVoodooShow(struct Pc* pc) {
 	sst1Shown(&pc->m.voodoo.card);
 	pc->width = width;
 	pc->height = height;
+	pc->shownAs = 0;
 	for (unsigned y = 0; y < height; y++) {
 		memcpy(pc->picture + (size_t) y * width, pc->voodooPicture + (size_t) y * SST1_WIDTH, width * sizeof(uint32_t));
 	}

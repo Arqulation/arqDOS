@@ -473,10 +473,11 @@ static inline void paint(uint32_t* to, const uint8_t* from, const uint32_t* colo
 static void show(struct Pc* pc) {
 	struct PcEga* const e = &pc->m.ega;
 	if (e->svga) {
+		pc->shownAs = 0;
 		showSvga(pc);
 		return;
 	}
-	uint32_t colors[256];
+	uint32_t colors[256] = { 0 };
 	if (e->vga) {
 		memcpy(colors, pc->ram + pcDrawn(pc) + PC_COLORS_AT, sizeof(colors));
 	} else {
@@ -490,11 +491,20 @@ static void show(struct Pc* pc) {
 	uint8_t const border = e->attribute[OVERSCAN] & (e->vga ? e->dacMask : 0x3f);
 	pc->width = most;
 	pc->height = height(e);
+	uint64_t const as = 1 | (uint64_t) border << 1 | (uint64_t) most << 9 | (uint64_t) pc->height << 19 | (uint64_t) x << 28 | (uint64_t) high << 38;
+	bool const stays = pc->shownAs == as && !e->changes && !memcmp(pc->shownColors, colors, sizeof(colors));
 	unsigned done = 0;
 	bool same = false;                 // the line before had these colours from its first dot to its last
 	for (uint32_t line = 0; line < pc->height; line++) {
 		bool const in = line >= y && line - y < high;
 		uint32_t at = line * most, end = at + most;
+		if (stays && (!in || !memcmp(pc->shown + at, from + at, most))) {
+			same = true;
+			continue;
+		}
+		if (!e->changes && in) {
+			memcpy(pc->shown + at, from + at, most);
+		}
 		// (Most lines of 200 are there twice)
 		if (done == e->changes && line > y && in && !memcmp(from + at, from + at - most, most)) {
 			if (same) {
@@ -530,6 +540,10 @@ static void show(struct Pc* pc) {
 			}
 		}
 	}
+	if (!stays) {
+		memcpy(pc->shownColors, colors, sizeof(colors));
+	}
+	pc->shownAs = e->changes ? 0 : as;
 	if (e->vga && e->changes) {
 		for (unsigned n = 0; n < 256; n++) {
 			setFirst(pc, n, e->dac[n]);

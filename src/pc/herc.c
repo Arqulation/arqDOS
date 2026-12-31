@@ -68,6 +68,7 @@ static void show(struct Pc* pc) {
 	uint8_t const* const from = pc->ram + pcDrawn(pc);
 	pc->width = WIDTH;
 	pc->height = HEIGHT;
+	pc->shownAs = 0;
 	for (unsigned n = 0; n < SIZE; n++) {
 		pc->picture[n] = colors[from[n] < 3 ? from[n] : 0];
 	}
