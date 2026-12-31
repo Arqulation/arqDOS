@@ -463,6 +463,7 @@ int main(void) {
 		CHECK(pc->width == 640 && pc->height == 480);
 		// (Mode 3 wrote its text and font over some of the memory, as on the card)
 		memcpy(memory(), dots, sizeof(dots));
+		memset(pc->touched + (pcVram(pc) >> PC_PAGE), 0xff, (sizeof(dots) >> PC_PAGE) + 1);
 		pcRunFrame(pc), pcRunFrame(pc);
 		CHECK(!memcmp(pc->picture, was, sizeof(was)));
 	}

@@ -45,7 +45,7 @@ enum {
 	PC_GUS_SIZE = 1 << 20,           // the Gravis Ultrasound's, which such a PC has too
 	PC_SOUND_RATE = 48000,
 	PC_PAGE = 12,                    // what is kept of the memory's changes: pages of 4 KB
-	PC_PLACES = 8,                   // the states kept track of, for running ahead
+	PC_PLACES = 7,                   // the states kept track of, for running ahead
 	PC_FRACTIONS = 1936,
 	PC_CPU_CLOCK = 3, PC_TIMER_CLOCK = 12,   // the crystal's clocks to one of the 8088's and of the 8253's
 	PC_LOW_RAM = 640 << 10,          // the RAM below the adapters
@@ -247,6 +247,7 @@ struct Pc {
 	uint8_t shown[PC_WIDTH_MOST * PC_HEIGHT_MOST];
 	uint32_t shownColors[256];
 	uint64_t shownAs;
+	uint32_t shownLies[8];           // and the SVGA's, whose rows stay when nothing was written to their pages
 	uint32_t before[PC_PICTURE_WIDTH * PC_PICTURE_HEIGHT];   // the picture there was when the last state was made, at this clock, 0 for none
 	uint64_t beforeAt;
 	unsigned beforeWidth, beforeHeight;

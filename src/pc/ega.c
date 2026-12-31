@@ -396,6 +396,44 @@ static void showCursor(const struct Pc* pc, const struct PcEga* e, unsigned y, u
 }
 
 // A picture of more than a VGA's, whole as its sync begins: a program that changes it before then isn't seen at it
+// Dots by their colours, two at a time
+static inline void paint(uint32_t* to, const uint8_t* from, const uint32_t* colors, unsigned count) {
+	for (; count >= 8; count -= 8, from += 8, to += 8) {
+		uint64_t eight;
+		memcpy(&eight, from, 8);
+		for (unsigned n = 0; n < 8; n += 2, eight >>= 16) {
+			uint32_t one = colors[eight & 0xff], other = colors[eight >> 8 & 0xff];
+#ifdef __aarch64__
+			// (Kept out of the vector registers, where the compiler would put them together: a small processor waits for that)
+			__asm__("" : "+r"(one), "+r"(other));
+#endif
+			to[n] = one;
+			to[n + 1] = other;
+		}
+	}
+	for (; count; count--) {
+		*to++ = colors[*from++];
+	}
+}
+
+// Whether a row's bytes were written since the picture was last made of them, by a bit of the marks that is no state's; and the marks taken back
+enum { SHOWN_BIT = 0x80, SVGA_SHOWN = 2 };   // (pc->shownAs, which is odd for the VGA's own)
+_Static_assert(!(PC_DISK_SIZE & ((1 << PC_PAGE) - 1)) && !(PC_EGA_DRAWN_SIZE & ((1 << PC_PAGE) - 1)), "the video memory begins with a page");
+_Static_assert(PC_PLACES < 8, "the picture has the last bit of the marks");
+static bool rowWritten(const struct Pc* pc, uint32_t at, uint32_t bytes) {
+	for (uint32_t n = 0; n < (((at & ((1u << PC_PAGE) - 1)) + bytes - 1) >> PC_PAGE) + 1; n++) {
+		if (pc->touched[(pcVram(pc) + ((at + (n << PC_PAGE)) & (PC_VRAM_SIZE - 1))) >> PC_PAGE] & SHOWN_BIT) {
+			return true;
+		}
+	}
+	return false;
+}
+static void rowSeen(struct Pc* pc, uint32_t at, uint32_t bytes) {
+	for (uint32_t n = 0; n < (((at & ((1u << PC_PAGE) - 1)) + bytes - 1) >> PC_PAGE) + 1; n++) {
+		pc->touched[(pcVram(pc) + ((at + (n << PC_PAGE)) & (PC_VRAM_SIZE - 1))) >> PC_PAGE] &= (uint8_t) ~SHOWN_BIT;
+	}
+}
+
 static void showSvga(struct Pc* pc) {
 	struct PcEga* const e = &pc->m.ega;
 	unsigned const each = bits(e), bytes = (each + 7) / 8, characters = lastShown(e) + 1;
@@ -413,6 +451,11 @@ static void showSvga(struct Pc* pc) {
 	pc->width = across << twice;
 	pc->height = down;
 	uint32_t line[PC_PICTURE_WIDTH];
+	// The rows nothing was written to stay, unless the picture lies elsewhere now or has other colours, or a cursor goes over it
+	uint32_t const lies[8] = { across | down << 16, twice | each << 8 | rowLines << 16, split, off, pitch, e->start, e->attribute[PLANES], 0 };
+	unsigned const span = each ? across * bytes : (across + 7) / 8 * 4;
+	bool const cursor = more(e, 0x45) & 1;
+	bool const stays = pc->shownAs == SVGA_SHOWN && !cursor && !memcmp(pc->shownLies, lies, sizeof(lies)) && (each > 8 || !memcmp(pc->shownColors, colors, sizeof(colors)));
 	for (unsigned y = 0; y < down; y++) {
 		uint32_t* const to = pc->picture + y * pc->width;
 		bool const below = y > split;
@@ -422,6 +465,13 @@ static void showSvga(struct Pc* pc) {
 			continue;
 		}
 		uint32_t at = ((below ? 0 : e->start) + row * pitch) & (PC_VRAM_SIZE - 1);
+		if (stays && !rowWritten(pc, at, span)) {
+			continue;
+		}
+		if (each == 8 && !off && !twice && !cursor && at + across <= PC_VRAM_SIZE) {
+			paint(to, from + at, colors, across);
+			continue;
+		}
 		if (off) {
 			memset(line, 0, sizeof(line));
 		} else if (!each) {
@@ -448,32 +498,22 @@ static void showSvga(struct Pc* pc) {
 			to[2 * x] = to[2 * x + 1] = line[x];
 		}
 	}
-}
-
-// Dots by their colours, two at a time
-static inline void paint(uint32_t* to, const uint8_t* from, const uint32_t* colors, unsigned count) {
-	for (; count >= 8; count -= 8, from += 8, to += 8) {
-		uint64_t eight;
-		memcpy(&eight, from, 8);
-		for (unsigned n = 0; n < 8; n += 2, eight >>= 16) {
-			uint32_t one = colors[eight & 0xff], other = colors[eight >> 8 & 0xff];
-#ifdef __aarch64__
-			// (Kept out of the vector registers, where the compiler would put them together: a small processor waits for that)
-			__asm__("" : "+r"(one), "+r"(other));
-#endif
-			to[n] = one;
-			to[n + 1] = other;
+	for (unsigned row = 0; row <= (down - 1) / rowLines; row++) {
+		rowSeen(pc, (e->start + row * pitch) & (PC_VRAM_SIZE - 1), span);
+		if (split < down) {
+			rowSeen(pc, row * pitch & (PC_VRAM_SIZE - 1), span);
 		}
 	}
-	for (; count; count--) {
-		*to++ = colors[*from++];
+	memcpy(pc->shownLies, lies, sizeof(lies));
+	if (each <= 8) {
+		memcpy(pc->shownColors, colors, sizeof(colors));
 	}
+	pc->shownAs = cursor ? 0 : SVGA_SHOWN;
 }
 
 static void show(struct Pc* pc) {
 	struct PcEga* const e = &pc->m.ega;
 	if (e->svga) {
-		pc->shownAs = 0;
 		showSvga(pc);
 		return;
 	}
