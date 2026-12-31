@@ -258,7 +258,7 @@ bool necOpen(retro_environment_t environment, retro_log_printf_t log, const char
 	environ_cb = environment;
 	char missing[96];
 	if (!findRoms(missing, sizeof(missing))) {
-		arqLoadError(environ_cb, log, "arqDOS", "the PC-98 needs its %s, unchanged, in the folder np2kai of the system folder", missing);
+		arqLoadError(environ_cb, log, "arqDOS", "the PC-98 needs %s, unchanged, in the system folder's np2kai", missing);
 		return false;
 	}
 	if (!pc98Create(&pc, memorySize(), &roms)) {
