@@ -11,6 +11,7 @@
 #include "nec.h"
 #include "pc/pc.h"
 
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -717,10 +718,31 @@ void retro_reset(void) {
 
 // --- Games
 
-// CDs and plain images don't say which machine they are for; the folder they are in can
+// CDs and plain images don't say which machine they are for; the folder they are in can, or one that is in
 static bool inNecFolder(const char* path) {
-	const char* const end = path ? strrchr(path, '/') : NULL;
-	return end && end - path >= 4 && !strncasecmp(end - 4, "pc98", 4) && (end - path == 4 || end[-5] == '/') && !arqHasExtension(path, "exe") && !arqHasExtension(path, "com") && !arqHasExtension(path, "bat");
+	static char const* const names[] = { "pc98", "pc9801", "pc9821", "necpc98", "necpc9801", "necpc9821" };
+	if (!path || arqHasExtension(path, "exe") || arqHasExtension(path, "com") || arqHasExtension(path, "bat")) {
+		return false;
+	}
+	char name[12];
+	unsigned length = 0;
+	for (; *path; path++) {
+		if (*path == '/' || *path == '\\') {
+			name[length < sizeof(name) ? length : 0] = 0;
+			for (unsigned n = 0; n < sizeof(names) / sizeof(*names); n++) {
+				if (!strcmp(name, names[n])) {
+					return true;
+				}
+			}
+			length = 0;
+		} else if (isalnum((unsigned char) *path)) {
+			if (length < sizeof(name)) {
+				name[length] = (char) tolower((unsigned char) *path);
+			}
+			length++;
+		}
+	}
+	return false;
 }
 
 bool retro_load_game(const struct retro_game_info* game) {
