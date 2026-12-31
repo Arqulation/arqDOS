@@ -230,8 +230,15 @@ static void instruction(void) {
 				start[at - 1] = 0x1f;
 			}
 		} else {
-			put(0x8c, 1);
-			operand(any(6), false);
+			if (any(2)) {
+				put(0x8c, 1);
+				operand(any(6), false);
+			} else {
+				// SLDT, STR and SMSW
+				unsigned const which = any(3);
+				put(0x0f, 1); put(which == 2, 1);
+				operand(which == 2 ? 4 : which, false);
+			}
 		}
 		break;
 	case 37:
@@ -561,6 +568,8 @@ static void set(unsigned which) {
 		cpu.limit[s] = s == X86_CS || (s == X86_SS && which & 4) ? 0xffff : s == X86_FS ? 0x23fff : 0xffffffff;
 	}
 	cpu.cr0 = which & 1 ? cpu.cr0 | X86_PE : cpu.cr0;
+	cpu.ldtr = 0x1230;                 // (only to be read)
+	cpu.tr = 0x4568;
 	cpu.gdt = 0x800;
 	cpu.gdtLimit = sizeof(gdt) - 1;
 	cpu.idt = which & 17 ? 0x1000 : 0;
