@@ -837,11 +837,111 @@ int pcShellCommand(struct Pc* pc, const char* line) {
 	return did == STARTED ? 0 : did == DONE ? 1 : 2;
 }
 
+// --- The list of a game's programs, as its files don't say which of them is the game. What is chosen is kept among the changes to
+// drive C, and starts by itself from then on
+
+static const char chosenFile[] = "ARQDOS.RUN";
+enum { ROWS = 20, WAITS = 3, LISTS = 4 };    // (pausing: until a key before it, and while it's there)
+
+static void chosenRead(struct Pc* pc, char path[PC_PATH]) {
+	int const file = pcDiskFind(pc, chosenFile);
+	memset(path, 0, PC_PATH);
+	if (file < 0 || pcDiskRead(pc, file, 0, path, PC_PATH - 1) == 0 || pcDiskFind(pc, path) < 0) {
+		path[0] = 0;
+	}
+}
+static void chosenKeep(struct Pc* pc, const char* path) {
+	int const old = pcDiskFind(pc, chosenFile);
+	if (old >= 0) {
+		pcDiskRemove(pc, old);
+	}
+	int const file = pcDiskMake(pc, chosenFile, 0x22, PC_DISK_DATE, 0);
+	if (file >= 0) {
+		pcDiskWrite(pc, file, 0, path, (uint32_t) strlen(path));
+	}
+}
+static void menuShow(struct Pc* pc) {
+	unsigned const count = pcDiskPrograms(pc), at = pc->m.dos.typed, first = at / ROWS * ROWS;
+	pcSetMode(pc, bda8(pc, 0x49) == 7 ? 7 : 3);
+	pcPrint(pc, "Which program is the game? It starts by itself the next time.\n\n");
+	for (unsigned n = first; n < first + ROWS; n++) {
+		char line[PC_PATH + 8] = "";
+		if (n < count) {
+			snprintf(line, sizeof(line), " %c %s", n == at ? '>' : ' ', pcDiskProgram(pc, n));
+		}
+		pcPrint(pc, line);
+		pcPrint(pc, "\n");
+	}
+	pcPrint(pc, count > ROWS ? "\nUp, Down: choose   Left, Right: more   Enter: start   Esc: DOS prompt" : "\nUp, Down: choose   Enter: start   Esc: DOS prompt");
+	uint16_t const screen = bda8(pc, 0x49) == 7 ? 0xb000 : 0xb800;
+	for (unsigned n = 0; n < 80; n++) {
+		put8(pc, screen, (2 + at - first) * 160 + n * 2 + 1, 0x70);
+	}
+}
+static bool menuStart(struct Pc* pc) {
+	struct PcDos* const d = &pc->m.dos;
+	if (d->menu == PC_MENU_NEVER || pcDiskPrograms(pc) < 2) {
+		return false;
+	}
+	char chosen[PC_PATH];
+	chosenRead(pc, chosen);
+	d->typed = 0;
+	for (unsigned n = 0; n < pcDiskPrograms(pc); n++) {
+		d->typed = !strcmp(pcDiskProgram(pc, n), chosen[0] ? chosen : pc->program) ? (uint16_t) n : d->typed;
+	}
+	d->pausing = LISTS;
+	menuShow(pc);
+	return true;
+}
+static enum Did startPath(struct Pc* pc, const char* path) {
+	struct PcDos* const d = &pc->m.dos;
+	const char* const slash = strrchr(path, '\\');
+	memset(d->directory, 0, sizeof(d->directory));
+	if (slash) {
+		memcpy(pcOnCd(path) ? d->onCd : d->directory, path, (size_t) (slash - path));
+	}
+	d->drive = pcOnCd(path) ? 3 : 2;
+	return start(pc, slash ? slash + 1 : path, "", false);
+}
+// A key in it; whether a program started
+static bool menuKey(struct Pc* pc, uint16_t key) {
+	struct PcDos* const d = &pc->m.dos;
+	unsigned const count = pcDiskPrograms(pc), at = d->typed < count ? d->typed : 0;
+	unsigned next = at;
+	switch (key >> 8) {
+	case 0x48: next = at ? at - 1 : count - 1; break;
+	case 0x50: next = at + 1 < count ? at + 1 : 0; break;
+	case 0x4b: case 0x49: next = at >= ROWS ? at - ROWS : 0; break;
+	case 0x4d: case 0x51: next = at + ROWS < count ? at + ROWS : count - 1; break;
+	case 0x01:
+		d->pausing = d->menu = 0;
+		d->typed = 0;
+		pcSetMode(pc, bda8(pc, 0x49) == 7 ? 7 : 3);
+		return false;
+	case 0x1c: {
+		char path[PC_PATH];
+		snprintf(path, sizeof(path), "%s", pcDiskProgram(pc, at));
+		chosenKeep(pc, path);
+		d->pausing = 0;
+		d->typed = 0;
+		pcSetMode(pc, bda8(pc, 0x49) == 7 ? 7 : 3);
+		return startPath(pc, path) == STARTED;
+	}
+	default: break;
+	}
+	if (next != at) {
+		d->typed = (uint16_t) next;
+		menuShow(pc);
+	}
+	return false;
+}
+
 // --- Its turn
 
 void pcShellStart(struct Pc* pc) {
 	pc->m.dos.echo = 1;
 	pc->m.dos.started = 0;
+	pc->m.dos.menu = pc->menu;
 	pcShell(pc);
 }
 
@@ -856,20 +956,34 @@ void pcShell(struct Pc* pc) {
 		if (!d->started) {
 			d->started = 1;
 			if (pc->program[0]) {
-				const char* const slash = strrchr(pc->program, '\\');
-				if (slash) {
-					memcpy(pcOnCd(pc->program) ? d->onCd : d->directory, pc->program, (size_t) (slash - pc->program));
+				char chosen[PC_PATH] = "";
+				if (d->menu != PC_MENU_NEVER) {
+					chosenRead(pc, chosen);
 				}
-				d->drive = pcOnCd(pc->program) ? 3 : 2;
-				if (start(pc, slash ? slash + 1 : pc->program, "", false) == STARTED) {
+				if (d->menu == PC_MENU_FIRST && menuStart(pc)) {
+					continue;
+				}
+				if (startPath(pc, chosen[0] ? chosen : pc->program) == STARTED) {
 					return;
 				}
+			} else {
+				d->menu = PC_MENU_NEVER;
 			}
 		} else if (d->pausing) {
 			if (!pcKeyWaiting(pc, &key)) {
 				break;
 			}
 			pcKeyTaken(pc);
+			if (d->pausing == LISTS) {
+				if (menuKey(pc, key)) {
+					return;
+				}
+				continue;
+			}
+			if (d->pausing == WAITS) {
+				menuStart(pc);
+				continue;
+			}
 			if (d->pausing == 2) {
 				char const typed[] = { (char) key, 0 };
 				size_t const place = *typed ? strcspn(d->line, typed) : strlen(d->line);
@@ -904,8 +1018,19 @@ void pcShell(struct Pc* pc) {
 			}
 		} else {
 			if (!d->prompted) {
-				d->prompted = d->echo = 1;
 				uint8_t const mode = bda8(pc, 0x49);
+				if (d->menu != PC_MENU_NEVER && pcDiskPrograms(pc) > 1) {
+					// (What it said last may be why it ended)
+					if (mode == 7 || mode == 2 || mode == 3) {
+						pcPrint(pc, bda16(pc, 0x50) & 0xff ? "\n" : "");
+						pcPrint(pc, "Press any key for the list of programs . . .");
+						d->pausing = WAITS;
+					} else {
+						menuStart(pc);
+					}
+					continue;
+				}
+				d->prompted = d->echo = 1;
 				if (pcHasHerc(pc) ? mode != 7 || pc->m.herc.mode & 2 : mode != 2 && mode != 3) {
 					pcSetMode(pc, 3);    // (a program left its own)
 				}

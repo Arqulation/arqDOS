@@ -44,6 +44,9 @@ void pcDiskForget(struct Pc* pc);
 bool pcDiskGiveCd(struct Pc* pc, const char* directory, const char* name, unsigned first, struct PcGiven what);
 // Picks what starts, if nothing has been yet
 void pcDiskChoose(struct Pc* pc);
+// All that could, the likeliest first: how many, and the path of each
+unsigned pcDiskPrograms(struct Pc* pc);
+const char* pcDiskProgram(struct Pc* pc, unsigned n);
 // The changes, after they came from outside: put in range, or emptied when they aren't any
 void pcDiskLoaded(struct Pc* pc);
 int pcDiskFind(const struct Pc* pc, const char* path);

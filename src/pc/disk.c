@@ -210,7 +210,7 @@ static int rank(const struct Pc* pc, const char* path) {
 	}
 	// Papers and helpers, by their whole names: each may be the start of a game's
 	unsigned const letters = (unsigned) (dot - name);
-	static const char* const papers[] = { "HELP", "READ", "PRINT", "PRINTME", "PRINTMAN", "PRINTDOC", "REGISTER", "VERS", "FIX", "FIXIT", "MAKEBOOT", "DEMO", "INTRO" };
+	static const char* const papers[] = { "HELP", "READ", "PRINT", "PRINTME", "PRINTMAN", "PRINTDOC", "REGISTER", "VERS", "FIX", "FIXIT", "MAKEBOOT", "DEMO", "INTRO", "COMMAND", "PROTECT" };
 	for (unsigned n = 0; n < sizeof(papers) / sizeof(*papers); n++) {
 		value -= letters == strlen(papers[n]) && !strncmp(name, papers[n], letters) ? 30 : 0;
 	}
@@ -372,7 +372,45 @@ void pcDiskChoose(struct Pc* pc) {
 	}
 }
 
+
+struct Ranked { int value; uint32_t n; };
+static int byRank(const void* a, const void* b) {
+	struct Ranked const *const x = a, *const y = b;
+	return x->value != y->value ? (x->value < y->value ? 1 : -1) : x->n > y->n ? 1 : -1;
+}
+unsigned pcDiskPrograms(struct Pc* pc) {
+	if (pc->programs && pc->programsOf == pc->givenCount) {
+		return pc->programCount;
+	}
+	enum { MOST = 400 };
+	struct Ranked* const all = malloc((pc->givenCount + 1) * sizeof(*all));
+	free(pc->programs);
+	pc->programs = malloc(MOST * sizeof(*pc->programs));
+	pc->programCount = 0;
+	pc->programsOf = pc->givenCount;
+	unsigned count = 0;
+	for (unsigned n = 0; all && n < pc->givenCount; n++) {
+		int const value = pc->given[n].attributes & PC_DIRECTORY ? 0 : rank(pc, pc->given[n].path);
+		if (value > 0) {
+			all[count++] = (struct Ranked) { value, n };
+		}
+	}
+	if (count) {
+		qsort(all, count, sizeof(*all), byRank);
+	}
+	for (unsigned n = 0; pc->programs && n < count && pc->programCount < MOST; n++) {
+		if (!isForWindows(pc, &pc->given[all[n].n])) {
+			pc->programs[pc->programCount++] = all[n].n;
+		}
+	}
+	free(all);
+	return pc->programCount;
+}
+const char* pcDiskProgram(struct Pc* pc, unsigned n) { return n < pcDiskPrograms(pc) ? pc->given[pc->programs[n]].path : ""; }
+
 void pcDiskForget(struct Pc* pc) {
+	free(pc->programs);
+	pc->programs = NULL;
 	free(pc->given);
 	pc->given = NULL;
 	pc->givenCount = pc->givenRoom = pc->givenOwn = 0;

@@ -45,7 +45,7 @@ struct PcDos {
 	uint8_t strategy, verify, breaks, batch;   // (batch: how many are running)
 	uint8_t echo, prompted, pausing, started;
 	uint8_t drive;                   // the current one, from 0
-	uint8_t reserved;
+	uint8_t menu;                    // enum PcMenu, as it was at power-on: none once the player has gone on to the prompt
 };
 
 #endif

@@ -63,6 +63,8 @@ enum {
 	PC_CARD_ROM = 0xc0000, PC_CARD_ROM_SIZE = 0x4000,
 	PC_RAM_LEAST = 1 << 20, PC_RAM_MOST = 64 << 20,
 };
+// The list of a game's programs: never, when the one that was started has ended, or before any is
+enum PcMenu { PC_MENU_NEVER, PC_MENU_AFTER, PC_MENU_FIRST };
 enum PcCard { PC_CARD_CGA, PC_CARD_EGA, PC_CARD_VGA, PC_CARD_TANDY, PC_CARD_HERC, PC_CARDS };
 enum PcPhosphor { PC_GREEN, PC_AMBER, PC_WHITE, PC_PHOSPHORS };   // the monochrome display's
 enum PcProcessor {
@@ -205,6 +207,9 @@ struct Pc {
 	// The host's side, in no state
 	struct PcContent content;        // the player's files, and what they're called on drive C
 	struct PcGiven* given;
+	uint32_t* programs;              // the numbers in given of all that can be started, the likeliest first
+	unsigned programCount, programsOf;   // (and how many were given when they were looked for)
+	uint8_t menu;                    // enum PcMenu, from the next power-on
 	unsigned givenCount, givenRoom, givenOwn;   // (the CD's come after the player's own)
 	struct PcFat fat[2];             // what is known of the disks in A and B
 	struct Disc* const* discs;       // the game's CDs
