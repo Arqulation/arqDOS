@@ -1181,6 +1181,12 @@ static void cdRom(void) {
 		return;
 	}
 	begin();
+	bytes("fa ba3c06 b001 ee b800da 8ec0 26c60600005a 26a00000 a2001a ebfe");   // the disk's ROM and memory in, and a byte into that and back
+	pc.cd = &drive;
+	run(3);
+	is("the disk's program has its memory with only a CD-ROM drive", pc.ram[0x1a00], 0x5a);
+	pc.cd = NULL;
+	begin();
 	bytes("fa ebfe");
 	pc.cd = &drive;
 	drive.disc = disc;
@@ -1188,6 +1194,8 @@ static void cdRom(void) {
 	pc98GiveCd(&pc, disc);
 	cdNow = 0;
 	is("nothing is on the first connector", cdPort(7), 0x7f);
+	pc98IdeOut(&pc, 0x432, cdNow, 0x21);
+	is("nor does the self-test's 21h choose the second", cdPort(7), 0x7f);
 	pc98IdeOut(&pc, 0x432, cdNow, 1);
 	is("a drive by packets is on the second", cdPort(4) | cdPort(5) << 8, 0xeb14);
 	is("which a hard disk's program doesn't take for one", cdPort(7), 0);

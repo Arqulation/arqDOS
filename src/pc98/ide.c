@@ -83,7 +83,7 @@ bool pc98IdeOut(struct Pc98* pc, uint16_t port, uint64_t now, uint16_t data) {
 	switch (port) {
 	case 0x430: return true;
 	case 0x432:
-		if (!(data & 0x80)) {        // (80h only comes before a look)
+		if (!(data & 0xfe)) {        // (80h only comes before a look, and 11h and 21h, from the self-test, choose neither: it looks for the hard disk next)
 			pc->m.ide = data & 1;
 		}
 		return true;

@@ -81,7 +81,7 @@ static uint32_t ramAt(uint32_t at, bool writes) {
 		uint32_t const to = (uint32_t) (m->windows[1] & 0xfe) << 16 | (at & 0x1ffff);
 		return to >= 1 << 20 && to < on->ramSize ? to : UINT32_MAX;
 	}
-	if (at - PC98_DISK_WORK < PC98_DISK_WORK_SIZE && on->hard && m->bank == 1) {
+	if (at - PC98_DISK_WORK < PC98_DISK_WORK_SIZE && (on->hard || on->cd) && m->bank == 1) {
 		return at;
 	}
 	(void) writes;
