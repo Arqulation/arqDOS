@@ -113,18 +113,19 @@ bool necIs(const char* path, bool always) {
 		return true;
 	}
 	bool found = path && hasKind(path, NEC_DISKS);
-	if (path && arqHasExtension(path, "zip")) {
-		struct InPlace* const zip = inPlaceOpen(path);
-		for (int n = 0; zip && n < inPlaceCount(zip); n++) {
-			const char* const name = inPlaceName(zip, n);
+	if (path && packIs(path)) {
+		char error[128];
+		struct Pack* const pack = packOpen(path, error, sizeof(error));
+		for (unsigned n = 0; pack && n < packCount(pack); n++) {
+			const char* const name = packName(pack, n);
 			if (hasKind(name, "exe|com|bat")) {
 				found = false;
 				break;
 			}
 			found |= hasKind(name, NEC_DISKS);
 		}
-		if (zip) {
-			inPlaceClose(zip);
+		if (pack) {
+			packClose(pack);
 		}
 	} else if (path && arqHasExtension(path, "m3u")) {
 		size_t size = 0;
@@ -253,7 +254,7 @@ static void power(bool ready) {
 	}
 }
 
-bool necOpen(retro_environment_t environment, retro_log_printf_t log, const char* path) {
+bool necOpen(retro_environment_t environment, retro_log_printf_t log, const char* path, const struct CdsHow* archives) {
 	environ_cb = environment;
 	char missing[96];
 	if (!findRoms(missing, sizeof(missing))) {
@@ -272,7 +273,7 @@ bool necOpen(retro_environment_t environment, retro_log_printf_t log, const char
 	struct DisksGame how = {
 		.extensions = NEC_DISKS "|img|dsk|xdf|2hd|dup|tfd", .cylinders = ARQ_DISK_CYLINDERS, .heads = 2, .insert = insert, .blank = blank, .blankSize = sizeof(blank),
 		.extra = setup, .extraSize = sizeof(setup), .extraName = "Set-up disk for MS-DOS on the hard disk",
-		.kind = &kind, .folders = true, .more = 1, .insertMore = insertMore, .others = "cue|iso|chd|ccd|mds",
+		.kind = &kind, .folders = true, .more = 1, .insertMore = insertMore, .others = "cue|iso|chd|ccd|mds|ecm",
 	};
 	struct retro_game_info const game = { .path = path };
 	bool const isHard = path && hasKind(path, HARD_KINDS);
@@ -282,7 +283,22 @@ bool necOpen(retro_environment_t environment, retro_log_printf_t log, const char
 	}
 	// (A playlist can have both, and then it's the CD that is played, with the floppies beside it)
 	bool const hasFloppies = !isHard && necIs(path, false);
-	bool const isCd = path && !isHard && (!hasFloppies || arqHasExtension(path, "m3u")) && cdsOpen(path) && cdsCount();
+	bool isCd = path && !isHard && (!hasFloppies || arqHasExtension(path, "m3u"));
+	if (isCd) {
+		struct Pack* const pack = packIs(path) ? packOpen(path, archives->said, archives->saidSize) : NULL;
+		bool const good = (pack || !packIs(path)) && cdsOpen(path, pack, archives);
+		if (pack) {
+			packClose(pack);
+		}
+		if (!good && archives->said[0]) {
+			arqLoadError(environ_cb, log, "arqDOS", "%s", archives->said);
+			cdsClose();
+			closeHard();
+			pc98Destroy(&pc);
+			return false;
+		}
+		isCd = good && cdsCount();
+	}
 	memset(&cd, 0, sizeof(cd));
 	pc.cd = isCd || pc.hard ? &cd : NULL;
 	if (isCd) {

@@ -30,77 +30,83 @@ static struct Pc pc;
 static bool loaded;
 static bool nec;                      // it's the PC-98 that is on, and not the PC
 
-// --- The player's files: a zip's, or one program on its own. Small ones are kept in memory once they've been read
+// --- The player's files: an archive's, or one program on its own. Small ones are kept in memory once they've been read
 
 enum { KEPT_MOST = 16 << 20 };
-struct Member { struct InPlaceFile* file; uint8_t* kept; };
-static struct InPlace* zip;
+static struct Pack* pack;
 static struct InPlaceFile* single;
 static const char* singleName;
-static struct Member* members;
+static uint8_t** kept;
 static unsigned memberCount;
 
-static struct InPlaceFile* memberFile(unsigned n) {
-	if (!members[n].file) {
-		members[n].file = zip ? inPlaceMember(zip, (int) n) : single;
-	}
-	return members[n].file;
-}
-static const char* memberName(void* from, unsigned n) { return (void) from, zip ? inPlaceName(zip, (int) n) : singleName; }
-static int64_t memberSize(void* from, unsigned n) {
-	struct InPlaceFile* const f = memberFile(n);
-	return (void) from, f ? inPlaceFileSize(f) : -1;
+static const char* memberName(void* from, unsigned n) { return (void) from, pack ? packName(pack, n) : singleName; }
+static int64_t memberSize(void* from, unsigned n) { return (void) from, pack ? packSize(pack, n) : inPlaceFileSize(single); }
+static bool readMember(unsigned n, uint32_t at, void* to, uint32_t size) {
+	return pack ? packRead(pack, n, at, to, size) : inPlaceFileRead(single, at, to, size);
 }
 static bool memberRead(void* from, unsigned n, uint32_t at, void* to, uint32_t size) {
-	(void) from;
-	struct InPlaceFile* const f = memberFile(n);
-	int64_t const whole = f ? inPlaceFileSize(f) : 0;
-	if (!f || at + (int64_t) size > whole) {
+	int64_t const whole = memberSize(from, n);
+	if (whole < 0 || at + (int64_t) size > whole) {
 		return false;
 	}
-	if (!members[n].kept && whole <= KEPT_MOST && (members[n].kept = malloc((size_t) whole))) {
-		inPlaceFileRead(f, 0, members[n].kept, (size_t) whole);
+	if (!kept[n] && whole && whole <= KEPT_MOST && (kept[n] = malloc((size_t) whole)) && !readMember(n, 0, kept[n], (uint32_t) whole)) {
+		free(kept[n]);
+		kept[n] = NULL;
 	}
-	if (members[n].kept) {
-		memcpy(to, members[n].kept + at, size);
+	if (kept[n]) {
+		memcpy(to, kept[n] + at, size);
 		return true;
 	}
-	return inPlaceFileRead(f, at, to, size);
+	return readMember(n, at, to, size);
 }
 
 static void closeFiles(void) {
-	cdsClose();
 	for (unsigned n = 0; n < memberCount; n++) {
-		free(members[n].kept);
+		free(kept[n]);
 	}
-	free(members);
-	members = NULL;
+	free(kept);
+	kept = NULL;
 	memberCount = 0;
-	if (zip) {
-		inPlaceClose(zip);
+	if (pack) {
+		packClose(pack);              // (before the discs' archive, whose files it may have open)
 	}
+	cdsClose();
 	if (single) {
 		inPlaceFileClose(single);
 	}
-	zip = NULL;
+	pack = NULL;
 	single = NULL;
 }
 
-static bool openFiles(const char* path) {
-	if (cdsIs(path)) {
-		return cdsOpen(path);
+static struct CdsHow archives(char* said, size_t size) {
+	struct retro_variable v = { "arq_dos_archives", NULL };
+	const char* const where = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &v) && v.value ? v.value : "";
+	struct CdsHow how = { ARCHIVE_IN_PLACE, NULL, said, size };
+	how.mode = !strcmp(where, "RAM") ? ARCHIVE_RAM : !strcmp(where, "RAM, compressed") ? ARCHIVE_RAM_COMPRESSED : !strcmp(where, "Storage") ? ARCHIVE_STORAGE : ARCHIVE_IN_PLACE;
+	if (how.mode == ARCHIVE_STORAGE && !environ_cb(RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY, &how.folder)) {
+		how.folder = NULL;
 	}
-	if (arqHasExtension(path, "zip")) {
-		zip = inPlaceOpen(path);
-		memberCount = zip ? (unsigned) inPlaceCount(zip) : 0;
+	return how;
+}
+
+static bool openFiles(const char* path, const struct CdsHow* how) {
+	snprintf(how->said, how->saidSize, "the game's file can't be read");
+	if (cdsIs(path)) {
+		bool const good = cdsOpen(path, NULL, how);
+		snprintf(how->said, how->saidSize, "%s", good ? "" : "the disc can't be read: a file of it is missing or damaged");
+		return good;
+	}
+	if (packIs(path)) {
+		pack = packOpen(path, how->said, how->saidSize);
+		memberCount = pack ? packCount(pack) : 0;
 	} else {
 		single = inPlaceFileOpen(path);
 		const char* const slash = strrchr(path, '/');
 		singleName = slash ? slash + 1 : path;
 		memberCount = single ? 1 : 0;
 	}
-	members = memberCount ? calloc(memberCount, sizeof(*members)) : NULL;
-	return members && cdsOpen(path);
+	kept = memberCount ? calloc(memberCount, sizeof(*kept)) : NULL;
+	return kept && cdsOpen(path, pack, how) && (!pack || packReady(pack, how->said, how->saidSize));
 }
 
 // --- The keyboard: the XT's codes
@@ -209,12 +215,13 @@ static struct retro_core_option_v2_category categories[] = {
 	{ "system", "System", "The PC's processor and cards." },
 	{ "system_performance", "System: Performance", "What makes the emulation faster." },
 	{ "pc98", "PC-98", "NEC's PC-9801, which is another machine than the PC." },
+	{ "media", "Media and Saves", "How discs in archives are read." },
 	{ "input", "Input", "The keyboard on the screen." },
 	{ "input_keys", "Input: Keys", "The keys controller 1's buttons press, or the mouse's buttons. The right stick moves the mouse." },
 	{ NULL, NULL, NULL },
 };
 static struct retro_core_option_v2_definition optionDefinitions[] = {
-	{ "arq_dos_machine", "Machine", NULL, "Automatic is the PC, and NEC's PC-98 for that machine's disk images (.d88, .fdi, .hdm, .fdd, .nfd, .hdi, .nhd), zips of them, and CDs and other files in a folder named pc98. The PC-98 needs BIOS.ROM, ITF.ROM and FONT.ROM in the folder np2kai of the system folder. Applies when a game is opened.", NULL,
+	{ "arq_dos_machine", "Machine", NULL, "Automatic is the PC, and NEC's PC-98 for that machine's disk images (.d88, .fdi, .hdm, .fdd, .nfd, .hdi, .nhd), archives of them, and CDs and other files in a folder named pc98. The PC-98 needs BIOS.ROM, ITF.ROM and FONT.ROM in the folder np2kai of the system folder. Applies when a game is opened.", NULL,
 		"system", { { "auto", "Automatic" }, { "pc", "PC" }, { "pc98", "PC-98" }, { NULL, NULL } }, "auto" },
 	{ "arq_dos_pc98_cpu", "PC-98 Processor", NULL, "The 80386 suits most games. The others are for games of about 1993 and later that are slow with it, and take a much faster device. Applies on Restart.", NULL,
 		"pc98", { { "80386", "80386 (20 MHz)" }, { "80486", "80486 (33 MHz)" }, { "80486dx2", "80486 DX2 (66 MHz)" }, { NULL, NULL } }, "80386" },
@@ -250,6 +257,8 @@ static struct retro_core_option_v2_definition optionDefinitions[] = {
 		"system", { { "7", "7" }, { "5", "5" }, { NULL, NULL } }, "7" },
 	{ "arq_dos_voodoo_thread", "Voodoo Drawing Thread", NULL, "The 3dfx Voodoo draws on another of the device's cores, which is faster and looks the same. Turn it off if that slows other things down. Applies on Restart.", NULL,
 		"system_performance", { { "enabled", "On" }, { "disabled", "Off" }, { NULL, NULL } }, "enabled" },
+	{ "arq_dos_archives", "Archives", NULL, "How a disc in a .zip or .7z is read. In Place reads it from the archive as it is (a .7z, or a CHD inside, goes to RAM). RAM refuses a disc it has no room for; Compressed RAM needs about a quarter less. Programs in an archive aren't affected. Applies when a game next starts.", NULL,
+		"media", { { "In Place", NULL }, { "RAM", NULL }, { "RAM, compressed", "Compressed RAM" }, { "Storage", NULL }, { NULL, NULL } }, "In Place" },
 	{ "arq_dos_osk", "On-Screen Keyboard", NULL, "Select opens a keyboard on the screen. The sticks move over its halves and L2 and R2 type, or the D-pad and A. Y holds a key down, X deletes, Start is Return, L and R change the page. On a touch screen, type on the keys.", NULL,
 		"input", { { "enabled", "On" }, { "disabled", "Off" }, { NULL, NULL } }, "enabled" },
 	{ "arq_dos_osk_thumbs", "Two-Thumb Typing", NULL, "How two thumbs type on the on-screen keyboard. Buttons is for controllers without sticks: the D-pad and L type on the left half, A, B, X and Y and R on the right. L2 deletes, R2 holds a key down, Start changes the page.", NULL,
@@ -663,7 +672,7 @@ void retro_get_system_info(struct retro_system_info* info) {
 	memset(info, 0, sizeof(*info));
 	info->library_name = "arqDOS";
 	info->library_version = "0.1";
-	info->valid_extensions = "zip|exe|com|bat|img|ima|" CDS_KINDS "|" NEC_DISKS;
+	info->valid_extensions = "zip|7z|exe|com|bat|img|ima|" CDS_KINDS "|" NEC_DISKS;
 	info->need_fullpath = true;    // (a zip can be a CD's size)
 	info->block_extract = true;    // (a zip's files belong together)
 }
@@ -756,8 +765,10 @@ bool retro_load_game(const struct retro_game_info* game) {
 	struct retro_variable machine = { "arq_dos_machine", NULL };
 	bool const chosen = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &machine) && machine.value;
 	nec = !(chosen && !strcmp(machine.value, "pc")) && necIs(path, (chosen && !strcmp(machine.value, "pc98")) || inNecFolder(path));
+	char said[512] = "";
+	struct CdsHow const how = archives(said, sizeof(said));
 	if (nec) {
-		if (!necOpen(environ_cb, logger, path)) {
+		if (!necOpen(environ_cb, logger, path, &how)) {
 			nec = false;
 			return false;
 		}
@@ -767,10 +778,14 @@ bool retro_load_game(const struct retro_game_info* game) {
 		height = necHeight();
 		return true;
 	}
-	if (game && game->path && !openFiles(game->path)) {
+	if (game && game->path && !openFiles(game->path, &how)) {
 		closeFiles();
-		arqLoadError(environ_cb, logger, "arqDOS", "the game's file can't be read");
+		arqLoadError(environ_cb, logger, "arqDOS", "%s", said);
 		return false;
+	}
+	if (said[0]) {
+		struct retro_message const message = { said, 6 * 60 };
+		environ_cb(RETRO_ENVIRONMENT_SET_MESSAGE, (void*) &message);
 	}
 	struct PcContent const content = { .count = memberCount, .name = memberName, .size = memberSize, .read = memberRead };
 	// (The memory is in the save states, whose size may not change while the game is open)

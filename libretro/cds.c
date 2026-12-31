@@ -4,7 +4,6 @@
 #include "cds.h"
 #include "files.h"
 
-#include <archive.h>
 #include <disc.h>
 #include <inplace.h>
 #include <stdio.h>
@@ -50,62 +49,77 @@ static size_t folder(const char* name) {
 	return slash ? (size_t) (slash - name) + 1 : 0;
 }
 
-// The zip's sheets, and the .iso files in folders without one (which else is about them)
-static void addZip(const char* path) {
-	struct InPlace* const zip = inPlaceOpen(path);
-	int const all = zip ? inPlaceCount(zip) : 0;
-	const char** const names = all ? calloc((size_t) all, sizeof(*names)) : NULL;
-	int found = 0;
-	for (int n = 0; n < all && names; n++) {
-		const char* const name = inPlaceName(zip, n);
-		bool image = hasKind(name, "cue|ccd|mds");
-		if (hasKind(name, "iso")) {
-			image = true;
-			for (int i = 0; i < all && image; i++) {
-				const char* const other = inPlaceName(zip, i);
-				image = !hasKind(other, "cue|ccd|mds") || folder(other) != folder(name) || strncmp(other, name, folder(name));
-			}
-		}
+// Music in compressed files can be in the archive too
+static FILE* openAny(const char* path) {
+	FILE* const file = archiveFopen(path);
+	return file ? file : arqVfsOpen(path);
+}
+
+static bool besideSheet(struct Pack* pack, const char* name) {
+	bool found = false;
+	for (unsigned i = 0; i < packCount(pack) && !found; i++) {
+		const char* const other = packName(pack, i);
+		found = hasKind(other, "cue|ccd|mds") && folder(other) == folder(name) && !strncmp(other, name, folder(name));
+	}
+	return found;
+}
+
+// The archive's sheets and .chd files, and the .iso and .ecm files in folders without a sheet (which else is about them)
+static bool addPack(struct Pack* pack, const char* path, const struct CdsHow* how) {
+	unsigned const all = packCount(pack);
+	const char** const names = all ? calloc(all, sizeof(*names)) : NULL;
+	unsigned found = 0;
+	for (unsigned n = 0; n < all && names; n++) {
+		const char* const name = packName(pack, n);
+		bool image = hasKind(name, "cue|ccd|mds|chd") || (hasKind(name, "iso|ecm") && !besideSheet(pack, name));
 		// (One disc can have sheets of two kinds)
-		for (int i = 0; i < all && image && hasKind(name, "ccd|mds"); i++) {
-			const char* const other = inPlaceName(zip, i);
+		for (unsigned i = 0; i < all && image && hasKind(name, "ccd|mds"); i++) {
+			const char* const other = packName(pack, i);
 			image = !hasKind(other, "cue") || strlen(other) != strlen(name) || strncasecmp(other, name, strlen(name) - 3);
 		}
 		if (image) {
 			names[found++] = name;
 		}
 	}
-	char error[256];
-	archive = found ? archiveOpen(path, ARCHIVE_IN_PLACE, NULL, error, sizeof(error)) : NULL;
-	if (archive && archiveMode(archive) != ARCHIVE_IN_PLACE) {
-		archiveClose(archive);
-		archive = NULL;
+	if (!found) {
+		free(names);
+		return true;
 	}
-	if (archive) {
-		qsort(names, (size_t) found, sizeof(*names), byName);
-		for (int n = 0; n < found; n++) {
-			char full[8300];
-			snprintf(full, sizeof(full), "%s#%s", path, names[n]);
-			add(discOpen(full), names[n]);
+	char text[512];
+	archive = archiveOpen(path, how->mode, how->folder, text, sizeof(text));
+	if (!archive) {
+		snprintf(how->said, how->saidSize, "%s", text);
+		free(names);
+		return false;
+	}
+	archiveDescribe(archive, how->said, how->saidSize);
+	// Its image's path is where they all are, and then a name in the archive
+	char where[8300];
+	snprintf(where, sizeof(where), "%s", archiveImage(archive));
+	size_t most = 0;
+	for (unsigned n = 0; n < all; n++) {
+		size_t const length = strlen(packName(pack, n)), whole = strlen(where);
+		if (length > most && length < whole && !strcmp(where + whole - length, packName(pack, n)) && (where[whole - length - 1] == '/' || where[whole - length - 1] == '#')) {
+			most = length;
 		}
 	}
-	free(names);
-	if (zip) {
-		inPlaceClose(zip);
+	where[strlen(where) - most] = 0;
+	packElsewhere(pack, where, openAny);
+	qsort(names, found, sizeof(*names), byName);
+	for (unsigned n = 0; n < found; n++) {
+		char full[8300 + 1024];
+		snprintf(full, sizeof(full), "%s%s", where, names[n]);
+		add(discOpen(full), names[n]);
 	}
+	free(names);
+	return true;
 }
 
-// Music in compressed files can be in the zip too
-static FILE* openAny(const char* path) {
-	FILE* const file = archiveFopen(path);
-	return file ? file : arqVfsOpen(path);
-}
-
-bool cdsOpen(const char* path) {
+bool cdsOpen(const char* path, struct Pack* pack, const struct CdsHow* how) {
 	arqSetFopen(openAny);
-	if (arqHasExtension(path, "zip")) {
-		addZip(path);
-		return true;
+	how->said[0] = 0;
+	if (pack) {
+		return addPack(pack, path, how);
 	}
 	if (cdsIs(path)) {
 		int const all = discCount(path);

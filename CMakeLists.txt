@@ -57,11 +57,12 @@ if(ipo)
 endif()
 
 # The libretro core, with Arqulators' libretro pieces
-add_library(arq_dos_libretro SHARED libretro/libretro.c libretro/cds.c libretro/nec.c libretro/necdisk.c libretro/hard.c)
+add_library(arq_dos_libretro SHARED libretro/libretro.c libretro/cds.c libretro/packs.c libretro/nec.c libretro/necdisk.c libretro/hard.c)
 if(ANDROID)
 	set_target_properties(arq_dos_libretro PROPERTIES OUTPUT_NAME arq_dos_libretro_android)
 endif()
-target_link_libraries(arq_dos_libretro arq_dos arq_pc98 arqulators-disks arqulators-libretro arqulators-zip ZLIB::ZLIB m)
+target_link_libraries(arq_dos_libretro arq_dos arq_pc98 arqulators-disks arqulators-libretro arqulators-disc arqulators-archive arqulators-zip ZLIB::ZLIB m)
+target_include_directories(arq_dos_libretro PRIVATE arqulators/deps/7zip)
 set_target_properties(arq_dos_libretro PROPERTIES PREFIX "")
 target_link_options(arq_dos_libretro PRIVATE -Wl,--version-script=${ARQULATORS_LINK_SCRIPT} -Wl,--no-undefined)
 
@@ -69,8 +70,8 @@ target_link_options(arq_dos_libretro PRIVATE -Wl,--version-script=${ARQULATORS_L
 option(ARQ_DOS_APP "Build arq_dos, the standalone SDL2 app" OFF)
 if(ARQ_DOS_APP)
 	arqulators_app(arq_dos-app DESCRIPTOR ${CMAKE_CURRENT_SOURCE_DIR}/app.cmake
-		SOURCES libretro/libretro.c libretro/cds.c libretro/nec.c libretro/necdisk.c libretro/hard.c app/hooks.c INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/libretro
-		LIBS arq_dos arq_pc98 arqulators-disks arqulators-libretro arqulators-zip ZLIB::ZLIB)
+		SOURCES libretro/libretro.c libretro/cds.c libretro/packs.c libretro/nec.c libretro/necdisk.c libretro/hard.c app/hooks.c INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/libretro ${CMAKE_CURRENT_SOURCE_DIR}/arqulators/deps/7zip
+		LIBS arq_dos arq_pc98 arqulators-disks arqulators-libretro arqulators-disc arqulators-archive arqulators-zip ZLIB::ZLIB)
 endif()
 
 # Drives the libretro core like a frontend and checks save states replay exactly
@@ -80,6 +81,10 @@ target_link_libraries(coretest ZLIB::ZLIB dl)
 
 # The tests that need no files
 enable_testing()
+add_executable(archivetest tests/archivetest.c)
+target_include_directories(archivetest PRIVATE arqulators/libretro)
+target_link_libraries(archivetest ZLIB::ZLIB dl)
+add_test(NAME archives COMMAND archivetest $<TARGET_FILE:arq_dos_libretro>)
 add_executable(pctest tests/pctest.c)
 target_link_libraries(pctest arq_dos)
 add_test(NAME pc COMMAND pctest)

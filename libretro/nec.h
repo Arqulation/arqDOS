@@ -6,6 +6,7 @@
 
 // The core's other machine, the PC-98: its ROMs from the system folder, its disks, and its side of what the frontend asks for.
 
+#include "cds.h"
 #include "libretro.h"
 
 #include <stdbool.h>
@@ -19,7 +20,7 @@ enum { NEC_WIDTH = 640, NEC_HEIGHT = 400 };
 // Whether a file is for this machine: a disk's image of a kind only it has, or a zip or playlist of those. always: the player says so
 bool necIs(const char* path, bool always);
 // Switches it on with the disks in, or without any when path is NULL. False, and the player told why, when it can't be
-bool necOpen(retro_environment_t environment, retro_log_printf_t log, const char* path);
+bool necOpen(retro_environment_t environment, retro_log_printf_t log, const char* path, const struct CdsHow* archives);
 void necClose(void);
 void necReset(void);
 void necOptions(void);

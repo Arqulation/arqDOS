@@ -17,7 +17,7 @@ set(APP_MIME application/zip)
 set(APP_WINDOW 320 240)
 # The game list's files, and what's looked for inside an archive: nothing, since a zip's files belong
 # together and the core takes them all.
-set(APP_EXTENSIONS zip exe com bat img ima cue iso chd ccd mds m3u d88 88d d98 98d fdi hdm fdd nfd hdi nhd)
+set(APP_EXTENSIONS zip 7z exe com bat img ima cue iso chd ccd mds ecm m3u d88 88d d98 98d fdi hdm fdd nfd hdi nhd)
 set(APP_ARCHIVED)
 # The systems: each one's key (its folder setting is <key>_folder), name, and the folder names it's
 # found by in the Games folder (its key and these, any case).
