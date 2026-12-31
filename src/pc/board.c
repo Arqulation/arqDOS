@@ -878,6 +878,10 @@ static uint8_t portC(const struct PcState* m) {
 static uint8_t in(uint16_t port) {
 	struct PcState* const m = &on->m;
 	uint8_t data = 0xff;
+	// (The VGA's status alone, for which programs wait by the thousand: with nothing due yet, no other chip has a part in it)
+	if ((port == 0x3da || port == 0x3ba) && now < due && pcHasEga(on) && pcEgaStatus(on, port, now, &data)) {
+		return data;
+	}
 	catchUp();
 	if (m->processor != PC_8088 && gateIn(m, port, &data)) {
 		return data;
