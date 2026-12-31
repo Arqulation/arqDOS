@@ -181,7 +181,8 @@ static void operand(unsigned reg, bool memoryOnly) {
 	}
 }
 static void keep(void);
-static bool stacks;                         // a program that goes from stack to stack
+static bool stacks;
+static bool downs;                    // the data and stack segments go down                         // a program that goes from stack to stack
 static void instruction(void) {
 	unsigned const big = wide ? any(8) != 0 : any(6) == 0;
 	unsigned const size = big ? 4 : 2;
@@ -602,6 +603,12 @@ static void set(unsigned which) {
 			if (s == X86_ES && which & 8) {
 				cpu.limit[s] = 0x23fff;
 			}
+			if (downs && (s == X86_DS || s == X86_SS || s == X86_ES)) {
+				// (One that goes down: what's above its limit is in it. Some of what the program wants isn't)
+				bool const small = s == X86_ES && which & 8;
+				cpu.limit[s] = small ? 0x3fff : s == X86_SS ? STACK - 0x2001 : DATA + 0x10ff;
+				cpu.rights[s] = (small ? 0 : X86_BIG) | X86_DOWN | X86_READABLE | X86_WRITABLE;
+			}
 		} else {
 			x86eRealSegment_(s, (s == X86_CS ? CODE : s == X86_SS ? STACK - 0x8000 : DATA) >> 4);
 		}
@@ -669,6 +676,7 @@ int main(int argc, char** argv) {
 	for (uint32_t s = from; s < from + count && bad < 5; s++) {
 		seed = s * 2654435761u | 1;
 		stacks = s % 8 == 5;
+		downs = s % 8 == 3 || s % 8 == 6;
 		unsigned const which = any(64);
 		interrupts = any(2);
 		model = which & 2 ? (enum X86Model) (X86_486 + any(3)) : X86_386;
