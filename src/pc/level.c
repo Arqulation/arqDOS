@@ -37,22 +37,33 @@ void pcLevelHold(struct PcLevel* l, struct PcHeard* heard, uint64_t to) {
 		return;
 	}
 	uint64_t slot = slotsBy(l->run), start = slotStart(slot);
+	// A slot is 74 or 75 clocks: past is how far its start, which is rounded up, is after where it would be, in 176ths of one
+	int32_t past = (int32_t) (start * 176 - slot * 13125);
 	while (l->run < to) {
-		uint64_t const end = slotStart(slot + 1), until = end < to ? end : to;
-		int32_t const clocks = (int32_t) (until - l->run);
-		l->area[0] += l->level[0] * clocks;
-		l->area[1] += l->level[1] * clocks;
-		l->run = until;
-		if (until == end) {
-			int32_t const all = (int32_t) (end - start);
-			l->slots[0][l->at] = (int16_t) (l->area[0] / all);
-			l->slots[1][l->at] = (int16_t) (l->area[1] / all);
-			l->at = (l->at + 1) & 31;
-			l->area[0] = l->area[1] = 0;
-			start = end;
-			if (++slot % 4 == 0) {
-				sample(l, heard);
-			}
+		int32_t const all = 74 + (past < 13125 - 74 * 176);
+		uint64_t const end = start + (uint64_t) all;
+		if (end > to) {
+			int32_t const clocks = (int32_t) (to - l->run);
+			l->area[0] += l->level[0] * clocks;
+			l->area[1] += l->level[1] * clocks;
+			l->run = to;
+			break;
+		}
+		if (l->run == start) {
+			l->slots[0][l->at] = (int16_t) l->level[0];      // (the same all the way, as most are)
+			l->slots[1][l->at] = (int16_t) l->level[1];
+		} else {
+			int32_t const clocks = (int32_t) (end - l->run);
+			l->slots[0][l->at] = (int16_t) ((l->area[0] + l->level[0] * clocks) / all);
+			l->slots[1][l->at] = (int16_t) ((l->area[1] + l->level[1] * clocks) / all);
+		}
+		l->run = end;
+		l->at = (l->at + 1) & 31;
+		l->area[0] = l->area[1] = 0;
+		start = end;
+		past += all * 176 - 13125;
+		if (++slot % 4 == 0) {
+			sample(l, heard);
 		}
 	}
 }
