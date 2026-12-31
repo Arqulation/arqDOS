@@ -216,7 +216,17 @@ static void instruction(void) {
 	case 28: put(0x84 | w, 1); operand(any(8), false); break;
 	case 29: put(0x86 | w, 1); operand(any(8), false); break;
 	case 30: { static uint8_t const single[] = { 0x98, 0x99, 0xf5, 0xf8, 0xf9, 0xfc, 0xfd, 0x90, 0x91, 0x96, 0x9f, 0x9e, 0x27, 0x9c }; put(single[any(14)], 1); break; }
-	case 34: put(0xd2 | w, 1); operand(any(8), false); break;
+	case 34:
+		if (any(2)) {
+			// By nothing or by little, with the flags of what was before, and then they're looked at
+			put(any(8) << 3 | 1, 1); put(0xc0 | any(4) << 3 | any(4), 1);
+			put(0xb1, 1); put(any(3) ? 0 : any(34), 1);
+			put(0xd2 | w, 1); put(0xc0 | (4 + any(4)) << 3 | any(4), 1);
+			put(0x0f, 1); put(0x90 | any(16), 1); put(0xc0 | any(4), 1);
+			break;
+		}
+		put(0xd2 | w, 1); operand(any(8), false);
+		break;
 	case 35: put(0xfa | any(2), 1); break;
 	case 38: { bool const named = any(2); put((named ? 0xe4 : 0xec) | any(4), 1); if (named) { put(any(256), 1); } break; }
 	case 36:                             // segments: a push of one, or one read
