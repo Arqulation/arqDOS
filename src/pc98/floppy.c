@@ -108,13 +108,19 @@ static void transfer(struct Pc98* pc) {
 	i8237Line(&m->dma, n, false);
 }
 
+// Whether a command is being carried out: the bit for that comes on a little after it began, and until then nothing is asked for or given
+static bool isBusy(const struct Pc98Floppy* f) {
+	uint8_t const status = upd765Status(&f->chip);
+	return status & EXECUTING || (status & (COMMAND_UNDER_WAY | READY)) == COMMAND_UNDER_WAY;
+}
+
 // (A clock is 47.5 ns)
 void pc98FloppyRun(struct Pc98* pc, uint64_t to) {
 	struct Pc98Floppy* const f = &pc->m.floppy;
 	uint64_t const time = to * 95 / 2;
 	while (f->time < time) {
 		uint64_t const left = time - f->time;
-		bool const busy = upd765Status(&f->chip) & EXECUTING;
+		bool const busy = isBusy(f);
 		uint32_t const step = busy ? STEP : ARQ_DISK_TURN / 4;
 		uint32_t const part = left < step ? (uint32_t) left : step;
 		upd765Run(&f->chip, &pc->drives, part);
@@ -131,7 +137,7 @@ void pc98FloppyRun(struct Pc98* pc, uint64_t to) {
 
 uint64_t pc98FloppyNext(const struct Pc98* pc) {
 	struct Pc98Floppy const* const f = &pc->m.floppy;
-	return (f->time * 2 + 94) / 95 + (upd765Status(&f->chip) & EXECUTING ? LOOK_BUSY : LOOK);
+	return (f->time * 2 + 94) / 95 + (isBusy(f) ? LOOK_BUSY : LOOK);
 }
 
 bool pc98FloppyInterrupt(const struct Pc98* pc, bool oneMb) {
@@ -139,7 +145,7 @@ bool pc98FloppyInterrupt(const struct Pc98* pc, bool oneMb) {
 	if (oneMb != (bool) (f->mode & PORT_1MB)) {
 		return false;
 	}
-	bool const moving = !f->byProcessor && upd765Status(&f->chip) & EXECUTING;
+	bool const moving = !f->byProcessor && isBusy(f);
 	return f->timed || (!moving && upd765Interrupt(&f->chip));
 }
 
