@@ -828,21 +828,32 @@ bool pcEgaWriteMany(struct Pc* pc, uint32_t address, const uint8_t* from, uint32
 		return false;
 	}
 	uint32_t const mask = pc->simplePlanes;
-	for (uint32_t i = 0; i < size; ) {
-		uint32_t const o = offset + i;
-		if (chained && !(o & 3) && size - i >= 4 && (from || n == 4)) {
-			memcpy(pc->ram + planes + o * 4, from ? from + i : (const uint8_t*) &data, 4);
-			i += 4;
-			continue;
+	uint32_t i = 0;
+	if (chained) {
+		// Whole screens come this way: four bytes at a time, as they lie in the four planes
+		uint8_t* const to = pc->ram + planes;
+		bool const fours = from || n == 4;
+		for (uint32_t const ahead = -offset & 3; i < size && (!fours || i < ahead); i++) {
+			to[((offset + i) & ~3u) * 4 + ((offset + i) & 3)] = from ? from[i] : (uint8_t) (data >> 8 * (i & (n - 1)));
 		}
-		uint8_t const byte = from ? from[i] : (uint8_t) (data >> 8 * (i & (n - 1)));
-		if (chained) {
-			pc->ram[planes + (o & ~3u) * 4 + (o & 3)] = byte;
-		} else {
-			uint32_t const at = planes + o * 4;
-			put(pc, at, (get(pc, at) & ~mask) | (byte * 0x01010101u & mask));
+		uint8_t* at = to + (offset + i) * 4;
+		if (from) {
+			for (; size - i >= 4; i += 4, at += 16) {
+				memcpy(at, from + i, 4);
+			}
+		} else if (i < size) {
+			uint32_t const turned = data >> 8 * (i & 3) | (uint64_t) data << (32 - 8 * (i & 3));
+			for (; size - i >= 4; i += 4, at += 16) {
+				memcpy(at, &turned, 4);
+			}
 		}
-		i++;
+		for (; i < size; i++) {
+			to[((offset + i) & ~3u) * 4 + ((offset + i) & 3)] = from ? from[i] : (uint8_t) (data >> 8 * (i & (n - 1)));
+		}
+	}
+	for (; i < size; i++) {
+		uint32_t const at = planes + (offset + i) * 4;
+		put(pc, at, (get(pc, at) & ~mask) | ((from ? from[i] : (uint8_t) (data >> 8 * (i & (n - 1)))) * 0x01010101u & mask));
 	}
 	for (uint32_t page = low >> PC_PAGE; page <= (high - 1) >> PC_PAGE; page++) {
 		pc->touched[page] = 0xff;

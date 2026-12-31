@@ -62,9 +62,47 @@ int main(void) {
 			rounds = now > rounds ? now : rounds;
 		}
 	}
+	// Many at once, copied or of one value, are as each of their bytes by itself
+	unsigned others = 0, many = 0, dice = 1;
+#define DICE(n) ((dice = dice * 1664525u + 1013904223u) >> 8) % (n)
+	memcpy(pcs[1].ram + pcPlanesAt(&pcs[1]), pcs[0].ram + pcPlanesAt(&pcs[0]), (1 << 18) + 16);
+	for (unsigned round = 0; round < 20000; round++) {
+		static uint8_t from[4096];
+		bool const chained = DICE(2);
+		uint8_t const mask = chained ? 15 : (uint8_t) (1 + DICE(15));
+		for (unsigned n = 0; n < 2; n++) {
+			pcEgaOut(&pcs[n], 0x3c4, 4);
+			pcEgaOut(&pcs[n], 0x3c5, chained ? 0x0e : 0x06);
+			pcEgaOut(&pcs[n], 0x3c4, 2);
+			pcEgaOut(&pcs[n], 0x3c5, mask);
+		}
+		unsigned const each = 1u << DICE(3), bytes = each * (1 + DICE(round % 8 ? 20 : 1000));
+		uint32_t const at = 0xa0000 + DICE(0x10000 - bytes), data = DICE(0xffffff) * 0x01000193u;
+		bool const copies = DICE(2);
+		for (unsigned n = 0; n < bytes; n++) {
+			from[n] = (uint8_t) DICE(256);
+		}
+		pcs[0].quietFrom = pcs[0].quietSize = 0;
+		bool const done = pcEgaWriteMany(&pcs[0], at, copies ? from : NULL, data, each, bytes);
+		many += done;
+		for (unsigned n = 0; n < bytes; n++) {
+			uint8_t const byte = copies ? from[n] : (uint8_t) (data >> 8 * (n % each));
+			pcEgaWrite(&pcs[1], at + n, byte);
+			if (!done) {
+				pcEgaWrite(&pcs[0], at + n, byte);
+			}
+		}
+		uint32_t const low = (at - 0xa0000) * 4 & ~15u, size = bytes * 4 + 16;
+		if (round % 64 ? memcmp(pcs[0].ram + pcPlanesAt(&pcs[0]) + low, pcs[1].ram + pcPlanesAt(&pcs[1]) + low, size) :
+				memcmp(pcs[0].ram + pcPlanesAt(&pcs[0]), pcs[1].ram + pcPlanesAt(&pcs[1]), 1 << 18)) {
+			others++;
+			memcpy(pcs[0].ram + pcPlanesAt(&pcs[0]), pcs[1].ram + pcPlanesAt(&pcs[1]), 1 << 18);
+		}
+	}
+	printf("vgawritestest: %u of 20000 done at once, %u differ\n", many, others);
 	printf("vgawritestest: %u rounds, %u bytes written to, %u frames of 150 differ\n", rounds, lit, differ);
 	for (unsigned n = 0; n < 2; n++) {
 		pcDestroy(&pcs[n]);
 	}
-	return differ || rounds < 500 || lit < 200000;
+	return differ || others || many < 19000 || rounds < 500 || lit < 200000;
 }
