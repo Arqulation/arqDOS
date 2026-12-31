@@ -2,8 +2,8 @@
 # Copyright (c) 2026 Magnominus
 #
 # SPDX-License-Identifier: GPL-2.0-or-later
-# Makes the files of tests/archivetest.c: one small program by itself, in archives, and on a CD in each kind of image. Needs genisoimage
-# and 7z. Usage: archives.py archives.h, or archives.py --folder F for the files themselves.
+# Makes the files of tests/archivetest.c: one small program by itself, in archives, and on a CD in each kind of image. Needs genisoimage,
+# chdman and 7z. Usage: archives.py archives.h, or archives.py --folder F for the files themselves.
 import os, struct, subprocess, sys, tempfile, zipfile, zlib
 
 work = tempfile.mkdtemp()
@@ -62,10 +62,12 @@ mds += track + struct.pack('<II', 150, sectors) + struct.pack('<IIII', 0xd8, 0, 
 write('mds/cd.mds', bytes(mds))
 write('mds/cd.mdf', raw)
 os.makedirs(path('iso')); os.rename(path('cd.iso'), path('iso/cd.iso'))
-for kind in ('cue', 'ecm', 'mds', 'iso'):
+os.makedirs(path('chd'))
+subprocess.run(['chdman', 'createcd', '-i', path('cue/cd.cue'), '-o', path('chd/cd.chd')], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+for kind in ('cue', 'ecm', 'mds', 'iso', 'chd'):
     zipped('cd-' + kind + '.zip', kind)
     seven('cd-' + kind + '.7z', kind)
-names = ['folder.zip', 'folder.7z', 'blocks.7z', 'cue/cd.cue', 'cue/cd one.bin', 'ecm/cd.ecm', 'mds/cd.mds', 'mds/cd.mdf', 'iso/cd.iso'] + ['cd-%s.%s' % (k, a) for k in ('cue', 'ecm', 'mds', 'iso') for a in ('zip', '7z')]
+names = ['folder.zip', 'folder.7z', 'blocks.7z', 'cue/cd.cue', 'cue/cd one.bin', 'ecm/cd.ecm', 'mds/cd.mds', 'mds/cd.mdf', 'iso/cd.iso', 'chd/cd.chd'] + ['cd-%s.%s' % (k, a) for k in ('cue', 'ecm', 'mds', 'iso', 'chd') for a in ('zip', '7z')]
 if sys.argv[1] == '--folder':
     for name in names:
         to = os.path.join(sys.argv[2], name)

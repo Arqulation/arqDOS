@@ -136,7 +136,7 @@ int main(int count, char** arguments) {
 	GET(stateSize, "retro_serialize_size"); GET(stateSave, "retro_serialize"); GET(stateLoad, "retro_unserialize");
 	setEnvironment(environment); setVideo(picture); setSample(sample); setBatch(samples); setPoll(poll); setState(input);
 	init();
-	for (const char* const* sub = (const char* const[]) { "cue", "ecm", "mds", "iso", NULL }; *sub; sub++) {
+	for (const char* const* sub = (const char* const[]) { "cue", "ecm", "mds", "iso", "chd", NULL }; *sub; sub++) {
 		char path[512];
 		snprintf(path, sizeof(path), "%s/%s", folder, *sub);
 		mkdir(path, 0700);
@@ -173,6 +173,8 @@ int main(int count, char** arguments) {
 		opens("folder.7z");
 		opens("cd-cue.zip");
 		opens("cd-cue.7z");
+		opens("cd-chd.zip");
+		opens("cd-chd.7z");
 	}
 	where = "In Place";
 	refuses("short-folder.7z");
