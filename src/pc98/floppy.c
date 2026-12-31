@@ -35,7 +35,7 @@ static void motor(struct Pc98* pc) {
 	bool const always = f->mode & PORT_1MB && !(f->mode & MOTOR_CONTROLLED);
 	upd765Motor(&f->chip, always || f->control & MOTOR);
 	density(pc);
-	pc->drives.forced = f->control & LOOK_READY;     // (which is how the BIOS finds the drives there are, with nothing in them)
+	pc->drives.wired = f->control & LOOK_READY;     // (which is how the BIOS finds the drives there are, with nothing in them)
 }
 
 // What the drives are, which no state has: a machine can be given one before it was ever switched on

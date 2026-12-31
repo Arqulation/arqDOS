@@ -265,6 +265,10 @@ static struct retro_core_option_v2_definition optionDefinitions[] = {
 		"input", { { "enabled", "On" }, { "disabled", "Off" }, { NULL, NULL } }, "enabled" },
 	{ "arq_dos_osk_thumbs", "Two-Thumb Typing", NULL, "How two thumbs type on the on-screen keyboard. Buttons is for controllers without sticks: the D-pad and L type on the left half, A, B, X and Y and R on the right. L2 deletes, R2 holds a key down, Start changes the page.", NULL,
 		"input", { { "sticks", "Sticks" }, { "buttons", "Buttons" }, { NULL, NULL } }, "sticks" },
+	{ "arq_dos_osk_opacity", "Keyboard Opacity", NULL, "How much of the picture the on-screen keyboard's keys hide.", NULL,
+		"input", { OSK_OPACITY_VALUES, { NULL, NULL } }, "50" },
+	{ "arq_dos_osk_place", "Keyboard Position", NULL, "Where on the picture the on-screen keyboard is. Top is for what is shown or typed at the bottom.", NULL,
+		"input", { { "bottom", "Bottom" }, { "top", "Top" }, { NULL, NULL } }, "bottom" },
 	{ "arq_dos_joystick", "Joystick", NULL, "Plugs in a joystick: controller 1's left stick and D-pad move it, and A and B are its buttons instead of keys. Some games ask for it to be centered at their start.", NULL,
 		"input", { { "disabled", "Off" }, { "enabled", "On" }, { NULL, NULL } }, "disabled" },
 	{ "arq_dos_key_up", "Key for D-Pad Up", "D-Pad Up", "The key controller 1's D-pad's up presses.", NULL, "input_keys", { { NULL, NULL } }, "Up" },
@@ -494,6 +498,10 @@ static void readInputOptions(void) {
 	oskUse(nec ? necPages : pages, !wanted ? 0 : nec ? 3 : 2);
 	struct retro_variable thumbs = { "arq_dos_osk_thumbs", NULL };
 	oskPadThumbs(environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &thumbs) && thumbs.value && !strcmp(thumbs.value, "buttons"));
+	struct retro_variable opacity = { "arq_dos_osk_opacity", NULL };
+	oskOpacity(environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &opacity) && opacity.value ? (unsigned) atoi(opacity.value) : 50);
+	struct retro_variable place = { "arq_dos_osk_place", NULL };
+	oskAtTop(environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &place) && place.value && !strcmp(place.value, "top"));
 	static struct retro_input_descriptor d[BUTTONS + 6];
 	static char texts[BUTTONS][24];
 	unsigned count = 0;
