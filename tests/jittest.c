@@ -440,6 +440,32 @@ static void keep(void) {
 		put(0xbc, 1); put(0x7ff0, 2);
 	}
 }
+// INC, ADD or a write of a field of each of the instructions after it
+static void rewritten(void) {
+	unsigned const count = 1 + any(12), size = wide ? 4 : 2;
+	uint32_t const writes = at;
+	uint32_t fields[12];
+	at += count * (wide ? 6 : 5);
+	for (unsigned i = 0; i < count; i++) {
+		switch (any(4)) {
+		case 0: put(0xb8 | any(4), 1); fields[i] = at; put(number(), size); break;                        // MOV r, n
+		case 1: put(0xc1, 1); put(0xe0 | any(2) << 3 | any(4), 1); fields[i] = at; put(any(32), 1); break;   // SHL or SHR r, n
+		case 2: put(0x80, 1); put(0xc0 | any(8) << 3 | any(4), 1); fields[i] = at; put(any(256), 1); break;  // ADD to CMP r, n
+		default: put(0x8a, 1); put(any(4) << 3 | (wide ? 5 : 6), 1); fields[i] = at; put(DATA - (wide ? 0 : CODE) + any(0x1000), size); break;   // MOV r, [n]
+		}
+	}
+	uint32_t const end = at;
+	at = writes;
+	for (unsigned i = 0; i < count; i++) {
+		if (wide) {
+			put(0x05fe, 2); put(fields[i], 4);
+		} else {
+			put(0x2e, 1); put(0x06fe, 2); put(fields[i] - CODE, 2);
+		}
+	}
+	at = end;
+}
+
 static void program(unsigned which) {
 	for (uint32_t i = 0; i < SIZE; i += 4) {
 		uint32_t const data = number();
@@ -453,6 +479,7 @@ static void program(unsigned which) {
 	at = CODE;
 	uint32_t const top = at;
 	uint32_t patched = 0;
+	unsigned const loop = any(16);       // one that rewrites many instructions in a row, over and over, as drawing loops do
 	for (unsigned b = 0; b < 12; b++) {
 		uint32_t const label = at;
 		if (b % 3 == 0) {
@@ -472,6 +499,12 @@ static void program(unsigned which) {
 		}
 		for (unsigned i = any(14); i-- > 0;) {
 			instruction();
+		}
+		if (b == loop) {
+			uint32_t const top = at;
+			rewritten();
+			put(0xe9, 1);
+			put(top - (at + (wide ? 4 : 2)), wide ? 4 : 2);
 		}
 		if (patched && any(2)) {
 			// inc of a byte of it
@@ -736,7 +769,7 @@ int main(int argc, char** argv) {
 		x86j_.done = 0;
 #endif
 	}
-	printf("%u programs, %lu differ; %.0f%% of the clocks were compiled code's, %.0f%% with pages, %.0f%% in virtual-8086 mode; %u writes to the device in short\n", count, bad, 100.0 * (double) compiled[0] / (double) (all[0] + 1), 100.0 * (double) compiled[1] / (double) (all[1] + 1), 100.0 * (double) compiled[2] / (double) (all[2] + 1), soon);
+	printf("%u programs, %lu differ; %.2f%% of the clocks were compiled code's, %.0f%% with pages, %.0f%% in virtual-8086 mode; %u writes to the device in short\n", count, bad, 100.0 * (double) compiled[0] / (double) (all[0] + 1), 100.0 * (double) compiled[1] / (double) (all[1] + 1), 100.0 * (double) compiled[2] / (double) (all[2] + 1), soon);
 #ifdef X86J_OPS
 	bad += operations();
 #endif
