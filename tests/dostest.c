@@ -16,7 +16,8 @@ static int failures;
 
 static struct Pc pc;
 static uint8_t data[3000];
-static char const batch[] = "@echo off\r\nset WHO=you\r\necho Hello %WHO% %0\r\nif exist data.bin goto there\r\necho missing\r\n:there\r\n"
+static char const batch[] = "@echo off\r\nset WHO=you\r\necho one>r.txt\r\nif %WHO%==you echo two >>r.txt\r\nif %WHO%==me echo three>>r.txt\r\n"
+	"type r.txt > s.txt\r\ntype r.txt >>s.txt\r\necho unseen>nul\r\necho Hello %WHO% %0\r\nif exist data.bin goto there\r\necho missing\r\n:there\r\n"
 	"test\r\nif errorlevel 4 echo four\r\nif errorlevel 3 echo three\a\r\ncall \"\"\r\nchoice /c:xYz Which\r\nif errorlevel = 3 echo no\r\nif not errorlevel 3 if errorlevel 2 echo second\r\ncd sub\r\n";
 static struct { const char* name; const void* bytes; uint32_t size; } const files[] = {
 	{ "Go.bat", batch, sizeof(batch) - 1 }, { "test.com", dosProgram, sizeof(dosProgram) }, { "data.bin", data, sizeof(data) },
@@ -116,6 +117,10 @@ int main(int argc, char** argv) {
 	int const file = pcDiskFind(&pc, "DATA.BIN");
 	uint8_t some[4];
 	CHECK(file >= 0 && file < PC_DISK_FILES && pcDiskRead(&pc, file, 1499, some, 4) == 4 && !memcmp(some, "\xdb" "01\xde", 4));
+	// What went to files by > and >>
+	char said[40] = "";
+	CHECK(pcDiskRead(&pc, pcDiskFind(&pc, "R.TXT"), 0, said, 39) == 11 && !strcmp(said, "one\r\ntwo \r\n"));
+	CHECK(pcDiskRead(&pc, pcDiskFind(&pc, "S.TXT"), 0, said, 39) == 22 && !strcmp(said, "one\r\ntwo \r\none\r\ntwo \r\n") && !strstr(first, "unseen"));
 	CHECK(pcDiskFind(&pc, "NEW.TXT") < 0 && pcDiskFind(&pc, "SUB\\NEWER.TXT") < 0);
 	pcPower(&pc);
 	frames(220);

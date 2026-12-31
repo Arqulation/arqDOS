@@ -30,6 +30,86 @@ static const char* word(const char* at, char out[PC_LINE]) {
 	return at;
 }
 
+// --- What a command says, which goes to the screen, or by > and >> to a file or nowhere. (A program's own output stays on the screen.)
+
+enum Where { SCREEN, NOWHERE, INTO };
+static struct { enum Where where; int file; uint32_t at; } output;      // only while one command is carried out
+
+static void sayOne(struct Pc* pc, char c) {
+	if (output.where == SCREEN) {
+		pcType(pc, (uint8_t) c);
+	} else if (output.where == INTO) {
+		output.at += pcDiskWrite(pc, output.file, output.at, &c, 1);
+	}
+}
+static void say(struct Pc* pc, const char* text) {
+	for (; *text; text++) {
+		if (*text == '\n') {
+			sayOne(pc, '\r');
+		}
+		sayOne(pc, *text);
+	}
+}
+
+// Takes the redirections out of a line, and sets where its output goes. False when that can't be
+static bool redirect(struct Pc* pc, char text[PC_LINE]) {
+	char kept[PC_LINE], name[PC_LINE], path[PC_PATH];
+	unsigned n = 0;
+	for (const char* at = text; *at;) {
+		if (*at == '|') {
+			// (What another command would be given: MORE shows it, and the rest here have no use for it)
+			output.where = strncasecmp(skip(at + 1), "MORE", 4) ? NOWHERE : output.where;
+			break;
+		}
+		if (*at != '>' && *at != '<') {
+			kept[n++] = *at++;
+			continue;
+		}
+		bool const into = *at++ == '>', more = into && *at == '>';
+		at = word(at + more, name);
+		name[strcspn(name, "<>|")] = 0;
+		if (!into) {
+			continue;
+		}
+		name[strcspn(name, ":")] = name[1] == ':' ? ':' : 0;
+		static const char* const devices[] = { "NUL", "PRN", "AUX", "LPT1", "LPT2", "LPT3", "COM1", "COM2" };
+		output.where = is(name, "CON") ? SCREEN : INTO;
+		for (unsigned d = 0; d < sizeof(devices) / sizeof(*devices); d++) {
+			output.where = is(name, devices[d]) ? NOWHERE : output.where;
+		}
+		if (output.where != INTO) {
+			continue;
+		}
+		output.where = NOWHERE;
+		struct PcInfo info;
+		if (!*name || pcWhole(pc, name, path)) {
+			return false;
+		}
+		int file = pcDiskFind(pc, path);
+		output.at = 0;
+		if (pcDiskInfo(pc, file, &info)) {
+			if (info.attributes & (PC_DIRECTORY | 1)) {
+				return false;
+			}
+			file = pcDiskChange(pc, file);
+			output.at = more ? info.size : 0;
+			if (file >= 0 && !more) {
+				pcDiskResize(pc, file, 0);
+			}
+		} else {
+			file = pcDiskMake(pc, path, 0x20, PC_DISK_DATE, 0);
+		}
+		if (file < 0) {
+			return false;
+		}
+		output.file = file;
+		output.where = INTO;
+	}
+	kept[n] = 0;
+	memcpy(text, kept, n + 1);
+	return true;
+}
+
 // --- Variables, in the environment that programs get a copy of
 
 static bool variable(const struct Pc* pc, const char* name, unsigned length, char out[PC_LINE]) {
@@ -60,8 +140,8 @@ static void setVariable(struct Pc* pc, const char* text) {
 	const char* const equals = strchr(text, '=');
 	if (!equals) {
 		for (; at < sizeof(old) && old[at]; at += (unsigned) strlen(old + at) + 1) {
-			pcPrint(pc, old + at);
-			pcPrint(pc, "\n");
+			say(pc, old + at);
+			say(pc, "\n");
 		}
 		return;
 	}
@@ -74,7 +154,7 @@ static void setVariable(struct Pc* pc, const char* text) {
 	}
 	if (equals[1]) {
 		if (to + strlen(text) + 2 > sizeof(fresh)) {
-			pcPrint(pc, "Out of environment space\n");
+			say(pc, "Out of environment space\n");
 			return;
 		}
 		memcpy(fresh + to, text, strlen(text) + 1);
@@ -204,7 +284,7 @@ static enum Did tryPath(struct Pc* pc, const char* name, const char* tail, bool 
 		}
 		uint16_t const error = pcExecute(pc, path, tail);
 		if (error) {
-			pcPrint(pc, error == 8 ? "Program too big to fit in memory\n" : "Error in program file\n");
+			say(pc, error == 8 ? "Program too big to fit in memory\n" : "Error in program file\n");
 			return DONE;
 		}
 		return STARTED;
@@ -249,7 +329,7 @@ static void where(struct Pc* pc) {
 	char full[PC_PATH + 3];
 	const char* const now = pcCurrent(pc, pc->m.dos.drive);
 	pcFull(now ? now : "", full);
-	pcPrint(pc, full);
+	say(pc, full);
 }
 
 static void listing(struct Pc* pc, const char* rest) {
@@ -257,7 +337,7 @@ static void listing(struct Pc* pc, const char* rest) {
 	struct PcInfo info;
 	word(rest, name);
 	if (pcWhole(pc, *name && *name != '/' ? name : ".", path)) {
-		pcPrint(pc, "Invalid directory\n");
+		say(pc, "Invalid directory\n");
 		return;
 	}
 	const char* pattern = "*.*";
@@ -283,22 +363,22 @@ static void listing(struct Pc* pc, const char* rest) {
 		bool const folder = info.attributes & PC_DIRECTORY;
 		if (wide) {
 			snprintf(line, sizeof(line), folder ? "[%s]" : "%s", last);
-			pcPrint(pc, line);
+			say(pc, line);
 			for (size_t i = strlen(line); i < 16; i++) {
 				pcType(pc, ' ');
 			}
 			column = (column + 1) % 4;
-			pcPrint(pc, column ? "" : "\n");
+			say(pc, column ? "" : "\n");
 		} else if (folder) {
 			snprintf(line, sizeof(line), "%-14s<DIR>\n", last);
-			pcPrint(pc, line);
+			say(pc, line);
 		} else {
 			snprintf(line, sizeof(line), "%-14s%10u\n", last, (unsigned) info.size);
-			pcPrint(pc, line);
+			say(pc, line);
 		}
 	}
 	snprintf(line, sizeof(line), "%s%u file(s)\n", column ? "\n" : "", files);
-	pcPrint(pc, files ? line : "File not found\n");
+	say(pc, files ? line : "File not found\n");
 }
 
 static void show(struct Pc* pc, const char* rest) {
@@ -306,20 +386,20 @@ static void show(struct Pc* pc, const char* rest) {
 	word(rest, name);
 	int const file = pcWhole(pc, name, path) ? -1 : pcDiskFind(pc, path);
 	if (file < 0) {
-		pcPrint(pc, "File not found\n");
+		say(pc, "File not found\n");
 		return;
 	}
 	uint32_t at = 0;
 	for (uint32_t count; at < 1 << 18 && (count = pcDiskRead(pc, file, at, some, sizeof(some))); at += count) {
 		for (uint32_t n = 0; n < count && some[n] != 0x1a; n++) {
-			if (some[n] == '\t') {
-				pcPrint(pc, "    ");
+			if (some[n] == '\t' && output.where == SCREEN) {
+				say(pc, "    ");
 			} else {
-				pcType(pc, (uint8_t) some[n]);
+				sayOne(pc, some[n]);
 			}
 		}
 	}
-	pcPrint(pc, "\n");
+	say(pc, output.where == SCREEN ? "\n" : "");
 }
 
 static void erase(struct Pc* pc, const char* rest) {
@@ -343,7 +423,7 @@ static void erase(struct Pc* pc, const char* rest) {
 			count += pcDiskRemove(pc, n);
 		}
 	}
-	pcPrint(pc, count ? "" : "File not found\n");
+	say(pc, count ? "" : "File not found\n");
 }
 
 // One file's copy, over any that is there: false without the room
@@ -411,7 +491,7 @@ static void copyFile(struct Pc* pc, const char* rest) {
 		}
 	}
 	if (!*names[0] || pcWhole(pc, names[0], a) || pcWhole(pc, *names[1] ? names[1] : ".", b)) {
-		pcPrint(pc, "File not found\n");
+		say(pc, "File not found\n");
 		return;
 	}
 	// A directory is all that's in it, or where the copies go
@@ -444,29 +524,29 @@ static void copyFile(struct Pc* pc, const char* rest) {
 		snprintf(to, sizeof(to), "%s%s%s", b, *b ? "\\" : "", name);
 		found++;
 		if (several) {
-			pcPrint(pc, from + length + (length != 0));
-			pcPrint(pc, "\n");
+			say(pc, from + length + (length != 0));
+			say(pc, "\n");
 		}
 		if (!strcmp(from, to)) {
-			pcPrint(pc, "File cannot be copied onto itself\n");
+			say(pc, "File cannot be copied onto itself\n");
 			break;
 		}
 		if (strlen(to) >= PC_PATH || !copyOne(pc, from, to)) {
-			pcPrint(pc, "Insufficient disk space\n");
+			say(pc, "Insufficient disk space\n");
 			break;
 		}
 		count++;
 		n = pcDiskFind(pc, from);    // (one that was replaced can have moved it)
 	}
 	if (!found) {
-		pcPrint(pc, several ? "File not found - " : "File not found\n");
+		say(pc, several ? "File not found - " : "File not found\n");
 		if (several) {
-			pcPrint(pc, pattern);
-			pcPrint(pc, "\n");
+			say(pc, pattern);
+			say(pc, "\n");
 		}
 	}
 	snprintf(text, sizeof(text), "%9u file(s) copied\n", count);
-	pcPrint(pc, text);
+	say(pc, text);
 }
 
 // Every file a pattern fits gets the other's name by it
@@ -503,10 +583,11 @@ static void renameFiles(struct Pc* pc, const char* rest) {
 			}
 		}
 	}
-	pcPrint(pc, count ? "" : "Duplicate file name or file not found\n");
+	say(pc, count ? "" : "Duplicate file name or file not found\n");
 }
 
 static enum Did command(struct Pc* pc, const char* line, bool called);
+static enum Did plainCommand(struct Pc* pc, const char* text, bool called);
 
 // DOS's CHOICE: waits for one of the keys, and its place among them is the error level
 static void choose(struct Pc* pc, const char* rest) {
@@ -528,12 +609,12 @@ static void choose(struct Pc* pc, const char* rest) {
 			rest = word(rest, one);  // (it waits without a limit)
 		}
 	}
-	pcPrint(pc, text);
+	say(pc, text);
 	for (unsigned n = 0; list && d->line[n]; n++) {
 		char const shown[] = { n ? ',' : '[', d->line[n], 0 };
-		pcPrint(pc, shown);
+		say(pc, shown);
 	}
-	pcPrint(pc, list ? "]?" : "");
+	say(pc, list ? "]?" : "");
 	d->pausing = 2;
 }
 
@@ -632,7 +713,7 @@ static bool stand(struct Pc* pc, const char* rest, bool subst) {
 			break;
 		}
 	}
-	pcPrint(pc, "Path not found\n");
+	say(pc, "Path not found\n");
 	return true;
 }
 
@@ -663,7 +744,7 @@ static enum Did condition(struct Pc* pc, const char* rest) {
 	} else {
 		const char* const equals = strstr(rest, "==");
 		if (!equals) {
-			pcPrint(pc, "Syntax error\n");
+			say(pc, "Syntax error\n");
 			return DONE;
 		}
 		char left[PC_LINE], right[PC_LINE];
@@ -693,19 +774,34 @@ static void jump(struct Pc* pc, const char* rest) {
 			}
 		}
 	}
-	pcPrint(pc, "Label not found\n");
+	say(pc, "Label not found\n");
 	pc->m.dos.batch--;
 }
 
 static enum Did command(struct Pc* pc, const char* line, bool called) {
-	struct PcDos* const d = &pc->m.dos;
-	char text[PC_LINE], name[PC_LINE];
+	char text[PC_LINE];
 	line = skip(line);
 	snprintf(text, sizeof(text), "%s", line);
-	// What would go elsewhere goes nowhere
-	bool const away = strpbrk(text, ">|") != NULL;
-	text[strcspn(text, "<>|")] = 0;
-	if (!*text || *text == ':') {
+	if (*text == ':') {
+		return DONE;
+	}
+	bool const redirected = strpbrk(text, "<>|") != NULL;
+	if (redirected && !redirect(pc, text)) {
+		output.where = SCREEN;
+		say(pc, "File creation error\n");
+		return DONE;
+	}
+	enum Did const did = plainCommand(pc, text, called);
+	if (redirected) {
+		output.where = SCREEN;
+	}
+	return did;
+}
+
+static enum Did plainCommand(struct Pc* pc, const char* text, bool called) {
+	struct PcDos* const d = &pc->m.dos;
+	char name[PC_LINE];
+	if (!*text) {
 		return DONE;
 	}
 	// A command's name ends where its arguments may start without a space: "CD\\GAMES", "ECHO."
@@ -716,8 +812,8 @@ static enum Did command(struct Pc* pc, const char* line, bool called) {
 	snprintf(name, sizeof(name), "%.*s", (int) length, text);
 	const char* rest = text + length;
 	if (!strncasecmp(name, "ECHO", 4) && strchr(".:", name[4]) && name[4]) {
-		pcPrint(pc, away ? "" : text + 5);
-		pcPrint(pc, away ? "" : "\n");
+		say(pc, text + 5);
+		say(pc, "\n");
 		return DONE;
 	}
 	if (!strncasecmp(name, "CD", 2) && (name[2] == '\\' || name[2] == '.')) {
@@ -733,39 +829,38 @@ static enum Did command(struct Pc* pc, const char* line, bool called) {
 		if (pcCurrent(pc, drive)) {
 			d->drive = (uint8_t) drive;
 		} else {
-			pcPrint(pc, "Invalid drive specification\n");
+			say(pc, "Invalid drive specification\n");
 		}
 	} else if (is(name, "ECHO")) {
 		char one[PC_LINE];
-		const char* const after = word(rest, one);
+		word(rest, one);
 		if (is(one, "ON") || is(one, "OFF")) {
 			d->echo = is(one, "ON");
 		} else if (!*one) {
-			pcPrint(pc, d->echo ? "ECHO is on\n" : "ECHO is off\n");
-		} else if (!away) {
-			(void) after;
-			pcPrint(pc, rest + 1);
-			pcPrint(pc, "\n");
+			say(pc, d->echo ? "ECHO is on\n" : "ECHO is off\n");
+		} else {
+			say(pc, rest + 1);
+			say(pc, "\n");
 		}
 	} else if (is(name, "CLS")) {
 		pcSetMode(pc, bda8(pc, 0x49));
 	} else if (is(name, "VER")) {
-		pcPrint(pc, "arqDOS, with the services of DOS 5.0\n");
+		say(pc, "arqDOS, with the services of DOS 5.0\n");
 	} else if (is(name, "CD") || is(name, "CHDIR")) {
 		char one[PC_LINE];
 		word(rest, one);
 		if (!*one) {
 			where(pc);
-			pcPrint(pc, "\n");
+			say(pc, "\n");
 		} else if (!pcChangeTo(pc, one)) {
-			pcPrint(pc, "Invalid directory\n");
+			say(pc, "Invalid directory\n");
 		}
 	} else if (is(name, "MD") || is(name, "MKDIR") || is(name, "RD") || is(name, "RMDIR")) {
 		char one[PC_LINE], path[PC_PATH];
 		bool const make = is(name, "MD") || is(name, "MKDIR");
 		word(rest, one);
 		if (!*one || pcWhole(pc, one, path) || pcFolder(pc, path, make)) {
-			pcPrint(pc, make ? "Unable to create directory\n" : "Invalid path, not directory,\nor directory not empty\n");
+			say(pc, make ? "Unable to create directory\n" : "Invalid path, not directory,\nor directory not empty\n");
 		}
 	} else if (is(name, "REN") || is(name, "RENAME")) {
 		renameFiles(pc, rest);
@@ -776,7 +871,7 @@ static enum Did command(struct Pc* pc, const char* line, bool called) {
 		snprintf(full, sizeof(full), "PATH=%s", skip(rest));
 		setVariable(pc, full[5] ? full : "PATH=C:\\");
 	} else if (is(name, "PAUSE")) {
-		pcPrint(pc, "Press any key to continue . . .");
+		say(pc, "Press any key to continue . . .");
 		d->pausing = 1;
 	} else if (is(name, "CHOICE")) {
 		choose(pc, rest);
@@ -819,9 +914,10 @@ static enum Did command(struct Pc* pc, const char* line, bool called) {
 			}
 		}
 	} else {
+		output.where = SCREEN;
 		enum Did const did = start(pc, name, rest, called);
 		if (did == UNKNOWN) {
-			pcPrint(pc, "Bad command or file name\n");
+			say(pc, "Bad command or file name\n");
 		}
 		return did;
 	}

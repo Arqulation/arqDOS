@@ -237,8 +237,8 @@ static struct retro_core_option_v2_definition optionDefinitions[] = {
 		"system", { { "auto", "Automatic" }, { "8", "8 MB" }, { "16", "16 MB" }, { "32", "32 MB" }, { "64", "64 MB" }, { NULL, NULL } }, "auto" },
 	{ "arq_dos_menu", "Program List", NULL, "A game's files don't say which program starts it, so the likeliest does. If that is the wrong one, choose another from the list when it ends, and it starts by itself from then on. If it doesn't end, show the list at every start. Applies on Restart.", NULL,
 		"system", { { "after", "When a Program Ends" }, { "first", "At Every Start" }, { "never", "Never" }, { NULL, NULL } }, "after" },
-	{ "arq_dos_ems", "Expanded Memory", NULL, "Many games from about 1988 to 1994 use it, but a few refuse to start while it is there. Turn it off for those. Not for the 8088. Applies on Restart.", NULL,
-		"system", { { "enabled", "On" }, { "disabled", "Off" }, { NULL, NULL } }, "enabled" },
+	{ "arq_dos_ems", "Expanded Memory", NULL, "Many games from about 1988 to 1994 use it, but a few refuse to start while it is there. Turn it off for those. A few more want the machine without any memory driver, and say so when they start. Not for the 8088. Applies on Restart.", NULL,
+		"system", { { "enabled", "On" }, { "disabled", "Off" }, { "none", "Off, and No Extended Memory Driver" }, { NULL, NULL } }, "enabled" },
 	{ "arq_dos_video", "Graphics Card", NULL, "VGA has 256 colors and up to 640x480, and shows nearly all EGA and CGA games too. EGA has 16 colors and takes less work. CGA has 4 colors, and suits a few early games better. Tandy is a Tandy 1000's, with 16 colors and three voices of sound for the games of the 1980s that know it; choose the 8088 or 80286 with it. Hercules is sharp and has one color. Applies on Restart.", NULL,
 		"system", { { "vga", "VGA" }, { "ega", "EGA" }, { "cga", "CGA" }, { "tandy", "Tandy" }, { "hercules", "Hercules" }, { NULL, NULL } }, "vga" },
 	{ "arq_dos_voodoo", "3dfx Voodoo", NULL, "A 3D card beside the VGA, for the games of 1996 to 1999 with a version for 3dfx or Glide. Choose the Pentium with it, or at least the 80486. Only with the VGA. Applies when a game is opened.", NULL,
@@ -451,7 +451,10 @@ static void readOptions(void) {
 	bool const listed = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &menu) && menu.value;
 	pc.menu = listed && !strcmp(menu.value, "never") ? PC_MENU_NEVER : listed && !strcmp(menu.value, "first") ? PC_MENU_FIRST : PC_MENU_AFTER;
 	struct retro_variable ems = { "arq_dos_ems", NULL };
-	pc.noEms = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &ems) && ems.value && !strcmp(ems.value, "disabled");
+	pc.noEms = 0;
+	if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &ems) && ems.value) {
+		pc.noEms = !strcmp(ems.value, "disabled") ? 1 : !strcmp(ems.value, "none") ? 2 : 0;
+	}
 	struct retro_variable mono = { "arq_dos_mono_display", NULL };
 	bool const colored = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &mono) && mono.value;
 	pc.phosphor = colored && !strcmp(mono.value, "amber") ? PC_AMBER : colored && !strcmp(mono.value, "white") ? PC_WHITE : PC_GREEN;

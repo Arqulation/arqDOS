@@ -122,7 +122,7 @@ struct PcXms {
 	uint16_t local;                  // how often the line was asked for
 	uint8_t global, high;            // it was for all the time; the first 64 KB are lent
 	uint8_t asked;                   // a program knows of the driver
-	uint8_t noEms;                   // without expanded memory
+	uint8_t noEms;                   // 1 without expanded memory, 2 without the extended memory's driver either
 	uint8_t reserved[2];
 	// Expanded memory: what the four pages at PC_EMS_FRAME show, in 16 KB of the RAM, 0 nothing; and for each block a name and such a set
 	uint16_t frame[4];
@@ -225,7 +225,7 @@ struct Pc {
 	uint32_t marks;
 	uint8_t card;                    // the one it has from the next power-on
 	uint8_t processor;               // the same
-	bool noEms;
+	uint8_t noEms;                   // and this: 1 without expanded memory, 2 without any memory driver
 	uint8_t soundCard, soundIrq;     // and these: enum PcSoundCard, 5 or 7
 	bool gus;                        // and a Gravis Ultrasound, on the other one of those two
 	uint8_t midi;                    // and an MPU-401: enum PcMidi
@@ -314,7 +314,7 @@ static inline uint32_t pcGusSize(const struct Pc* pc) { return pc->ramSize >= PC
 static inline uint32_t pcVoodooMemory(const struct Pc* pc) { return pcGusMemory(pc) + pcGusSize(pc); }
 static inline bool pcHasSvga(const struct Pc* pc) { return pcHasVga(pc) && pcVramSize(pc); }
 static inline uint32_t pcPlanesAt(const struct Pc* pc) { return pcHasSvga(pc) ? pcVram(pc) : PC_EGA; }   // the EGA's or VGA's memory
-static inline bool pcHasDrivers(const struct Pc* pc) { return pc->m.processor != PC_8088 && pc->ramSize >= 2 << 20; }
+static inline bool pcHasDrivers(const struct Pc* pc) { return pc->m.processor != PC_8088 && pc->ramSize >= 2 << 20 && pc->m.xms.noEms < 2; }
 static inline bool pcHasEms(const struct Pc* pc) { return pcHasDrivers(pc) && !pc->m.xms.noEms; }
 // The RAM between the cards' and the BIOS's: whether that address has some, and where that is
 static inline bool pcUpperAt(const struct Pc* pc, uint32_t address, uint32_t* at) {

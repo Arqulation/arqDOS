@@ -130,7 +130,7 @@ block starts, so it has the same clocks. Not there: system management mode, I/O 
 1. Protected mode on the 286 and 386: descriptors, privilege, task switches, faults. (Done.)
 2. Paging and virtual 8086 mode and the 486's FPU with 80-bit results. (Done.) Perhaps a 387.
 3. XMS, EMS and a DPMI host. (Done: XMS 2.0 with 64 KB of upper memory, and EMS 4.0 with its page frame at D000h, both from the same memory;
-   without EMS functions 55h and 56h, sets of registers, and VCPI. Expanded memory can be turned off, for the few programs
+   without EMS functions 55h and 56h, sets of registers, and VCPI. Expanded memory can be turned off, and the XMS driver too, for the few programs
    that refuse to start with it. Programs start at 20 KB, as with a DOS loaded high. DPMI waits: the programs looked at that need it bring a host of their own.)
 4. VGA, by its registers: unchained modes, split screen, panning, palette changes in the frame. (Done; games of 1990 to 1996 reach
    play on it, others stop for a sound card.)

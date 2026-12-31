@@ -81,7 +81,7 @@ static bool readFile(void* from, unsigned n, uint32_t at, void* to, uint32_t cou
 	return true;
 }
 
-static bool says(uint8_t processor, const char* what, bool noEms) {
+static bool says(uint8_t processor, const char* what, uint8_t noEms) {
 	static struct Pc pc;
 	struct PcContent const content = { .count = 1, .name = name, .size = size, .read = readFile };
 	if (!pcCreate(&pc, 4 << 20) || !pcDiskGive(&pc, &content)) {
@@ -120,10 +120,11 @@ static bool says(uint8_t processor, const char* what, bool noEms) {
 int main(void) {
 	bool good = true;
 	for (uint8_t n = PC_80286; n <= PC_80486; n++) {
-		good = says(n, "ems works", false) && good;
+		good = says(n, "ems works", 0) && good;
 	}
-	good = says(PC_80386, "ems bad 00", true) && good;   // (left out, as some programs want it)
-	good = says(PC_8088, "ems bad 00", false) && good;
+	good = says(PC_80386, "ems bad 00", 1) && good;   // (left out, as some programs want it)
+	good = says(PC_80486, "ems bad 00", 2) && good;   // (and the other driver too)
+	good = says(PC_8088, "ems bad 00", 0) && good;
 	puts(good ? "OK" : "FAILED");
 	return !good;
 }
