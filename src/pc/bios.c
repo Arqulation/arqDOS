@@ -10,7 +10,7 @@
 
 // --- The ROM
 
-enum { FONT_AT = 0xfa6e, FONT_HIGH = 0xd000, POWER_AT = 0xfff0, EMS_AT = 0x1000 };
+enum { FONT_AT = 0xfa6e, FONT_HIGH = 0xd000, POWER_AT = 0xfff0, EMS_AT = 0x1000, PROTECT_AT = 0x1800 };
 
 static void routine(uint8_t* rom, unsigned n, const uint8_t* code, unsigned size) {
 	uint8_t* const at = rom + PC_SERVICES + n * PC_SERVICE_SIZE;
@@ -55,6 +55,33 @@ void pcServiceRom(uint8_t* rom) {
 		0xfa, 0xb0, 0x20, 0xe6, 0x20,                                        // cli; mov al,20h; out 20h,al
 		0x07, 0x1f, 0x5d, 0x5f, 0x5e, 0x5a, 0x59, 0x5b, 0x58, 0xcf,          // pop es, ds, bp, di, si, dx, cx, bx, ax; iret
 	};
+	static uint8_t const cassette[] = {
+		// (The service leaves AH=89h as it is if the switch to protected mode, a routine of its own, can be made)
+		0x80, 0xfc, 0x89, 0x74, 0x03,                                        // cmp ah,89h; je over
+		0xe6, PC_SERVICE_PORT, 0xcf,                                         // out; iret
+		0xe6, PC_SERVICE_PORT, 0x80, 0xfc, 0x89, 0x74, 0x01, 0xcf,           // over: out; cmp ah,89h; je far; iret
+		0xea, PROTECT_AT & 0xff, PROTECT_AT >> 8, 0x00, 0xf0,                // far: jmp f000:PROTECT_AT
+	};
+	routine(rom, PC_CASSETTE, cassette, sizeof(cassette));
+	enum { NEXT = 68 };
+	static uint8_t const protect[] = {
+		// The interrupt controller's from BH on, and none let through
+		0xfa, 0xb0, 0x11, 0xe6, 0x20, 0x88, 0xf8, 0xe6, 0x21,                // cli; mov al,11h; out 20h,al; mov al,bh; out 21h,al
+		0xb0, 0x04, 0xe6, 0x21, 0xb0, 0x01, 0xe6, 0x21,                      // mov al,4; out 21h,al; mov al,1; out 21h,al
+		0xb0, 0xff, 0xe6, 0x21,                                              // mov al,ffh; out 21h,al
+		// The last of the program's descriptors is for this code
+		0x26, 0xc7, 0x44, 0x38, 0xff, 0xff, 0x26, 0xc7, 0x44, 0x3a, 0x00, 0x00,   // mov word es:[si+38h],ffffh; es:[si+3ah],0
+		0x26, 0xc7, 0x44, 0x3c, 0x0f, 0x9a, 0x26, 0xc7, 0x44, 0x3e, 0x00, 0x00,   // es:[si+3ch],9a0fh; es:[si+3eh],0
+		0x26, 0x0f, 0x01, 0x54, 0x08, 0x26, 0x0f, 0x01, 0x5c, 0x10,          // lgdt es:[si+8]; lidt es:[si+10h]
+		0x0f, 0x01, 0xe0, 0x0c, 0x01, 0x0f, 0x01, 0xf0,                      // smsw ax; or al,1; lmsw ax
+		0xea, (PROTECT_AT + NEXT + 3) & 0xff, (PROTECT_AT + NEXT + 3) >> 8, 0x38, 0x00,   // jmp 38h:next
+		0x90, 0x90, 0x90,
+		0xb8, 0x18, 0x00, 0x8e, 0xd8, 0xb8, 0x20, 0x00, 0x8e, 0xc0,          // next: mov ax,18h; mov ds,ax; mov ax,20h; mov es,ax
+		0xb8, 0x28, 0x00, 0x8e, 0xd0,                                        // mov ax,28h; mov ss,ax
+		0x5d, 0x83, 0xc4, 0x04, 0x6a, 0x30, 0x55, 0x33, 0xc0, 0xcb,          // pop bp; add sp,4; push 30h; push bp; xor ax,ax; retf
+	};
+	_Static_assert(sizeof(protect) == NEXT + 3 + 25, "NEXT");
+	memcpy(rom + PROTECT_AT, protect, sizeof(protect));
 	routine(rom, PC_MOUSE_IRQ, mouse, sizeof(mouse));
 	routine(rom, PC_MOUSE_END, mouseEnd, sizeof(mouseEnd));
 	routine(rom, PC_XMS, far, sizeof(far));
@@ -482,6 +509,10 @@ void pcService(struct Pc* pc, int service) {
 	case PC_SERIAL: AX = 0x8000; break;          // timed out
 	case PC_PRINTER: AH = 0x01; break;
 	case PC_CASSETTE:
+		if (AH == 0x89 && pc->m.processor != PC_8088 && !(pc->m.cpu.cr0 & 1)) {
+			pc->m.gate.a20 = 1;
+			break;
+		}
 		if (AH == 0x84 && DX < 2) {
 			// (IBM's range for a joystick of 250 kilohms is 0 to 416, so these are 0 to 166)
 			struct PcJoystick const* const j = &pc->m.joystick;

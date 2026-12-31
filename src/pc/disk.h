@@ -42,6 +42,8 @@ bool pcDiskGive(struct Pc* pc, const struct PcContent* content);
 void pcDiskForget(struct Pc* pc);
 // One of the CD's, in one of its directories, whose files are those from a number on; nothing on that drive can be changed
 bool pcDiskGiveCd(struct Pc* pc, const char* directory, const char* name, unsigned first, struct PcGiven what);
+// How likely a path is to be the game's program; 0: it's none
+int pcDiskRank(const struct Pc* pc, const char* path);
 // Picks what starts, if nothing has been yet
 void pcDiskChoose(struct Pc* pc);
 // All that could, the likeliest first: how many, and the path of each

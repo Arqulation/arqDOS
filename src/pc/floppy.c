@@ -178,6 +178,8 @@ static bool hasProgram(struct Pc* pc, unsigned drive) {
 	return false;
 }
 
+static bool isForDos(struct Pc* pc);
+static void chooseOnFloppy(struct Pc* pc);
 // The game's image after a name, in their order; false when there are no more
 bool pcFloppyAfter(struct Pc* pc, const char* last, char next[PC_PATH]) {
 	const char* best = NULL;
@@ -225,6 +227,9 @@ void pcFloppyPower(struct Pc* pc) {
 			memset(f->disks[1], 0, PC_PATH);
 		}
 		f->boots = 1;
+	}
+	if (!pc->program[0] && f->disks[0][0] && !f->folder[0] && isForDos(pc)) {
+		chooseOnFloppy(pc);
 	}
 	f->boots |= !pc->program[0] && f->disks[0][0] && !f->folder[0];
 	// A hard disk with its own DOS is the whole game's PC. A zip's own starter knows better, and so does the player
@@ -278,6 +283,42 @@ static int fileOf(const struct Pc* pc, unsigned drive, struct Shape* shape) {
 	}
 	int const file = drive < 2 && pc->m.floppies.disks[drive][0] && !pc->m.floppies.folder[drive] ? pcDiskFind(pc, pc->m.floppies.disks[drive]) : -1;
 	return pcDiskInfo(pc, file, &info) && shapeOf(info.size, shape) ? file : -1;
+}
+
+// Whether the disk in A only says that it can't start a PC: its first sector looks for DOS's files by their names, and they aren't there
+static bool isForDos(struct Pc* pc) {
+	static char const names[2][12] = { "IO      SYS", "IBMBIO  COM" };
+	static char const* const paths[2] = { "A:\\IO.SYS", "A:\\IBMBIO.COM" };
+	struct Shape s;
+	uint8_t first[512];
+	int const file = fileOf(pc, 0, &s);
+	if (file < 0 || pcDiskRead(pc, file, 0, first, sizeof(first)) < sizeof(first) || !pcFat(pc, 0)) {
+		return false;
+	}
+	bool looks = false;
+	for (unsigned which = 0; which < 2; which++) {
+		for (unsigned n = 0; n + 11 <= sizeof(first); n++) {
+			if (!memcmp(first + n, names[which], 11)) {
+				looks = true;
+				if (pcFatFind(pc, paths[which]) >= 0) {
+					return false;
+				}
+			}
+		}
+	}
+	return looks;
+}
+// The likeliest program on it becomes the game's
+static void chooseOnFloppy(struct Pc* pc) {
+	struct PcFat const* const f = pcFat(pc, 0);
+	int most = 0;
+	for (unsigned n = 0; f && n < f->count; n++) {
+		int const value = f->files[n].attributes & PC_DIRECTORY ? 0 : pcDiskRank(pc, f->files[n].path);
+		if (value > most) {
+			most = value;
+			memcpy(pc->program, f->files[n].path, sizeof(pc->program));
+		}
+	}
 }
 
 uint32_t pcFloppySize(const struct Pc* pc, unsigned drive) {

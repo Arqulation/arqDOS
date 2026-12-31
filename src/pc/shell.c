@@ -898,9 +898,11 @@ static enum Did startPath(struct Pc* pc, const char* path) {
 	const char* const slash = strrchr(path, '\\');
 	memset(d->directory, 0, sizeof(d->directory));
 	if (slash) {
-		memcpy(pcOnCd(path) ? d->onCd : d->directory, path, (size_t) (slash - path));
+		char* const directory = pcOnCd(path) ? d->onCd : pcDriveOf(path) < 2 ? d->onFloppy[pcDriveOf(path)] : d->directory;
+		memset(directory, 0, PC_PATH);
+		memcpy(directory, path, (size_t) (slash - path));
 	}
-	d->drive = pcOnCd(path) ? 3 : 2;
+	d->drive = (uint8_t) pcDriveOf(path);
 	return start(pc, slash ? slash + 1 : path, "", false);
 }
 // A key in it; whether a program started

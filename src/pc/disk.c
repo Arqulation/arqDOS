@@ -348,6 +348,7 @@ bool pcDiskGiveCd(struct Pc* pc, const char* directory, const char* name, unsign
 	return true;
 }
 
+int pcDiskRank(const struct Pc* pc, const char* path) { return rank(pc, path); }
 void pcDiskChoose(struct Pc* pc) {
 	// The likeliest, or the next that isn't for Windows
 	int most = INT32_MAX;
