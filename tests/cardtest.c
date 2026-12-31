@@ -108,6 +108,22 @@ static void hercules(void) {
 	pc->m.herc.run = pc->m.clock;
 	CHECK(syncs == 49 || syncs == 50);
 	states();
+	// The picture that was there comes back with a state, also in a frame that finishes none
+	size_t const size = pcStateSize(pc), shown = 720 * 350 * sizeof(*pc->picture);
+	uint8_t* const state = malloc(size), * const before = malloc(shown);
+	wrong = 0;
+	for (unsigned n = 0; n < 12; n++) {
+		pcWrite8(pc, PC_HERC + n * 90, (uint8_t) ~pcRead8(pc, PC_HERC + n * 90));
+		frames(1);
+		pcSaveState(pc, state);
+		memcpy(before, pc->picture, shown);
+		frames(9);
+		memset(pc->picture, 0x55, shown);
+		wrong += !pcLoadState(pc, state, size) || memcmp(pc->picture, before, shown);
+	}
+	CHECK(!wrong);
+	free(state);
+	free(before);
 }
 
 static uint32_t tandyColor(unsigned mode, unsigned x, unsigned y, const uint8_t* palette) {

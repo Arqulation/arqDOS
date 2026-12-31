@@ -16,7 +16,9 @@ enum {
 	WIDTH = PC_WIDTH_MOST, HEIGHT = 350, SIZE = WIDTH * HEIGHT,
 	PART = 59609, DOT = 52500,       // 16.257 MHz's dots in the crystal's clocks
 };
-enum { DARK, PLAIN, BRIGHT };        // a dot
+// A dot. The picture being drawn has them in its bytes' lower halves, and the finished one in the upper: at 50 a second the first frame after
+// a state is loaded often finishes none, and shows that
+enum { DARK, PLAIN, BRIGHT, DOTS = 3, FINISHED = 4 };
 
 static inline bool isGraphics(const struct PcHerc* h) { return h->mode & MODE_GRAPHICS; }
 static inline unsigned wide(const struct PcHerc* h) { return isGraphics(h) ? 16 : 9; }
@@ -60,7 +62,7 @@ static void character(const struct Pc* pc, const struct PcHerc* h, uint8_t out[1
 	}
 }
 
-static void show(struct Pc* pc) {
+static void show(struct Pc* pc, unsigned half) {
 	static uint32_t const phosphors[PC_PHOSPHORS][3] = {
 		{ 0x000000, 0x00b428, 0x32ff64 }, { 0x000000, 0xc87800, 0xffb428 }, { 0x000000, 0xaaaaaa, 0xffffff },
 	};
@@ -70,17 +72,20 @@ static void show(struct Pc* pc) {
 	pc->height = HEIGHT;
 	pc->shownAs = 0;
 	for (unsigned n = 0; n < SIZE; n++) {
-		pc->picture[n] = colors[from[n] < 3 ? from[n] : 0];
+		unsigned const dot = from[n] >> half & DOTS;
+		pc->picture[n] = colors[dot < 3 ? dot : 0];
 	}
 }
 
 static void nextPicture(struct Pc* pc) {
 	struct PcHerc* const h = &pc->m.herc;
 	h->frames++;
-	show(pc);
+	show(pc, 0);
 	// (What the next one doesn't draw is dark)
 	uint32_t const at = pcDrawn(pc);
-	memset(pc->ram + at, DARK, SIZE);
+	for (uint32_t n = 0; n < SIZE; n++) {
+		pc->ram[at + n] = (uint8_t) ((pc->ram[at + n] & DOTS) << FINISHED | DARK);
+	}
 	for (uint32_t n = 0; n < SIZE; n += 1u << PC_PAGE) {
 		pcTouch(pc, at + n);
 	}
@@ -120,7 +125,10 @@ void pcHercRun(struct Pc* pc, uint64_t to) {
 		unsigned const x = h->x + (all < WIDTH ? (WIDTH - all) / 2 : 0), y = h->y + (lines < HEIGHT ? (HEIGHT - lines) / 2 : 0);
 		h->x = (uint16_t) (h->x + (h->x < 4096 ? width : 0));
 		if (h->mode & MODE_ON && x < WIDTH && y < HEIGHT) {
-			memcpy(pc->ram + pcDrawn(pc) + y * WIDTH + x, dots, x + width <= WIDTH ? width : WIDTH - x);
+			uint8_t* const to = pc->ram + pcDrawn(pc) + y * WIDTH + x;
+			for (unsigned n = 0, most = x + width <= WIDTH ? width : WIDTH - x; n < most; n++) {
+				to[n] = (uint8_t) ((to[n] & DOTS << FINISHED) | dots[n]);
+			}
 			h->lit = dots[width - 1] != DARK;
 		}
 	}
@@ -164,5 +172,16 @@ void pcHercLoaded(struct Pc* pc) {
 	memset(h->reserved, 0, sizeof(h->reserved));
 	if (h->run > pc->m.clock || pc->m.clock - h->run >= 32) {
 		h->run = pc->m.clock;
+	}
+}
+
+void pcHercPicture(struct Pc* pc) {
+	uint8_t const* const from = pc->ram + pcDrawn(pc);
+	unsigned any = 0;
+	for (unsigned n = 0; n < SIZE; n++) {
+		any |= from[n] >> FINISHED;
+	}
+	if (any) {                       // (a state from before has none)
+		show(pc, FINISHED);
 	}
 }

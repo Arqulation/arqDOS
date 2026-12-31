@@ -30,5 +30,6 @@ void pcHercRun(struct Pc* pc, uint64_t to);
 uint8_t pcHercIn(struct Pc* pc, unsigned port);
 void pcHercOut(struct Pc* pc, unsigned port, uint8_t data);
 void pcHercLoaded(struct Pc* pc);
+void pcHercPicture(struct Pc* pc);   // the last finished one, once the memory is loaded too
 
 #endif

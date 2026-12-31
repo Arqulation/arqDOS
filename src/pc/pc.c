@@ -222,6 +222,9 @@ bool pcLoadState(struct Pc* pc, const uint8_t* in, size_t size) {
 		pcBoardForget(pc);
 		memset(pc->touched, 0xff, stored(pc) >> PC_PAGE);
 		pcDiskLoaded(pc);
+		if (pcHasHerc(pc)) {
+			pcHercPicture(pc);
+		}
 		return true;
 	}
 	uint8_t const bit = (uint8_t) (1u << place);
