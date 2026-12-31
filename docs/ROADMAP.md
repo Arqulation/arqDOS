@@ -448,7 +448,9 @@ Its parts, in this order (begun 2026-12-28):
    and in two games 68 and 90% of 6.9 and 2.3 million such looks in 1500 frames found nothing changed. The looks themselves are little (under 1% of
    the instructions); not leaving is more. SLDT, STR and SMSW, which a DOS extender does all the time, are compiled now, and so is a register shifted by CL
    when CL is 0, as it is for the first of the VGA's planes. On the RK3566 with the 64-bit core the game with the extender takes 3 to 5% fewer cycles
-   over 900 frames, and the other 2% over 800. Next by number: LTR and LLDT, IRET, far calls and returns, loads of SS, MOV from and to CR0.
+   over 900 frames, and the other 2% over 800. Then loads of SS, which end
+   a block, and what comes after them, before which no interrupt may come and which is therefore never entered from elsewhere: by the cycles 4 to 7%
+   fewer in the first, 3% by the instructions, and under 1% in the other. Next by number: LTR and LLDT, IRET, far calls and returns, MOV from and to CR0.
 
 
 ## Before a GitHub repository
