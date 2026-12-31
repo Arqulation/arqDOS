@@ -17,6 +17,9 @@
 #include "over.h"
 
 #include <string.h>
+#ifdef __ARM_NEON
+#include <arm_neon.h>
+#endif
 
 enum {
 	TOTAL = 0, DISPLAYED = 1, V_TOTAL = 6, OVERFLOW = 7, PRESET = 8, ROW_LINES = 9, CURSOR_START = 10, CURSOR_END = 11, START = 12,
@@ -129,6 +132,24 @@ static inline unsigned fontAt(const struct PcEga* e, bool second) {
 static inline uint8_t colorOf(const struct PcEga* e, unsigned dot) {
 	unsigned const color = e->attribute[dot] & 0x3f, select = e->attribute[SELECT];
 	return (uint8_t) (!e->vga ? color : (e->attribute[PALETTE] & 0x80 ? (color & 15) | (select & 3) << 4 : color) | (select & 12) << 4);
+}
+
+// Eight dots, a byte each and below 16, in their colours
+static inline uint64_t colored(const uint8_t colors[16], uint64_t dots) {
+	uint8_t out[8];
+#if defined(__aarch64__) && defined(__ARM_NEON)
+	vst1_u8(out, vqtbl1_u8(vld1q_u8(colors), vcreate_u8(dots)));
+#elif defined(__ARM_NEON)
+	uint8x8x2_t const all = { { vld1_u8(colors), vld1_u8(colors + 8) } };
+	vst1_u8(out, vtbl2_u8(all, vcreate_u8(dots)));
+#else
+	for (unsigned n = 0; n < 8; n++) {
+		out[n] = colors[dots >> 8 * n & 15];
+	}
+#endif
+	uint64_t all8;
+	memcpy(&all8, out, 8);
+	return all8;
 }
 
 // Some characters of a line, all with the registers as they are
@@ -269,12 +290,16 @@ static void characters(struct Pc* pc, struct PcEga* e, unsigned y, unsigned colu
 				memset(out + n * each, (int) (color & mask), 2 * each);
 			}
 		} else if (each == 1) {
-			for (unsigned n = 0; n < 8; n++) {
-				out[n] = colors[dots >> 8 * n & 15];
-			}
+			uint64_t const eight = colored(colors, dots);
+			memcpy(out, &eight, 8);
 		} else {
-			for (unsigned n = 0; n < 8; n++) {
-				out[n * 2] = out[n * 2 + 1] = colors[dots >> 8 * n & 15];
+			uint64_t const eight = colored(colors, dots);
+			for (unsigned n = 0; n < 2; n++) {
+				uint64_t four = eight >> 32 * n & 0xffffffffu;
+				four = (four | four << 16) & 0x0000ffff0000ffffu;
+				four = (four | four << 8) & 0x00ff00ff00ff00ffu;
+				four |= four << 8;
+				memcpy(out + n * 8, &four, 8);
 			}
 		}
 		if (across > 8 * each) {

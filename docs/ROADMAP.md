@@ -435,10 +435,15 @@ Its parts, in this order (begun 2026-12-28):
 25. Writes to the VGA (2026-12-30): as 22 for the PC, for what is but bytes put in a place: with the planes in a chain, and to a single one of them,
    where the game this was found in has mostly words. `vgawritestest` does them all over the memory with the recompiler and without. That
    game as a 486DX2-66, alone on the RK3566 with the 64-bit core: 1.05 to 1.11 times real speed in three runs before, 1.14 and 1.15 in two after.
-   Another that writes little there is as it was. Next: drawing the VGA's picture, which is 10% there, and going from block to block.
+   Another that writes little there is as it was. Next was drawing the VGA's picture, which is 10% there (27).
 26. The last finished picture (2026-12-30) isn't in a state, so where a frame finishes none (the Hercules has 50 a second) run-ahead showed one from
    after it, and the cursor blinked a frame early or late. It is now kept beside the last state made. A state from elsewhere still has the
    picture that is there until the next.
+27. Drawing the VGA's picture (2026-12-30): eight dots of text or of 16 colours get their colours by one look-up of NEON's, where each had its own.
+   On the RK3566 with the 64-bit core, a whole run of a 16-colour program that does little else takes 21 to 22% fewer cycles, one of the CGA's
+   colours about 5%; 256 colours, which had their own way already, are as they were. The 32-bit core runs 14 to 24% fewer instructions in the same.
+   Two games gain while they start in text, 8 to 11% fewer instructions over their first two seconds. What was thought to cost, getting ready again
+   for every few characters, is hardly there in a profile.
 
 
 ## Before a GitHub repository
