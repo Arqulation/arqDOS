@@ -1089,13 +1089,18 @@ void pcEgaOut(struct Pc* pc, unsigned port, uint8_t data) {
 		write(pc, port, data);       // (nothing of what follows)
 		return;
 	}
-	// (The part of a clock it is ahead is counted by the dots' own rate)
-	pc->simple = ASK;
 	if (pcEgaPortIsApart(pc, port)) {
 		write(pc, port, data);
+		if (port == 0x3c5 && pc->simple == APART) {
+			pc->simplePlanes = pcPlanes(e->sequencer[2]);
+		} else if (port & 1) {
+			pc->simple = ASK;
+		}
 		return;
 	}
+	pc->simple = ASK;
 	pc->quiet = 0;
+	// (The part of a clock it is ahead is counted by the dots' own rate)
 	uint32_t const was = rate(e).dots;
 	write(pc, port, data);
 	uint32_t const is = rate(e).dots;

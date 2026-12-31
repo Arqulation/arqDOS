@@ -946,6 +946,11 @@ static uint8_t in(uint16_t port) {
 
 static void out(uint16_t port, uint8_t data) {
 	struct PcState* const m = &on->m;
+	// (Which of the VGA's planes are written, and how: for some games that is most of what they send, and it is nothing to any other chip)
+	if (port >= 0x3c4 && port <= 0x3cf && now < due && pcHasEga(on) && pcEgaPortIsApart(on, port)) {
+		pcEgaOut(on, port, data);
+		return;
+	}
 	catchUp();
 	if (m->processor != PC_8088 && gateOut(m, port, data)) {
 		return;
