@@ -456,8 +456,13 @@ static inline void paint(uint32_t* to, const uint8_t* from, const uint32_t* colo
 		uint64_t eight;
 		memcpy(&eight, from, 8);
 		for (unsigned n = 0; n < 8; n += 2, eight >>= 16) {
-			uint64_t const two = colors[eight & 0xff] | (uint64_t) colors[eight >> 8 & 0xff] << 32;
-			memcpy(to + n, &two, 8);
+			uint32_t one = colors[eight & 0xff], other = colors[eight >> 8 & 0xff];
+#ifdef __aarch64__
+			// (Kept out of the vector registers, where the compiler would put them together: a small processor waits for that)
+			__asm__("" : "+r"(one), "+r"(other));
+#endif
+			to[n] = one;
+			to[n + 1] = other;
 		}
 	}
 	for (; count; count--) {
