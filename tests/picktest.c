@@ -1,0 +1,54 @@
+/* Copyright (c) 2026 Magnominus
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later */
+
+// Which of a set's programs starts.
+
+#include "pc/pc.h"
+
+#include <stdio.h>
+#include <string.h>
+
+static const char* const sets[][7] = {
+	// (What starts, and then what there is, with its folder)
+	{ "RUN.BAT", "GAME2/GAME2.EXE", "GAME2/RUN.BAT", "GAME2/SETUP.EXE" },
+	{ "PLAY\\HERO6.EXE", "HERO6/CRACK/CGA.BAT", "HERO6/CRACK/GO6.EXE", "HERO6/PLAY/CGA.BAT", "HERO6/PLAY/HERO4.EXE", "HERO6/PLAY/HERO6.EXE" },
+	{ "MAZEVGA.EXE", "mazer/MAZE.EXE", "mazer/MAZEVGA.EXE", "mazer/TASK.BAT" },
+	{ "MANSE.EXE", "MM/DEMO.BAT", "MM/MANSE.EXE" },
+	{ "BOAT.EXE", "SEA/REGISTER.EXE", "SEA/BOAT.EXE" },
+	{ "HELPER.EXE", "helper/HELPER.EXE", "helper/HELP.BAT" },
+	{ "START.EXE", "CATS/DOGS.EXE", "CATS/DOGS.DAT", "CATS/DOGS.CFG", "CATS/START.EXE", "CATS/HELP.BAT" },
+	{ "CATS.EXE", "CATS/CATS.EXE", "CATS/START.BAT" },
+	{ "RUN.BAT", "CATS/CATS.EXE", "CATS/START.EXE", "CATS/RUN.BAT" },
+	{ "KNIGHT.BAT", "KK/EGA.BAT", "KK/KNIGHT.BAT", "KK/KN.EXE" },
+};
+static const char* name(void* from, unsigned n) { return (*(const char* const(*)[7]) from)[n + 1]; }
+static int64_t size(void* from, unsigned n) { return (void) from, (void) n, 1000; }
+static bool readFile(void* from, unsigned n, uint32_t at, void* to, uint32_t count) {
+	(void) from, (void) n, (void) at;
+	memset(to, 0, count);
+	return true;
+}
+
+int main(void) {
+	static struct Pc pc;
+	unsigned wrong = 0, count = sizeof(sets) / sizeof(*sets);
+	if (!pcCreate(&pc, 1 << 20)) {
+		return 1;
+	}
+	pc.card = PC_CARD_VGA;
+	for (unsigned n = 0; n < count; n++) {
+		struct PcContent content = { .from = (void*) &sets[n], .name = name, .size = size, .read = readFile };
+		while (content.count < 6 && sets[n][content.count + 1]) {
+			content.count++;
+		}
+		pc.program[0] = 0;
+		if (!pcDiskGive(&pc, &content) || strcmp(pc.program, sets[n][0])) {
+			printf("picktest: %s rather than %s\n", pc.program, sets[n][0]);
+			wrong++;
+		}
+	}
+	pcDestroy(&pc);
+	printf("picktest: %u of %u right\n", count - wrong, count);
+	return wrong != 0;
+}

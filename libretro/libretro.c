@@ -407,6 +407,11 @@ static void midiReady(void) {
 	fontData = NULL;
 }
 
+static uint8_t chosenCard(void) {
+	struct retro_variable video = { "arq_dos_video", NULL };
+	bool const given = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &video) && video.value;
+	return given && !strcmp(video.value, "tandy") ? PC_CARD_TANDY : given && !strcmp(video.value, "hercules") ? PC_CARD_HERC : given && !strcmp(video.value, "cga") ? PC_CARD_CGA : given && !strcmp(video.value, "ega") ? PC_CARD_EGA : PC_CARD_VGA;
+}
 static uint32_t chosenMemory(void) {
 	int const processor = chosenProcessor();
 	if (processor == PC_8088 || processor == PC_80286) {
@@ -432,12 +437,10 @@ static void readOptions(void) {
 	pc.processor = chosenProcessor();
 	struct retro_variable ems = { "arq_dos_ems", NULL };
 	pc.noEms = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &ems) && ems.value && !strcmp(ems.value, "disabled");
-	struct retro_variable video = { "arq_dos_video", NULL };
-	bool const given = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &video) && video.value;
 	struct retro_variable mono = { "arq_dos_mono_display", NULL };
 	bool const colored = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &mono) && mono.value;
 	pc.phosphor = colored && !strcmp(mono.value, "amber") ? PC_AMBER : colored && !strcmp(mono.value, "white") ? PC_WHITE : PC_GREEN;
-	pc.card = given && !strcmp(video.value, "tandy") ? PC_CARD_TANDY : given && !strcmp(video.value, "hercules") ? PC_CARD_HERC : given && !strcmp(video.value, "cga") ? PC_CARD_CGA : given && !strcmp(video.value, "ega") ? PC_CARD_EGA : PC_CARD_VGA;
+	pc.card = chosenCard();
 	static char const* const cards[] = { "none", "adlib", "sb2", "sbpro", "sb16" };
 	struct retro_variable sound = { "arq_dos_sound", NULL };
 	bool const chosen = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &sound) && sound.value;
@@ -744,8 +747,10 @@ bool retro_load_game(const struct retro_game_info* game) {
 	}
 	struct PcContent const content = { .count = memberCount, .name = memberName, .size = memberSize, .read = memberRead };
 	// (The memory is in the save states, whose size may not change while the game is open)
-	if (!pcCreate(&pc, chosenMemory()) || !pcVoodoo(&pc, wantsVoodoo()) || !pcDiskGive(&pc, &content) ||
-			!cdsGive(&pc, environ_cb)) {
+	bool ready = pcCreate(&pc, chosenMemory()) && pcVoodoo(&pc, wantsVoodoo());
+	pc.card = chosenCard();          // (some games have a program for each)
+	ready = ready && pcDiskGive(&pc, &content) && cdsGive(&pc, environ_cb);
+	if (!ready) {
 		pcDestroy(&pc);
 		closeFiles();
 		arqLoadError(environ_cb, logger, "arqDOS", "there isn't enough memory for the PC's");

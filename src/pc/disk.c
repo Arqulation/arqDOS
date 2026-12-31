@@ -177,7 +177,8 @@ static int rank(const struct Pc* pc, const char* path) {
 	if (!value) {
 		return 0;
 	}
-	value += 1000 + (!strcmp(name, "RUN.BAT") ? 40 : 0);
+	value += 1000 + (!strcmp(name, "RUN.BAT") ? 80 : !strncmp(name, "START.", 6) ? 21 - value : 0);
+	// (START is likelier than any but one named like the game's folder)
 	for (const char* p = path; *p; p++) {
 		value -= *p == '\\' ? 100 : 0;
 	}
@@ -199,6 +200,39 @@ static int rank(const struct Pc* pc, const char* path) {
 		beside += !strncmp(pc->given[n].path, own, stem);
 	}
 	value += beside > 3 ? 15 : beside * 5;
+	// Folders of what isn't the game itself, or is another time
+	static const char* const others[] = { "CRACK", "BACKUP", "OLD", "SAVE", "SAVES", "UTIL", "UTILS", "TOOLS", "PATCH", "PATCHES", "DRIVERS", "TEMP" };
+	for (const char* p = own; strchr(p, '\\'); p = strchr(p, '\\') + 1) {
+		for (unsigned n = 0; n < sizeof(others) / sizeof(*others); n++) {
+			size_t const length = strlen(others[n]);
+			value -= !strncmp(p, others[n], length) && p[length] == '\\' ? 60 : 0;
+		}
+	}
+	// Papers and helpers, by their whole names: each may be the start of a game's
+	unsigned const letters = (unsigned) (dot - name);
+	static const char* const papers[] = { "HELP", "READ", "PRINT", "PRINTME", "PRINTMAN", "PRINTDOC", "REGISTER", "VERS", "FIX", "FIXIT", "MAKEBOOT", "DEMO", "INTRO" };
+	for (unsigned n = 0; n < sizeof(papers) / sizeof(*papers); n++) {
+		value -= letters == strlen(papers[n]) && !strncmp(name, papers[n], letters) ? 30 : 0;
+	}
+	// A batch file for another card than this one's
+	static const char* const cards[] = { "CGA", "EGA", "TANDY", "PCJR", "HERCULES" };
+	for (unsigned n = 0; n < sizeof(cards) / sizeof(*cards); n++) {
+		value -= letters == strlen(cards[n]) && !strncmp(name, cards[n], letters) ? 30 : 0;
+	}
+	// One for the VGA beside the same without: GAMEVGA.EXE is as likely as GAME.EXE, and a little more
+	if (pc->card == PC_CARD_VGA && letters > 3 && !strncmp(dot - 3, "VGA", 3)) {
+		char plain[PC_PATH];
+		size_t const before = strlen(own) - strlen(dot) - 3;
+		memcpy(plain, own, before);
+		snprintf(plain + before, sizeof(plain) - before, "%s", dot);
+		int const there = givenFind(pc, plain, (unsigned) strlen(plain));
+		int const as = there >= 0 ? rank(pc, plain) + 1 : 0;
+		value = as > value ? as : value;
+	}
+	// A game's number: GAME6.EXE rather than GAME4.EXE in a folder that ends in 6
+	size_t const top = strlen(pc->top);
+	char const number = top ? pc->top[top - 1] : 0, its = dot > name ? dot[-1] : 0;
+	value += number >= '0' && number <= '9' && its == number && !strchr(name, '~') && (top < 2 || pc->top[top - 2] != '~') ? 5 : 0;
 	return value;
 }
 
