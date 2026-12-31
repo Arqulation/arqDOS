@@ -12,7 +12,7 @@
 
 // One that ends at once; and one that says so and stays: mov ah, 9; mov dx, 109h; int 21h; jmp $
 static uint8_t const ends[] = { 0xcd, 0x20 }, stays[] = { 0xb4, 0x09, 0xba, 0x09, 0x01, 0xcd, 0x21, 0xeb, 0xfe, 'P', 'L', 'A', 'Y', 'S', '$' };
-static const char* const names[] = { "game/GAME.COM", "game/SUB/OTHER.COM", "game/THIRD.COM", "game/READ.ME" };
+static const char* const names[] = { "game/GAME.COM", "game/SUB/OTHER.COM", "game/THIRD.COM", "game/READ.ME", "game/EMPTY/", "game/SUB/" };
 static const char* name(void* from, unsigned n) { return (void) from, names[n]; }
 static int64_t size(void* from, unsigned n) { return (void) from, n == 1 ? (int64_t) sizeof(stays) : (int64_t) sizeof(ends); }
 static bool readFile(void* from, unsigned n, uint32_t at, void* to, uint32_t count) {
@@ -52,11 +52,13 @@ static void power(uint8_t menu) {
 
 int main(void) {
 	enum { UP = 0x48, DOWN = 0x50, ENTER = 0x1c, ESCAPE = 1 };
-	struct PcContent const content = { .count = 4, .name = name, .size = size, .read = readFile };
+	struct PcContent const content = { .count = 6, .name = name, .size = size, .read = readFile };
 	for (unsigned card = 0; card < 2; card++) {
 		CHECK(pcCreate(&pc, 1 << 20) && pcDiskGive(&pc, &content));
 		pc.card = card ? PC_CARD_VGA : PC_CARD_CGA;
 		CHECK(!strcmp(pc.program, "GAME.COM") && pcDiskPrograms(&pc) == 3);
+		struct PcInfo info;
+		CHECK(pcDiskInfo(&pc, pcDiskFind(&pc, "EMPTY"), &info) && info.attributes & PC_DIRECTORY);
 
 		// Without the list, the prompt
 		power(PC_MENU_NEVER);

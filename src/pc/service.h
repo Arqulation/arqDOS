@@ -14,12 +14,14 @@
 enum { PC_SERVICE_PORT = 0xe6, PC_SERVICES = 0xe000, PC_SERVICE_SIZE = 32, PC_SERVICE_WAIT = 24 };
 enum PcServices {
 	PC_BOOT, PC_SHELL, PC_DIVIDE, PC_TIMER, PC_KEYBOARD, PC_VIDEO, PC_EQUIPMENT, PC_MEMORY, PC_DISKS, PC_SERIAL, PC_CASSETTE,
-	PC_KEYS, PC_PRINTER, PC_TIME, PC_DOS_END, PC_DOS, PC_ABSOLUTE, PC_DOS_STAY, PC_FAST_OUT, PC_DOS_BREAK,
-	PC_MULTIPLEX, PC_XMS, PC_MOUSE, PC_MOUSE_IRQ, PC_EMS, PC_ABSOLUTE_WRITE, PC_CD_STRATEGY, PC_CD_INTERRUPT,
+	PC_KEYS, PC_PRINTER, PC_TIME, PC_DOS_END, PC_DOS, PC_XMS, PC_DOS_STAY, PC_FAST_OUT, PC_DOS_BREAK,
+	PC_MULTIPLEX, PC_ABSOLUTE, PC_MOUSE, PC_MOUSE_IRQ, PC_EMS, PC_ABSOLUTE_WRITE, PC_CD_STRATEGY, PC_CD_INTERRUPT,
 	PC_SERVICE_COUNT,
+	// (PC_XMS's address ends in 00: some programs take what they were told of it, still in BL after a call that worked, for an error)
 	PC_CRITICAL = PC_SERVICE_COUNT, PC_NOTHING, PC_NO_IRQ, PC_MOUSE_END, PC_MATHS, PC_ROUTINES,   // (these need nothing of ours)
 };
 
+_Static_assert(!(PC_XMS * PC_SERVICE_SIZE & 0xff), "the address of PC_XMS");
 void pcServiceRom(uint8_t* rom);
 void pcModelRom(struct Pc* pc);                      // what in it depends on the card: a Tandy 1000 says it is one
 // The service whose routine has an instruction ending here, or -1

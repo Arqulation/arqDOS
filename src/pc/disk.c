@@ -293,10 +293,12 @@ bool pcDiskGive(struct Pc* pc, const struct PcContent* content) {
 	for (unsigned n = 0; n < content->count; n++) {
 		const char* const name = content->name(content->from, n);
 		size_t const length = name ? strlen(name) : 0;
-		if (!length || name[length - 1] == '/' || name[length - 1] == '\\') {
+		if (!length) {
 			continue;
 		}
-		int64_t const size = content->size(content->from, n);
+		// (A folder of its own: some programs want one that is empty)
+		bool const folder = name[length - 1] == '/' || name[length - 1] == '\\';
+		int64_t const size = folder ? 0 : content->size(content->from, n);
 		unsigned const before = pc->givenCount;
 		if (size < 0 || size > INT32_MAX) {
 			continue;
