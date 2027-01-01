@@ -57,6 +57,14 @@ int main(void) {
 	is("Name.zip", fourth, 4, PC_80386);            // (only the three largest are read)
 	is("Name (1985).zip", beside, 2, PC_80386);     // a later version of an early game
 	is("Name (1994).zip", beside, 2, PC_80486DX2);
+	// (int 21h; jc to a place in the program, past its end, and in a larger one)
+	static const struct File loader[] = { { "GAME.DAT", 360000, NULL, 0 }, { "game.com", 0x244 + 200, "\xcd\x21\x0f\x82\x10\x01", 40 } };
+	static const struct File outside[] = { { "GAME.COM", 300, "\xcd\x21\x0f\x82\x10\x01", 40 } };
+	static const struct File large[] = { { "GAME.COM", 3000, "\xcd\x21\x0f\x82\x10\x01", 40 } };
+	is("Name (1985).zip", loader, 2, PC_80386);
+	is("Name (1987).zip", loader, 2, PC_80386);
+	is("Name (1985).zip", outside, 1, PC_8088);
+	is("Name (1985).zip", large, 1, PC_8088);
 	is("Name.zip", NULL, 0, PC_80386);
 	printf(wrong ? "%d wrong\n" : "the processor is the one meant, all %d times\n", wrong ? wrong : (int) (sizeof(years) / sizeof(*years)) + 6);
 	return wrong != 0;

@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: GPL-2.0-or-later */
 // A game doesn't say which processor it is for. Its year does, as far as anything can: early games are timed for the 8088, and later ones
 // need more. The dates of the files inside don't help, as archives are often packed again with one date for all. What can be seen in
-// the programs is a DOS extender, which needs an 80386.
+// the programs is a DOS extender, which needs an 80386, and a later loader for an early game, which may need one too.
 
 #include "era.h"
 
@@ -103,6 +103,27 @@ bool eraExtended(const struct PcContent* content) {
 	return found;
 }
 
+bool eraLoader(const struct PcContent* content) {
+	enum { MOST = 2048 };
+	for (unsigned n = 0; n < content->count; n++) {
+		const char* const name = content->name(content->from, n);
+		int64_t const size = name && endsIn(name, ".COM") ? content->size(content->from, n) : 0;
+		uint8_t data[MOST];
+		if (size < 8 || size > MOST || !content->read(content->from, n, 0, data, (uint32_t) size)) {
+			continue;
+		}
+		// An interrupt or a call, and then a jump by what it gave, to somewhere in the program
+		for (int at = 3; at + 4 <= size; at++) {
+			int const to = at + 4 + (int16_t) (data[at + 2] | data[at + 3] << 8);
+			if (data[at] == 0x0f && (data[at + 1] & 0xf0) == 0x80 && to >= 0 && to < size &&
+				((data[at - 2] == 0xcd && (data[at - 1] == 0x21 || data[at - 1] == 0x13)) || data[at - 3] == 0xe8)) {
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
 uint8_t eraProcessor(const char* path, const struct PcContent* content) {
 	int const year = eraYear(path);
 	if (year >= 1992) {
@@ -112,5 +133,5 @@ uint8_t eraProcessor(const char* path, const struct PcContent* content) {
 	if (!year) {
 		return extended ? PC_80486DX2 : PC_80386;
 	}
-	return year >= 1989 || extended ? PC_80386 : year >= 1987 ? PC_80286 : PC_8088;
+	return year >= 1989 || extended || eraLoader(content) ? PC_80386 : year >= 1987 ? PC_80286 : PC_8088;
 }

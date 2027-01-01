@@ -12,6 +12,9 @@
 int eraYear(const char* path);
 // Whether a game's programs have a DOS extender for the 80386
 bool eraExtended(const struct PcContent* content);
+// Whether one of them is a small loader, as made later for games that started from their own floppy, with the 80386's long jumps: an
+// 8088 or 80286 stops at the first
+bool eraLoader(const struct PcContent* content);
 // A PC_... processor
 uint8_t eraProcessor(const char* path, const struct PcContent* content);
 
