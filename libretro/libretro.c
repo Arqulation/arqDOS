@@ -832,7 +832,7 @@ void retro_set_controller_port_device(unsigned port, unsigned device) { (void) p
 void retro_get_system_info(struct retro_system_info* info) {
 	memset(info, 0, sizeof(*info));
 	info->library_name = "arqDOS";
-	info->library_version = "1.0.2";
+	info->library_version = "1.0.3";
 	info->valid_extensions = "zip|7z|exe|com|bat|img|ima|" CDS_KINDS "|" NEC_DISKS;
 	info->need_fullpath = true;    // (a zip can be a CD's size)
 	info->block_extract = true;    // (a zip's files belong together)
