@@ -472,12 +472,20 @@ static inline bool pcEgaWriteSoon(struct Pc* pc, uint32_t address, unsigned n, u
 // One write to the VGA whose time doesn't have to be known, only that it is before anything is due or drawn from there: the clocks it takes, or 0
 static inline unsigned busWriteSoon(uint32_t at, unsigned n, uint32_t data, int32_t left, int32_t rest) {
 	at &= lines;
+	unsigned const took = LOCAL_WRITE * times;
+	left -= (int32_t) took;
+	// (Of the Trio64's own window to its memory, or its pages at A0000h, nothing is drawn before the picture's end)
+	uint32_t whole;
+	if (left > rest && !isVoodoo(at) && pcSvgaAt(on, at, n, &whole)) {
+		memcpy(on->ram + whole, &data, n);
+		pcTouch(on, whole);
+		pcTouch(on, whole + n - 1);
+		return took;
+	}
 	if (!pcIsVideo(at)) {
 		return 0;
 	}
-	unsigned const took = LOCAL_WRITE * times;
 	uint64_t const end = due < ending ? due : ending;
-	left -= (int32_t) took;
 	// (What is left is rounded down, so the time is no later than this makes it)
 	if (!local || left <= rest || (on->quiet < end && (uint64_t) left * clocksTo < (end - on->quiet) * PC_FRACTIONS)) {
 		return 0;
