@@ -189,8 +189,9 @@ Not there: its display, and the MIDI it would send back.
   all the programs comes first, under their folders' names or in one list (Program List View), with the likeliest marked, or the one chosen last, which is kept with the game's changes; a setup isn't kept. The
   Program List option starts the likeliest at once instead and has the list when it ends, or never (tests/menutest.c). On the PC-98 there is no list yet.
   Known games have controller layouts (libretro/layouts.c, tests/layouttest.c), from the Keyb2Joypad Project's data by tools/layouts.py: about
-  half of a large collection's games are known by the names and sizes of their files. Not there yet: the layouts' wheels of further keys, and
-  Pause, F11 and F12, which the 83-key keyboard doesn't have.
+  half of a large collection's games are known by the names and sizes of their files. Not there yet: the layouts' wheels of further keys.
+- **Keyboard:** the XT's 83 keys with the codes they have there, and F11, F12 and Pause of the later ones (tests/keystest.c). The arrows and
+  the other keys apart from the number pad send the pad's codes, without the later keyboards' prefix.
 - **Swapping** from the frontend's disk menu, for CDs, or for drive A when a game has several floppies.
 - Not there: a copy protection on a disk that an image of sectors can't hold, and programs that drive the floppy controller themselves.
 

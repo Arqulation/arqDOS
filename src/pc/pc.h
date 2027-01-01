@@ -268,7 +268,8 @@ void pcPower(struct Pc* pc);
 void pcRunFrame(struct Pc* pc);
 bool pcMenuShown(const struct Pc* pc);   // the list of programs, or the line before it, waits for a key
 bool pcSettingUp(const struct Pc* pc);   // the program that runs is one that sets a game up, by its name
-// A key goes down or up, between frames, by the code the XT's keyboard gives it (1 to 53h)
+// A key goes down or up, between frames, by the code the XT's keyboard gives it (1 to 53h), or one of the later keyboards' keys
+enum { PC_KEY_F11 = 0x54, PC_KEY_F12, PC_KEY_PAUSE };
 void pcKey(struct Pc* pc, uint8_t code, bool down);
 
 // What the mouse did since the last frame: how far it went, about 200 mickeys to an inch, and which of its two buttons are down

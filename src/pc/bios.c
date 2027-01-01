@@ -10,7 +10,7 @@
 
 // --- The ROM
 
-enum { FONT_AT = 0xfa6e, FONT_HIGH = 0xd000, POWER_AT = 0xfff0, EMS_AT = 0x1000, PROTECT_AT = 0x1800 };
+enum { FONT_AT = 0xfa6e, FONT_HIGH = 0xd000, POWER_AT = 0xfff0, EMS_AT = 0x1000, PROTECT_AT = 0x1800, PAUSE_AT = 0x1900 };
 
 static void routine(uint8_t* rom, unsigned n, const uint8_t* code, unsigned size) {
 	uint8_t* const at = rom + PC_SERVICES + n * PC_SERVICE_SIZE;
@@ -29,10 +29,16 @@ void pcServiceRom(uint8_t* rom) {
 		0xe6, PC_SERVICE_PORT, 0xcd, 0x1c,                                   // out; int 1ch
 		0xb0, 0x20, 0xe6, 0x20, 0x5a, 0x58, 0x1f, 0xcf,                      // mov al,20h; out 20h,al; pop dx; pop ax; pop ds; iret
 	};
+	enum { PAUSE_FROM = (PAUSE_AT - (PC_SERVICES + PC_KEYBOARD * PC_SERVICE_SIZE + 14)) & 0xffff };
 	static uint8_t const keyboard[] = {
 		0x50, 0xe4, 0x61, 0x8a, 0xe0, 0xe4, 0x60,                            // push ax; in al,61h; mov ah,al; in al,60h
-		0xe6, PC_SERVICE_PORT, 0x73, 0x02, 0xcd, 0x1b,                       // out; jnc over; int 1bh; over:
+		0xe6, PC_SERVICE_PORT, 0x79, 0x03, 0xe9, PAUSE_FROM & 0xff, PAUSE_FROM >> 8,   // out; jns on; jmp pause; on:
+		0x73, 0x02, 0xcd, 0x1b,                                              // jnc over; int 1bh; over:
 		0xb0, 0x20, 0xe6, 0x20, 0x58, 0xcf,                                  // mov al,20h; out 20h,al; pop ax; iret
+	};
+	static uint8_t const pause[] = {
+		0xb0, 0x20, 0xe6, 0x20, 0xfb, 0x1e, 0xb8, 0x40, 0x00, 0x8e, 0xd8,    // mov al,20h; out 20h,al; sti; push ds; mov ax,40h; mov ds,ax
+		0xf6, 0x06, 0x18, 0x00, 0x08, 0x75, 0xf9, 0x1f, 0x58, 0xcf,          // again: test byte [18h],8; jnz again; pop ds; pop ax; iret
 	};
 	static uint8_t const critical[] = { 0xb0, 0x03, 0xcf };                  // mov al,3 (fail); iret
 	static uint8_t const nothing[] = { 0xcf };
@@ -93,6 +99,7 @@ void pcServiceRom(uint8_t* rom) {
 	routine(rom, PC_XMS, far, sizeof(far));
 	routine(rom, PC_TIMER, timer, sizeof(timer));
 	routine(rom, PC_KEYBOARD, keyboard, sizeof(keyboard));
+	memcpy(rom + PAUSE_AT, pause, sizeof(pause));
 	routine(rom, PC_CRITICAL, critical, sizeof(critical));
 	routine(rom, PC_NOTHING, nothing, sizeof(nothing));
 	routine(rom, PC_NO_IRQ, noIrq, sizeof(noIrq));
@@ -211,6 +218,7 @@ static void boot(struct Pc* pc) {
 	setBda16(pc, 0x1c, 0x1e);
 	setBda16(pc, 0x80, 0x1e);
 	setBda16(pc, 0x82, 0x3e);
+	setBda8(pc, 0x96, 0x10);         // a keyboard with F11 and F12
 	if (pcHasVga(pc)) {
 		setBda8(pc, 0x89, 0x11);     // 400 lines for text
 		setBda8(pc, 0x8a, 0x0b);
@@ -233,6 +241,7 @@ static void boot(struct Pc* pc) {
 
 // --- The keyboard: codes to characters
 
+enum { PAUSED = 8 };                 // (of the second byte of them)
 enum { SHIFT_RIGHT = 1, SHIFT_LEFT = 2, CONTROL = 4, ALT = 8, SCROLL_LOCK = 16, NUM_LOCK = 32, CAPS_LOCK = 64, INSERT = 128 };
 
 static uint8_t const plainKeys[0x3a] = {
@@ -284,6 +293,9 @@ static uint16_t keyWord(uint8_t code, uint8_t flags) {
 	if (code >= 0x3b && code <= 0x44) {
 		return (uint16_t) ((code + (flags & ALT ? 0x2d : flags & CONTROL ? 0x23 : shift ? 0x19 : 0)) << 8);
 	}
+	if (code == 0x57 || code == 0x58) {
+		return (uint16_t) ((code + (flags & ALT ? 0x34 : flags & CONTROL ? 0x32 : shift ? 0x30 : 0x2e)) << 8);
+	}
 	if (code >= 0x47 && code <= 0x53) {
 		static uint8_t const digits[] = "789-456+1230.", controls[13] = { 0x77, 0, 0x84, 0, 0x73, 0, 0x74, 0, 0x75, 0, 0x76, 0, 0 };
 		uint8_t const digit = digits[code - 0x47];
@@ -322,13 +334,13 @@ void pcKeyTaken(struct Pc* pc) {
 	setBda16(pc, 0x1a, next == bda16(pc, 0x82) ? bda16(pc, 0x80) : next);
 }
 
-// The routine has read the code; it's cleared here, and carry asks for INT 1Bh
+// The routine has read the code; it's cleared here. Carry asks for INT 1Bh, and the sign for a wait while the pause is on
 static void keyboard(struct Pc* pc) {
 	uint8_t const code = AL, key = code & 0x7f, lines = AH;
 	bool const down = !(code & 0x80);
 	pcBoardOut(pc, 0x61, lines | 0x80);
 	pcBoardOut(pc, 0x61, lines & 0x7f);
-	pc->m.cpu.flags &= ~(uint32_t) X86_CF;
+	pc->m.cpu.flags &= ~(uint32_t) (X86_CF | X86_SF);
 	uint8_t flags = bda8(pc, 0x17), held = bda8(pc, 0x18);
 	static uint8_t const holds[][2] = { { 0x36, SHIFT_RIGHT }, { 0x2a, SHIFT_LEFT }, { 0x1d, CONTROL }, { 0x38, ALT } };
 	static uint8_t const locks[][2] = { { 0x46, SCROLL_LOCK }, { 0x45, NUM_LOCK }, { 0x3a, CAPS_LOCK }, { 0x52, INSERT } };
@@ -336,6 +348,10 @@ static void keyboard(struct Pc* pc) {
 		if (key == holds[n][0]) {
 			flags = (uint8_t) (down ? flags | holds[n][1] : flags & ~holds[n][1]);
 			setBda8(pc, 0x17, flags);
+			if (holds[n][1] >= CONTROL) {
+				uint8_t const left = holds[n][1] == CONTROL ? 1 : 2;
+				setBda8(pc, 0x18, (uint8_t) (down ? held | left : held & ~left));
+			}
 			// A character typed by its number with Alt held
 			if (key == 0x38 && !down && bda8(pc, 0x19)) {
 				keyStore(pc, bda8(pc, 0x19));
@@ -343,6 +359,18 @@ static void keyboard(struct Pc* pc) {
 			}
 			return;
 		}
+	}
+	// Any other key ends a pause, and is nothing else
+	if (held & PAUSED) {
+		if (down && key != 0x45) {
+			setBda8(pc, 0x18, held & ~PAUSED);
+		}
+		return;
+	}
+	if (key == 0x45 && down && flags & CONTROL) {
+		setBda8(pc, 0x18, held | PAUSED);
+		pc->m.cpu.flags |= X86_SF;
+		return;
 	}
 	if (key == 0x46 && down && flags & CONTROL) {
 		setBda8(pc, 0x71, 0x80);
@@ -386,7 +414,12 @@ static void keyboard(struct Pc* pc) {
 
 static void keys(struct Pc* pc) {
 	uint16_t key;
-	bool const waiting = pcKeyWaiting(pc, &key);
+	bool waiting = pcKeyWaiting(pc, &key);
+	// (The older calls throw F11 and F12 away)
+	while (waiting && AH < 2 && !(key & 0xff) && key >= 0x8500 && key <= 0x8c00) {
+		pcKeyTaken(pc);
+		waiting = pcKeyWaiting(pc, &key);
+	}
 	switch (AH) {
 	case 0x00: case 0x10:
 		if (!waiting) {
@@ -403,6 +436,7 @@ static void keys(struct Pc* pc) {
 		break;
 	case 0x02: AL = bda8(pc, 0x17); break;
 	case 0x05: keyStore(pc, CX); AL = 0; break;
+	case 0x12: AX = (uint16_t) ((bda8(pc, 0x18) & 0x73) << 8 | bda8(pc, 0x17)); break;
 	default: break;
 	}
 }

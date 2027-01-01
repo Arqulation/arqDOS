@@ -704,10 +704,25 @@ static void keyboardLines(struct PcState* m) {
 void pcKey(struct Pc* pc, uint8_t code, bool down) {
 	struct PcKeyboard* const k = &pc->m.keyboard;
 	uint8_t const bit = (uint8_t) (1u << (code & 7));
-	if (!code || code > 0x53 || down == !!(k->down[code >> 3] & bit)) {
+	if (!code || code > PC_KEY_PAUSE || down == !!(k->down[code >> 3] & bit)) {
 		return;
 	}
 	k->down[code >> 3] ^= bit;
+	if (code == PC_KEY_PAUSE) {
+		// It sends all it has as it goes down, and never comes again: Ctrl and Num Lock, or Scroll Lock while Ctrl is held
+		static uint8_t const pause[] = { 0xe1, 0x1d, 0x45, 0xe1, 0x9d, 0xc5 }, stop[] = { 0xe0, 0x46, 0xe0, 0xc6 };
+		bool const control = k->down[0x1d >> 3] >> (0x1d & 7) & 1;
+		for (unsigned n = 0; down && n < (control ? sizeof(stop) : sizeof(pause)); n++) {
+			keyboardQueue(k, control ? stop[n] : pause[n]);
+		}
+		if (down) {
+			k->key = 0;
+			k->repeat = 0;
+		}
+		keyboardSend(&pc->m, pc->m.clock);
+		return;
+	}
+	code = code == PC_KEY_F11 ? 0x57 : code == PC_KEY_F12 ? 0x58 : code;
 	keyboardQueue(k, down ? code : code | 0x80);
 	if (down) {
 		k->key = code;
@@ -1192,13 +1207,13 @@ void pcBoardLoaded(struct Pc* pc) {
 	if (k->due && (!k->count || k->due > m->clock + SELF_TEST_TIME)) {
 		k->due = 0;
 	}
-	k->key = k->key <= 0x53 ? k->key : 0;
+	k->key = k->key <= 0x58 ? k->key : 0;
 	if (!k->key || k->repeat > m->clock + REPEAT_FIRST || k->repeat + REPEAT_NEXT < m->clock) {
 		k->key = 0;
 		k->repeat = 0;
 	}
 	k->down[0] &= 0xfe;
-	k->down[10] &= 0x0f;
+	k->down[10] &= 0x7f;
 	// (The PC's page registers have four bits, the PC AT's eight)
 	for (int n = 0; m->processor == PC_8088 && n < 4; n++) {
 		m->pages[n] &= 15;

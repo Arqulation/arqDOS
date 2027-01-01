@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: GPL-2.0-or-later */
 
 // A program's own keyboard interrupt that only reads port 60h: that is all an AT needs to send the next code. In the PC the first one stays
-// until port 61h clears it, so no other comes.
+// until port 61h clears it, so no other comes. Then the later keyboards' keys: F11, F12 and Pause.
 
 #include "pc/pc.h"
 
@@ -71,8 +71,84 @@ static bool says(uint8_t processor, const char* what) {
 	return yes;
 }
 
+// Counts in 40h:F0h: mov ax,40h; mov ds,ax; again: inc word [0f0h]; jmp again
+static uint8_t const counts[] = { 0xb8, 0x40, 0x00, 0x8e, 0xd8, 0xff, 0x06, 0xf0, 0x00, 0xeb, 0xfa };
+// Takes a key by INT 16h's older call, then one by the newer: mov ax,40h; mov ds,ax; xor ax,ax; int 16h; mov [0f0h],ax; mov ah,10h; int 16h; mov [0f2h],ax; jmp $
+static uint8_t const takes[] = {
+	0xb8, 0x40, 0x00, 0x8e, 0xd8, 0x31, 0xc0, 0xcd, 0x16, 0xa3, 0xf0, 0x00, 0xb4, 0x10, 0xcd, 0x16, 0xa3, 0xf2, 0x00, 0xeb, 0xfe,
+};
+static struct Pc pc;
+static const uint8_t* code;
+static int64_t codeSize(void* from, unsigned n) { return (void) from, (void) n, code == counts ? sizeof(counts) : sizeof(takes); }
+static bool codeRead(void* from, unsigned n, uint32_t at, void* to, uint32_t count) {
+	(void) from, (void) n;
+	memcpy(to, code + at, count);
+	return true;
+}
+static void frames(unsigned n) {
+	while (n--) {
+		pcRunFrame(&pc);
+	}
+}
+static void tap(uint8_t key) {
+	pcKey(&pc, key, true);
+	frames(4);
+	pcKey(&pc, key, false);
+	frames(4);
+}
+static unsigned data(unsigned at) { return pcRead8(&pc, 0x400 + at) | (unsigned) pcRead8(&pc, 0x401 + at) << 8; }
+static bool start(uint8_t processor, const uint8_t* what) {
+	struct PcContent const content = { .count = 1, .name = name, .size = codeSize, .read = codeRead };
+	code = what;
+	if (!pcCreate(&pc, 1 << 24) || !pcDiskGive(&pc, &content)) {
+		return false;
+	}
+	pc.processor = processor;
+	pc.card = PC_CARD_CGA;
+	pcPower(&pc);
+	frames(60);
+	return true;
+}
+static bool goesOn(void) {
+	unsigned const from = data(0xf0);
+	frames(5);
+	return data(0xf0) != from;
+}
+
+static bool later(uint8_t processor) {
+	bool good = start(processor, counts) && goesOn();
+	// The program stands still and the clock goes on, until a key that is nothing else
+	tap(PC_KEY_PAUSE);
+	unsigned const ticks = data(0x6c);
+	good = good && !goesOn() && !goesOn() && !(data(0x17) & 0x24);
+	frames(20);
+	good = good && data(0x6c) != ticks && !goesOn();
+	tap(PC_KEY_PAUSE);
+	good = good && !goesOn();
+	tap(0x1e);
+	good = good && goesOn() && data(0x1a) == data(0x1c);
+	// Held with Ctrl it's Break
+	pcKey(&pc, 0x1d, true);
+	frames(2);
+	tap(PC_KEY_PAUSE);
+	pcKey(&pc, 0x1d, false);
+	frames(4);
+	good = good && data(0x71) & 0x80;
+	pcDestroy(&pc);
+
+	good = start(processor, takes) && good;
+	tap(PC_KEY_F11);
+	tap(0x1e);
+	tap(PC_KEY_F12);
+	good = good && data(0xf0) == 0x1e61 && data(0xf2) == 0x8600;
+	pcDestroy(&pc);
+	return good;
+}
+
 int main(void) {
-	bool const at = says(PC_80286, "four codes") && says(PC_80386, "four codes") && says(PC_80486, "four codes"), pc = !says(PC_8088, "four codes");
-	printf("keystest: the AT's keyboard %s, the PC's %s\n", at ? "works" : "FAILED", pc ? "waits" : "FAILED");
-	return !at || !pc;
+	bool const f = later(PC_8088) && later(PC_80286) && later(PC_80386) && later(PC_80486);
+	printf("keystest: Pause, F11 and F12 %s\n", f ? "work" : "FAILED");
+	bool const at = says(PC_80286, "four codes") && says(PC_80386, "four codes") && says(PC_80486, "four codes"), xt = !says(PC_8088, "four codes");
+	printf("keystest: the AT's keyboard %s, the PC's %s\n", at ? "works" : "FAILED", xt ? "waits" : "FAILED");
+	return !at || !xt || !f;
 }

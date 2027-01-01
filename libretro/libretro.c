@@ -135,7 +135,7 @@ static const struct KeysHeld heldKeys[] = {
 	{ RETROK_KP4, PAD_4, -1 }, { RETROK_KP5, 0x4c, -1 }, { RETROK_RIGHT, 0x4d, -1 }, { RETROK_KP6, PAD_6, -1 }, { RETROK_KP_PLUS, 0x4e, -1 },
 	{ RETROK_END, 0x4f, -1 }, { RETROK_KP1, PAD_1, -1 }, { RETROK_DOWN, 0x50, -1 }, { RETROK_KP2, PAD_2, -1 }, { RETROK_PAGEDOWN, 0x51, -1 },
 	{ RETROK_KP3, PAD_3, -1 }, { RETROK_INSERT, 0x52, -1 }, { RETROK_KP0, PAD_0, -1 }, { RETROK_DELETE, 0x53, -1 },
-	{ RETROK_KP_PERIOD, PAD_POINT, -1 }, { RETROK_UNKNOWN, 0, 0 },
+	{ RETROK_KP_PERIOD, PAD_POINT, -1 }, { RETROK_F11, KEY_F11, -1 }, { RETROK_F12, KEY_F12, -1 }, { RETROK_PAUSE, KEY_PAUSE, -1 }, { RETROK_UNKNOWN, 0, 0 },
 };
 static uint8_t pressed[KEY_CODES];
 
@@ -146,7 +146,7 @@ static const struct KeysName keyNames[] = {
 	{ "Right", 0x4d }, { "Home", 0x47 }, { "End", 0x4f }, { "Page Up", 0x49 }, { "Page Down", 0x51 }, { "Insert", 0x52 },
 	{ "Delete", 0x53 }, { "Keypad 5", 0x4c }, { "Keypad -", 0x4a }, { "Keypad +", 0x4e }, { "Keypad *", 0x37 },
 	{ "F1", 0x3b }, { "F2", 0x3c }, { "F3", 0x3d }, { "F4", 0x3e }, { "F5", 0x3f }, { "F6", 0x40 }, { "F7", 0x41 },
-	{ "F8", 0x42 }, { "F9", 0x43 }, { "F10", 0x44 }, { "1", 0x02 }, { "2", 0x03 }, { "3", 0x04 }, { "4", 0x05 },
+	{ "F8", 0x42 }, { "F9", 0x43 }, { "F10", 0x44 }, { "F11", KEY_F11 }, { "F12", KEY_F12 }, { "Pause", KEY_PAUSE }, { "1", 0x02 }, { "2", 0x03 }, { "3", 0x04 }, { "4", 0x05 },
 	{ "5", 0x06 }, { "6", 0x07 }, { "7", 0x08 }, { "8", 0x09 }, { "9", 0x0a }, { "0", 0x0b }, { "A", 0x1e },
 	{ "B", 0x30 }, { "C", 0x2e }, { "D", 0x20 }, { "E", 0x12 }, { "F", 0x21 }, { "G", 0x22 }, { "H", 0x23 },
 	{ "I", 0x17 }, { "J", 0x24 }, { "K", 0x25 }, { "L", 0x26 }, { "M", 0x32 }, { "N", 0x31 }, { "O", 0x18 },
@@ -203,6 +203,7 @@ static const struct OskKey numberKeys[] = {
 	{ "1", 2, 0, 2, 0, PAD_1 }, { "2", 2, 2, 2, 0, PAD_2 }, { "3", 2, 4, 2, 0, PAD_3 }, { "*", 2, 6, 2, 0, 0x37 },
 	{ "0", 3, 0, 4, 0, PAD_0 }, { ".", 3, 4, 2, 0, PAD_POINT }, { "PGUP", 0, 9, 5, 0, 0x49 }, { "PGDN", 1, 9, 5, 0, 0x51 },
 	{ "NUM", 2, 9, 5, 0, 0x45 }, { "SCRL", 3, 9, 5, 0, 0x46 }, { "BS", 4, 0, 6, 0, 0x0e }, { "RETURN", 4, 6, 8, 0, 0x1c },
+	{ "F11", 5, 0, 4, 0, KEY_F11 }, { "F12", 5, 4, 4, 0, KEY_F12 }, { "PAUSE", 5, 8, 6, 0, KEY_PAUSE },
 };
 static const struct OskPage keyboardPage = { "KEYBOARD", keyboardKeys, sizeof(keyboardKeys) / sizeof(*keyboardKeys), "BS", "RETURN" };
 static const struct OskPage necKeyboardPage = { "KEYBOARD", necKeyboardKeys, sizeof(necKeyboardKeys) / sizeof(*necKeyboardKeys), "BS", "RETURN" };
@@ -211,6 +212,8 @@ static const struct OskKey necKeys[] = {
 	{ "STOP", 2, 0, 5, 0, 0x46 }, { "HELP", 2, 5, 5, 0, 0x4f }, { "BS", 3, 0, 5, 0, 0x0e }, { "RETURN", 3, 5, 5, 0, 0x1c },
 };
 static const struct OskPage necPage = { "PC-98", necKeys, sizeof(necKeys) / sizeof(*necKeys), "BS", "RETURN" };
+// (The PC-98 has none of the last three)
+static const struct OskPage necNumberPage = { "NUMBER PAD", numberKeys, sizeof(numberKeys) / sizeof(*numberKeys) - 3, "BS", "RETURN" };
 static const struct OskPage numberPage = { "NUMBER PAD", numberKeys, sizeof(numberKeys) / sizeof(*numberKeys), "BS", "RETURN" };
 
 static struct retro_core_option_v2_category categories[] = {
@@ -510,7 +513,7 @@ static void readInputOptions(void) {
 	bool const wanted = !environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &osk) || !osk.value || strcmp(osk.value, "disabled");
 	struct retro_variable stick = { "arq_dos_joystick", NULL };
 	joystick = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &stick) && stick.value && !strcmp(stick.value, "enabled");
-	static const struct OskPage *const pages[] = { &keyboardPage, &numberPage }, *const necPages[] = { &necKeyboardPage, &numberPage, &necPage };
+	static const struct OskPage *const pages[] = { &keyboardPage, &numberPage }, *const necPages[] = { &necKeyboardPage, &necNumberPage, &necPage };
 	oskUse(nec ? necPages : pages, !wanted ? 0 : nec ? 3 : 2);
 	struct retro_variable thumbs = { "arq_dos_osk_thumbs", NULL };
 	oskPadThumbs(environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &thumbs) && thumbs.value && !strcmp(thumbs.value, "buttons"));

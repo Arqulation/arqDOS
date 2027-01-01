@@ -4,7 +4,7 @@
 # Makes libretro/layouts.inc of the Keyb2Joypad Project's controller layouts, as DOSBox Pure has them (keyb2joypad.yml):
 #   python3 tools/layouts.py keyb2joypad.yml > libretro/layouts.inc
 # A program is known by a hash of its file's name and size, so no game is named here, and a label that names one is left out.
-# What the PC's 83-key keyboard doesn't have (Pause, F11, F12) is left out too, and so are the wheels, which the core has none of.
+# Alt+Pause is left out too: it is DOSBox's own pause and not the game's. So are the wheels, which the core has none of.
 
 import re
 import sys
@@ -23,7 +23,7 @@ for first, row in ((0x02, '1234567890'), (0x10, 'qwertyuiop'), (0x1e, 'asdfghjkl
 # (codes.h)
 NAMED = {
 	'mouse_left_click': 'MOUSE_LEFT', 'mouse_right_click': 'MOUSE_RIGHT', 'joy_up': 'STICK_UP', 'joy_down': 'STICK_DOWN', 'joy_left': 'STICK_LEFT',
-	'joy_right': 'STICK_RIGHT', 'joy_button1': 'STICK_1', 'joy_button2': 'STICK_2',
+	'F11': 'KEY_F11', 'F12': 'KEY_F12', 'PAUSE': 'KEY_PAUSE', 'joy_right': 'STICK_RIGHT', 'joy_button1': 'STICK_1', 'joy_button2': 'STICK_2',
 }
 # (libretro's numbers for the buttons, then the sticks: layouts.h)
 CONTROLS = ['b', 'y', 'select', 'start', 'up', 'down', 'left', 'right', 'a', 'x', 'l', 'r', 'l2', 'r2', 'l3', 'r3',
@@ -58,7 +58,7 @@ for line in open(sys.argv[1], encoding='utf-8'):
 	elif field.startswith('input_pad_'):
 		keys, _, label = value.partition(' ')
 		keys = [KEYS.get(key) or NAMED.get(key) for key in keys.split('+')]
-		if all(keys):
+		if all(keys) and not ('KEY_PAUSE' in keys and KEYS['LEFTALT'] in keys):
 			games[-1]['binds'].append((CONTROLS.index(field[10:]), tuple(keys), label))
 
 # (A word that a label has from its own game's title is no name if other games' labels have it too, as "Fire")
