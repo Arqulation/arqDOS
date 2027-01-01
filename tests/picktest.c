@@ -26,13 +26,19 @@ static const char* const sets[][7] = {
 	// (A batch file's text is its first line, GONE, and that isn't there; or it is)
 	{ "CHASE.COM", "CHASE/A.BAT", "CHASE/CHASE.COM", "CHASE/CHASE.BAT" },
 	{ "CHASE.BAT", "CHASE/A.BAT", "CHASE/GONE.COM", "CHASE/CHASE.BAT" },
+	// (By the title, "The Yellow Lanterns (1990).zip", and a batch file that starts what is called so, or doesn't)
+	{ "LANTERNS.COM", "YL/PART.EXE", "YL/LANTERNS.COM", "YL/START.EXE" },
+	{ "YELLOW.EXE", "YL/GO.BAT", "YL/START.EXE", "YL/YELLOW.EXE" },
+	{ "GO.BAT", "YELL/GO.BAT", "YELL/START.EXE", "YELL/YELLOW.EXE" },
 };
 static const char* name(void* from, unsigned n) { return (*(const char* const(*)[7]) from)[n + 1]; }
 static int64_t size(void* from, unsigned n) { return (void) from, (void) n, 1000; }
 static bool readFile(void* from, unsigned n, uint32_t at, void* to, uint32_t count) {
-	(void) n, (void) at;
+	(void) at;
+	const char* const first = name(from, 0);
+	const char* const text = !strncmp(first, "CHASE", 5) ? "@echo off\r\ngone x\r\n" : !strcmp(name(from, n), "YELL/GO.BAT") ? "sound\r\n@yellow /2\r\n" : "";
 	memset(to, 0, count);
-	memcpy(to, strncmp(name(from, 0), "CHASE", 5) ? "" : "@echo off\r\ngone x\r\n", strncmp(name(from, 0), "CHASE", 5) ? 0 : 19);
+	memcpy(to, text, strlen(text) < count ? strlen(text) : count);
 	return true;
 }
 
@@ -44,7 +50,7 @@ int main(void) {
 	}
 	pc.card = PC_CARD_VGA;
 	for (unsigned n = 0; n < count; n++) {
-		struct PcContent content = { .from = (void*) &sets[n], .name = name, .size = size, .read = readFile };
+		struct PcContent content = { .from = (void*) &sets[n], .name = name, .size = size, .read = readFile, .title = "/games/The Yellow Lanterns (1990).zip" };
 		while (content.count < 6 && sets[n][content.count + 1]) {
 			content.count++;
 		}

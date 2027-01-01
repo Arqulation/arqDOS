@@ -905,7 +905,7 @@ bool retro_load_game(const struct retro_game_info* game) {
 		struct retro_message const message = { said, 6 * 60 };
 		environ_cb(RETRO_ENVIRONMENT_SET_MESSAGE, (void*) &message);
 	}
-	struct PcContent const content = { .count = memberCount, .name = memberName, .size = memberSize, .read = memberRead };
+	struct PcContent const content = { .count = memberCount, .name = memberName, .size = memberSize, .read = memberRead, .title = path };
 	suits = eraProcessor(path, &content);
 	// (The memory is in the save states, whose size may not change while the game is open)
 	bool ready = pcCreate(&pc, chosenMemory()) && pcVoodoo(&pc, wantsVoodoo());

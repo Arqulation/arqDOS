@@ -206,6 +206,7 @@ struct Pc {
 	uint8_t rom[PC_ROM_SIZE];        // in no state
 	uint8_t cardRom[PC_CARD_ROM_SIZE];
 	// The host's side, in no state
+	char title[128];                 // the game's, as its file is called
 	struct PcContent content;        // the player's files, and what they're called on drive C
 	struct PcGiven* given;
 	uint32_t* programs;              // the numbers in given of all that can be started, the likeliest first

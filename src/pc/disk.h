@@ -30,6 +30,7 @@ struct PcContent {
 	bool (*read)(void* from, unsigned file, uint32_t at, void* to, uint32_t size);
 	void* from;
 	const char* program;             // what to start, by its name in the zip; NULL picks one
+	const char* title;               // the file they came in, whose name tells the likeliest program; NULL for none
 };
 
 // (file: its number in PcContent, or on the CD its first sector)

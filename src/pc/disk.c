@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: GPL-2.0-or-later */
 #include "pc.h"
 
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -162,6 +163,56 @@ static bool give(struct Pc* pc, const char* name, uint32_t file, uint32_t size) 
 }
 
 // What is likely a game's program: near the root, named like its folder or the files beside it, not a tool
+// Whether a program is called as a word of the game's title, or as much of one as DOS has room for
+static bool inTitle(const char* title, const char* name, size_t length) {
+	while (length > 3 && *title) {
+		size_t word = 0, same = 0;
+		while (isalnum((unsigned char) title[word])) {
+			word++;
+		}
+		while (same < length && same < word && toupper((unsigned char) title[same]) == name[same]) {
+			same++;
+		}
+		if (same == length && (word == length || length == 8)) {
+			return true;
+		}
+		title += word ? word : 1;
+	}
+	return false;
+}
+
+// Whether a batch file starts a program beside it that is called so: it has what that is to be told, or what goes before it
+static bool startsTitle(const struct Pc* pc, const char* path) {
+	char text[2049], beside[PC_PATH];
+	int const file = pcOnCd(path) ? -1 : givenFind(pc, path, (unsigned) strlen(path));
+	uint32_t const size = file < 0 ? 0 : pc->given[file].size < sizeof(text) - 1 ? pc->given[file].size : (uint32_t) sizeof(text) - 1;
+	if (!pc->title[0] || !size || !pc->content.read(pc->content.from, pc->given[file].file, 0, text, size)) {
+		return false;
+	}
+	text[size] = 0;
+	const char* const slash = strrchr(path, '\\');
+	size_t const folder = slash ? (size_t) (slash + 1 - path) : 0;
+	for (const char* line = text; *line; line += strcspn(line, "\r\n"), line += strspn(line, "\r\n")) {
+		line += strspn(line, " \t@");
+		line += !strncasecmp(line, "call ", 5) ? 5 : !strncasecmp(line, "loadfix ", 8) ? 8 : 0;
+		size_t length = 0;
+		char name[9];
+		for (; isalnum((unsigned char) line[length]) && length < 8; length++) {
+			name[length] = (char) toupper((unsigned char) line[length]);
+		}
+		if (!inTitle(pc->title, name, length) || folder + length + 4 >= sizeof(beside)) {
+			continue;
+		}
+		for (unsigned n = 0; n < 2; n++) {
+			snprintf(beside, sizeof(beside), "%.*s%.*s.%s", (int) folder, path, (int) length, name, n ? "COM" : "EXE");
+			if (givenFind(pc, beside, (unsigned) strlen(beside)) >= 0) {
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
 static int rank(const struct Pc* pc, const char* path) {
 	static const char* const tools[] = { "SETUP", "INSTALL", "CONFIG", "SETSOUND", "SOUND", "README", "UNINST", "CATALOG", "ORDER",
 		"HELPME", "VIEW", "DOS4GW", "CWSDPMI", "LOADFIX", "UNIVBE", "PKUNZIP", "INST",
@@ -217,6 +268,8 @@ static int rank(const struct Pc* pc, const char* path) {
 	for (unsigned n = 0; n < sizeof(papers) / sizeof(*papers); n++) {
 		value -= letters == strlen(papers[n]) && !strncmp(name, papers[n], letters) ? 30 : 0;
 	}
+	bool const forCard = letters > 3 && (!strncmp(dot - 3, "CGA", 3) || !strncmp(dot - 3, "EGA", 3));
+	value += inTitle(pc->title, name, letters) || (!strcmp(dot, ".BAT") && !forCard && startsTitle(pc, own)) ? 20 : 0;
 	// A batch file for another card than this one's
 	static const char* const cards[] = { "CGA", "EGA", "TANDY", "PCJR", "HERCULES" };
 	for (unsigned n = 0; n < sizeof(cards) / sizeof(*cards); n++) {
@@ -286,6 +339,11 @@ static size_t topOf(const struct PcContent* content) {
 }
 
 bool pcDiskGive(struct Pc* pc, const struct PcContent* content) {
+	const char* title = content->title ? content->title : "";
+	for (const char* p = title; *p; p++) {
+		title = *p == '/' || *p == '\\' ? p + 1 : title;
+	}
+	snprintf(pc->title, sizeof(pc->title), "%s", title);
 	pcDiskForget(pc);
 	pc->content = *content;
 	size_t const top = topOf(content);
@@ -318,7 +376,7 @@ bool pcDiskGive(struct Pc* pc, const struct PcContent* content) {
 			memcpy(pc->program, g->path, sizeof(pc->program));
 		}
 	}
-	pc->content.program = NULL;      // (it needn't live on)
+	pc->content.program = pc->content.title = NULL;   // (they needn't live on)
 	pc->givenOwn = pc->givenCount;
 	pcDiskChoose(pc);
 	return true;
