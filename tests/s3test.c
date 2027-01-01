@@ -348,7 +348,10 @@ int main(void) {
 	video(3, 0, 0, 0);
 	CHECK(crtcIs(0x35) == 0 && crtcIs(0x31) == 0);
 	// The modes with planes
-	for (unsigned n = PC_SVGA_MODES - 2; n <= PC_SVGA_MODES; n++) {
+	for (unsigned n = 1; n <= PC_SVGA_MODES; n++) {
+		if (pcSvgaModes[n].bits != 4) {
+			continue;
+		}
 		struct PcSvgaMode const* const mode = &pcSvgaModes[n];
 		video(0x4f02, mode->number, 0, 0);
 		CHECK(AX == 0x4f && pcSvgaMode(pc) == n);

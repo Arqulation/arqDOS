@@ -134,7 +134,7 @@ block starts, so it has the same clocks. Not there: system management mode, I/O 
    that refuse to start with it. Programs start at 20 KB, as with a DOS loaded high. DPMI waits: the programs looked at that need it bring a host of their own.)
 4. VGA, by its registers: unchained modes, split screen, panning, palette changes in the frame. (Done; games of 1990 to 1996 reach
    play on it, others stop for a sound card.)
-5. VESA modes. (Done, `src/pc/vesa.c`: version 2.0 of its BIOS, with the window, all of the memory at E0000000h, and the code for protected mode.
+5. VESA modes. (Done, `src/pc/vesa.c`: with 320x240 in 8 to 32 bits too; version 2.0 of its BIOS, with the window, all of the memory at E0000000h, and the code for protected mode.
    17 modes from 320x200 to 1280x1024 in 256, 32K, 64K or 16M colours, in 2 MB of memory that a PC with 8 MB or more has. A test program
    draws in each of them both ways and every dot is compared. A picture is taken whole as its sync begins. Since the S3 (7.1) the
    16-colour modes 102h, 104h and 106h are there too, and the card's state can be kept. Not there: large text modes.)

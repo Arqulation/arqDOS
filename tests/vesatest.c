@@ -138,14 +138,18 @@ int main(void) {
 	pcPower(&pc);
 	uint8_t* const state = malloc(pcStateSize(&pc));
 	unsigned failures = 0;
-	for (unsigned n = 0; n < 2 * PACKED && failures < 3; n++) {
-		struct PcSvgaMode const* const mode = &pcSvgaModes[1 + n / 2];
+	for (unsigned n = 0, of = 1; n < 2 * PACKED && failures < 3; n++) {
+		of += n && !(n & 1);
+		while (pcSvgaModes[of].bits == 4) {
+			of++;
+		}
+		struct PcSvgaMode const* const mode = &pcSvgaModes[of];
 		linear = n & 1;
 		unsigned wrong = 1;
 		for (unsigned frame = 0; frame < 200 && wrong; frame++) {
 			pcRunFrame(&pc);
 			// (The picture is only looked at when its start and one dot are right)
-			if (pcSvgaMode(&pc) == 1 + n / 2 && (pc.m.ega.s3.crtc[0x58 - S3_VGA] >> 4 & 1) == linear && pc.m.ega.svga && pc.m.ega.start && !(frame % 4)) {
+			if (pcSvgaMode(&pc) == of && (pc.m.ega.s3.crtc[0x58 - S3_VGA] >> 4 & 1) == linear && pc.m.ega.svga && pc.m.ega.start && !(frame % 4)) {
 				wrong = differing(mode);
 			}
 		}

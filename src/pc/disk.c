@@ -252,6 +252,7 @@ static int rank(const struct Pc* pc, const char* path) {
 		value -= !strncmp(name, tools[n], strlen(tools[n])) ? 50 : 0;
 	}
 	value -= strstr(name, "EDIT") ? 50 : 0;   // (a game's editor)
+	value -= !strcmp(name, "MRESET.COM") || !strncmp(name, "MOUSE.", 6) ? 130 : 0;   // (the mouse's own)
 	value -= dot - name > 3 && (!strncmp(dot - 3, "FIX", 3) || !strncmp(dot - 3, "CRK", 3)) ? 130 : 0;   // (run once, and even beside the folder of the game)
 	if (slash) {
 		const char* folder = slash;
@@ -435,7 +436,8 @@ bool pcDiskSetsUp(const char* path) {
 	}
 	return is;
 }
-// A batch file that starts nothing there is: what it was made for, a menu or another card's driver, has been left out
+// A batch file that starts nothing there is: what it was made for, a menu or another card's driver, has been left out, or it only
+// sets what programs look for
 static bool startsNothing(struct Pc* pc, const struct PcGiven* g) {
 	const char* const dot = strrchr(g->path, '.');
 	if (!dot || strcmp(dot, ".BAT") || !g->size) {
@@ -443,7 +445,7 @@ static bool startsNothing(struct Pc* pc, const struct PcGiven* g) {
 	}
 	char text[1025] = "";
 	readGiven(pc, g, 0, (uint8_t*) text, g->size < 1024 ? g->size : 1024);
-	unsigned missing = 0;
+	unsigned missing = 0, sets = 0, others = 0;
 	for (char* line = strtok(text, "\r\n\x1a"); line; line = strtok(NULL, "\r\n\x1a")) {
 		line += strspn(line, " \t@");
 		size_t const length = strcspn(line, " \t/,;=<>|");
@@ -456,6 +458,13 @@ static bool startsNothing(struct Pc* pc, const struct PcGiven* g) {
 			known = strlen(own[n]) == length && !strncasecmp(line, own[n], length);
 		}
 		if (known) {
+			static const char* const quiet[] = { "REM", "ECHO", "ECHO.", "CLS", "SET", "PATH", "PROMPT", "PAUSE", "VER" };
+			bool is = !length || *line == ':';
+			for (unsigned n = 0; n < sizeof(quiet) / sizeof(*quiet) && !is; n++) {
+				is = strlen(quiet[n]) == length && !strncasecmp(line, quiet[n], length);
+			}
+			sets += length == 3 && !strncasecmp(line, "SET", 3);
+			others += !is;
 			continue;
 		}
 		// (In any folder: it may go to another first)
@@ -470,7 +479,7 @@ static bool startsNothing(struct Pc* pc, const struct PcGiven* g) {
 		}
 		missing++;
 	}
-	return missing != 0;
+	return missing != 0 || (sets && !others);
 }
 // Neither can be what is wanted
 static bool isNone(struct Pc* pc, const struct PcGiven* g) { return isForWindows(pc, g) || startsNothing(pc, g); }

@@ -48,7 +48,7 @@ _Static_assert(sizeof(struct PcEga) == 1232, "struct PcEga has no padding");
 struct Pc;
 // The VESA BIOS's modes, with their timing: the clock's two registers, 0 the VGA's of 25.175 MHz, then in dots and lines
 struct PcSvgaMode { uint16_t number, width, height; uint8_t bits, twice; uint8_t clock[2]; uint16_t across, down, sync; };
-enum { PC_SVGA_MODES = 20 };
+enum { PC_SVGA_MODES = 24 };
 extern struct PcSvgaMode const pcSvgaModes[PC_SVGA_MODES + 1];
 unsigned pcSvgaMode(const struct Pc* pc);   // which it is in, 0 none
 void pcVesaLeave(struct Pc* pc);         // for one of the VGA's

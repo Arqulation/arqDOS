@@ -10,7 +10,7 @@
 
 enum { CARD = PC_CARD_ROM >> 4, MODES_AT = 0x2a00, NAME_AT = 0x2a80, WINDOW_AT = 0x2ac0, WAIT_AT = 0x2ad0, TABLE_AT = 0x2b00 };
 
-// At 60 pictures a second or, with up to 400 lines, 70. (153h, 320x200 with a memory all in one, is a number of our own)
+// At 60 pictures a second or, with up to 400 lines, 70. (153h to 157h, 320x200 with a memory all in one and 320x240, are numbers of our own)
 struct PcSvgaMode const pcSvgaModes[PC_SVGA_MODES + 1] = {
 	{ 0 },
 	{ 0x100, 640, 400, 8, 0, { 0 }, 800, 449, 412 },
@@ -33,6 +33,11 @@ struct PcSvgaMode const pcSvgaModes[PC_SVGA_MODES + 1] = {
 	{ 0x102, 800, 600, 4, 0, { 0x49, 121 }, 1056, 628, 601 },
 	{ 0x104, 1024, 768, 4, 0, { 0x44, 107 }, 1344, 806, 771 },
 	{ 0x106, 1280, 1024, 4, 0, { 0x26, 119 }, 1688, 1066, 1025 },
+	// (Save states have a mode's place here: new ones come last)
+	{ 0x154, 320, 240, 8, 1, { 0 }, 800, 525, 490 },
+	{ 0x155, 320, 240, 15, 1, { 0 }, 800, 525, 490 },
+	{ 0x156, 320, 240, 16, 1, { 0 }, 800, 525, 490 },
+	{ 0x157, 320, 240, 32, 1, { 0 }, 800, 525, 490 },
 };
 
 // (tools/vesa.asm)
