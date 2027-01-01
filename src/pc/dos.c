@@ -1007,7 +1007,7 @@ static uint32_t look(struct Pc* pc, const char* directory, const char pattern[11
 			memcpy(name, f ? f->label : "", f ? sizeof(f->label) : 1);
 			from = from || !name[0];
 		}
-		*info = (struct PcInfo) { name, 0, PC_DISK_DATE, 0, 8 };
+		*info = (struct PcInfo) { name, 0, 0, 0, 8 };   // (the name has no date)
 		return from ? 0 : 0xffff;
 	}
 	size_t const length = strlen(directory);

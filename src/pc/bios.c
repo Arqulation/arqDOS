@@ -47,6 +47,7 @@ void pcServiceRom(uint8_t* rom) {
 	static uint8_t const maths[] = { 0x50, 0x30, 0xc0, 0xe6, 0xf0, 0x58, 0xcd, 0x02, 0xcf };   // push ax; xor al,al; out f0h,al; pop ax; int 2; iret
 	static uint8_t const noIrq[] = { 0x50, 0xb0, 0x20, 0xe6, 0x20, 0x58, 0xcf };
 	memset(rom, 0xff, PC_ROM_SIZE);
+	memset(rom, 0, 256);             // (what those games compare of the BIOS, where theirs has nothing either)
 	for (unsigned n = 0; n < PC_SERVICE_COUNT; n++) {
 		routine(rom, n, plain, sizeof(plain));
 	}
@@ -169,6 +170,20 @@ static bool resume(struct Pc* pc) {
 	return true;
 }
 
+// What INT 11h says is there. Some games remember the word from when they were set up and won't start on a PC that has another, and
+// most of those that are about were set up where it has two serial and three printer ports, a game port with the sound card, and
+// floppy drives only while there are disks. (The ports themselves aren't here, and the BIOS's data has no addresses for them)
+enum { TWO_DRIVES = 0x41 };
+static uint16_t equipment(const struct Pc* pc) {
+	if (pc->m.processor == PC_8088) {
+		return 0x6d;                 // two drives, all of the board's memory, an 80-column colour display
+	}
+	return (uint16_t) (0xc424 | (pc->m.processor >= PC_80486 ? 2 : 0) | (pc->m.sound.card >= PC_SOUND_SB2 ? 0x1000 : 0));
+}
+static uint16_t drivesNow(const struct Pc* pc) {
+	return pc->m.floppies.boots || pcFloppySize(pc, 0) || pcFloppySize(pc, 1) ? TWO_DRIVES : 0;
+}
+
 static void boot(struct Pc* pc) {
 	static uint8_t const chips[][2] = {
 		{ 0xa0, 0x00 }, { 0x63, 0x99 }, { 0x61, 0xc8 }, { 0x61, 0x48 },      // no NMI; the 8255, and the keyboard cleared
@@ -211,7 +226,7 @@ static void boot(struct Pc* pc) {
 	put16(pc, 0, 0x1e * 4 + 2, PC_ROM >> 4);
 	put16(pc, 0, 0x1f * 4, FONT_HIGH);
 	put16(pc, 0, 0x1f * 4 + 2, PC_ROM >> 4);
-	setBda16(pc, 0x10, pc->m.processor >= PC_80486 ? 0x006f : 0x006d);   // two disk drives, the 80486's floating-point unit, all of the board's memory, an 80-column colour display
+	setBda16(pc, 0x10, equipment(pc) | drivesNow(pc));
 	if (pcHasHerc(pc)) {
 		setBda16(pc, 0x10, bda16(pc, 0x10) | 0x30);   // a monochrome one
 	}
@@ -485,6 +500,11 @@ uint8_t pcClockRead(const struct Pc* pc, uint8_t at) {
 	case 0x0a: return 0x26;
 	case 0x0b: return 0x02;
 	case 0x0d: return 0x80;
+	// The memory, in KB: below 640 KB, and above 1 MB, in two places
+	case 0x15: return PC_LOW_RAM >> 10 & 0xff;
+	case 0x16: return PC_LOW_RAM >> 18;
+	case 0x17: case 0x30: return (uint8_t) ((pc->ramSize >> 10) - 1024);
+	case 0x18: case 0x31: return (uint8_t) (((pc->ramSize >> 10) - 1024) >> 8);
 	default: return 0;
 	}
 	return (uint8_t) (value / 10 << 4 | value % 10);
@@ -549,7 +569,7 @@ void pcService(struct Pc* pc, int service) {
 	case PC_TIMER: timer(pc); break;
 	case PC_KEYBOARD: keyboard(pc); break;
 	case PC_VIDEO: pcVideo(pc); break;
-	case PC_EQUIPMENT: AX = (uint16_t) (bda16(pc, 0x10) | pc->m.joystick.there << 12); break;
+	case PC_EQUIPMENT: AX = (uint16_t) (bda16(pc, 0x10) | drivesNow(pc) | pc->m.joystick.there << 12); break;
 	case PC_MEMORY: AX = bda16(pc, 0x13); break;
 	case PC_DISKS:
 		pcFloppyService(pc);

@@ -541,6 +541,7 @@ bool pcFloppyBoot(struct Pc* pc) {
 	for (unsigned n = 0; n < sizeof(data); n++) {
 		put8(pc, 0, 0x7c00 + n, data[n]);
 	}
+	setBda16(pc, 0x10, bda16(pc, 0x10) | 0x41);   // (a system of the player's has both drives, with a disk in them or not)
 	setSegment(pc, X86_ES, 0);
 	setSegment(pc, X86_SS, 0);
 	setSegment(pc, X86_DS, 0);

@@ -291,7 +291,23 @@ parent:
 	check 'V', e
 	push ds
 	pop es
-	mov dx, offset end
+	// What an AT says of itself: no floppy drive without a disk, and the clock chip has the memory's size
+	int 0x11
+	test ah, 0xc0
+	jz 4f
+	test al, 0xc1
+	check 'W', z
+	mov al, 0x15
+	out 0x70, al
+	in al, 0x71
+	cmp al, 0x80
+	check 'X', e
+	mov al, 0x16
+	out 0x70, al
+	in al, 0x71
+	cmp al, 2
+	check 'Y', e
+4:	mov dx, offset end
 	dos 9
 	mov ax, 0x4c03
 	int 0x21
