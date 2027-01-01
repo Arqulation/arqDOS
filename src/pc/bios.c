@@ -21,7 +21,9 @@ static void routine(uint8_t* rom, unsigned n, const uint8_t* code, unsigned size
 
 void pcServiceRom(uint8_t* rom) {
 	static uint8_t const plain[] = { 0xe6, PC_SERVICE_PORT, 0xcf };         // out; iret
-	static uint8_t const absolute[] = { 0xe6, PC_SERVICE_PORT, 0xcb };      // out; retf (the flags stay on the stack)
+	static uint8_t const called[] = { 0xe6, PC_SERVICE_PORT, 0xcb };        // out; retf
+	// out; push bp; mov bp,sp; push [bp+6]; popf; pop bp; retf (the answer is in the flags, and they stay on the stack too)
+	static uint8_t const absolute[] = { 0xe6, PC_SERVICE_PORT, 0x55, 0x8b, 0xec, 0xff, 0x76, 0x06, 0x9d, 0x5d, 0xcb };
 	static uint8_t const far[] = { 0xeb, 0x03, 0x90, 0x90, 0x90, 0xe6, PC_SERVICE_PORT, 0xcb };   // jmp over; three nops; over: out; retf
 	static uint8_t const timer[] = {
 		// (What hooks INT 1Ch may use AX, DX and DS, and finds the BIOS's data in DS)
@@ -56,8 +58,8 @@ void pcServiceRom(uint8_t* rom) {
 	routine(rom, PC_DELAY, delay, sizeof(delay));
 	routine(rom, PC_ABSOLUTE, absolute, sizeof(absolute));
 	routine(rom, PC_ABSOLUTE_WRITE, absolute, sizeof(absolute));
-	routine(rom, PC_CD_STRATEGY, absolute, sizeof(absolute));
-	routine(rom, PC_CD_INTERRUPT, absolute, sizeof(absolute));
+	routine(rom, PC_CD_STRATEGY, called, sizeof(called));
+	routine(rom, PC_CD_INTERRUPT, called, sizeof(called));
 	static uint8_t const mouse[] = {
 		// (The service leaves an address on the stack: the program's routine, which returns to the next one, or that itself)
 		0x50, 0x53, 0x51, 0x52, 0x56, 0x57, 0x55, 0x1e, 0x06, 0xfc,          // push ax, bx, cx, dx, si, di, bp, ds, es; cld

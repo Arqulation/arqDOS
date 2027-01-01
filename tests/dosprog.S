@@ -182,7 +182,6 @@ parent:
 	mov ax, 0x1234
 	mov dx, 0x5678
 	mov bp, ds
-	xor cx, cx
 2:	mov bx, ds
 	cmp ax, 0x1234
 	jne 3f
@@ -190,7 +189,9 @@ parent:
 	jne 3f
 	cmp bx, bp
 	jne 3f
-	loop 2b
+	cmp byte ptr cs:hooked, 6
+	jb 2b
+	cmp ax, ax
 3:	pushf
 	mov ds, bp
 	lds dx, cs:[ticks]
@@ -199,8 +200,6 @@ parent:
 	mov ds, bp
 	popf
 	check 'L', e
-	cmp byte ptr hooked, 5
-	check 'M', a
 	// The BIOS's picture: a character put and read
 	mov ax, 0x0941
 	mov bx, 0x1e
@@ -260,6 +259,38 @@ parent:
 	int 0x25
 	pop dx
 	check 'R', c
+	// A read over the segment's end goes on behind it, and not at its start
+	mov dx, offset given
+	mov al, 0
+	dos 0x3d
+	check 'S', nc
+	mov bx, ax
+	mov cx, 16
+	mov dx, offset buffer
+	dos 0x3f
+	xor cx, cx
+	xor dx, dx
+	mov al, 0
+	dos 0x42
+	mov cx, 16
+	mov dx, 0xfff8
+	dos 0x3f
+	cmp ax, 16
+	check 'T', e
+	dos 0x3e
+	cmp word ptr [0], 0x20cd
+	check 'U', e
+	mov ax, ds
+	add ax, 0x1000
+	mov es, ax
+	xor di, di
+	mov si, offset buffer + 8
+	mov cx, 8
+	cld
+	repe cmpsb
+	check 'V', e
+	push ds
+	pop es
 	mov dx, offset end
 	dos 9
 	mov ax, 0x4c03

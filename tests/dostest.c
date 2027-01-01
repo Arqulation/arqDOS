@@ -104,7 +104,7 @@ int main(int argc, char** argv) {
 	CHECK(beeps >= 140 && beeps <= 200);   // 896 Hz for three to four of the timer's ticks
 	static char first[sizeof(screen)];
 	strcpy(first, look());
-	CHECK(strstr(first, " done") && strstr(first, "three\n") && strstr(first, "Which[x,Y,z]?y\nsecond\n") && !strstr(first, "no\n") && !strstr(first, "four") && strstr(first, "C:\\SUB>"));
+	CHECK(strstr(first, "\nchild key?Bc\n done") && strstr(first, "three\n") && strstr(first, "Which[x,Y,z]?y\nsecond\n") && !strstr(first, "no\n") && !strstr(first, "four") && strstr(first, "C:\\SUB>"));
 	if (failures) {
 		puts(first);
 	}

@@ -1330,6 +1330,9 @@ static void fcb(struct Pc* pc) {
 
 // --- Files by handle
 
+// Where a file's bytes go or come from goes on past the segment's end: DOS counts from the paragraph DS:DX is in
+#define SPAN(pc) (uint16_t) (SEG(X86_DS) + (DX >> 4)), DX & 15
+
 static void readHandle(struct Pc* pc) {
 	struct PcOpen* const o = opened(pc, BX);
 	if (!o || (!o->device && o->mode == 1)) {
@@ -1357,7 +1360,7 @@ static void readHandle(struct Pc* pc) {
 	} else if (o->device) {
 		AX = 0;
 	} else {
-		uint32_t const count = readTo(pc, o->file, o->at, SEG(X86_DS), DX, CX);
+		uint32_t const count = readTo(pc, o->file, o->at, SPAN(pc), CX);
 		o->at += count;
 		AX = (uint16_t) count;
 	}
@@ -1389,7 +1392,7 @@ static void writeHandle(struct Pc* pc) {
 		pcDiskResize(pc, file, o->at);
 		AX = 0;
 	} else {
-		uint32_t const count = writeFrom(pc, file, o->at, SEG(X86_DS), DX, CX);
+		uint32_t const count = writeFrom(pc, file, o->at, SPAN(pc), CX);
 		o->at += count;
 		AX = (uint16_t) count;       // (fewer than asked: the disk is full)
 	}
