@@ -280,7 +280,7 @@ static struct retro_core_option_v2_definition optionDefinitions[] = {
 		"input", { { "bottom", "Bottom" }, { "top", "Top" }, { NULL, NULL } }, "bottom" },
 	{ "arq_dos_joystick", "Joystick", NULL, "Plugs in a joystick: controller 1's left stick and D-pad move it, and A and B are its buttons instead of keys. Some games ask for it to be centered at their start.", NULL,
 		"input", { { "disabled", "Off" }, { "enabled", "On" }, { NULL, NULL } }, "disabled" },
-	{ "arq_dos_layouts", "Controller Layouts", NULL, "Some 3,500 games have a layout of their own, made by the Keyb2Joypad Project, which is used for the buttons left at their default under Keys. What it has on Select is on L3. Setup programs have the usual keys.", NULL,
+	{ "arq_dos_layouts", "Controller Layouts", NULL, "Some 3,500 games have a layout of their own, made by the Keyb2Joypad Project, which is used for the buttons left at their default under Keys. What it has on Select is on L3. Where a game has further keys, L opens a list of them. Setup programs have the usual keys.", NULL,
 		"input", { { "enabled", "On" }, { "disabled", "Off" }, { NULL, NULL } }, "enabled" },
 	{ "arq_dos_key_up", "Key for D-Pad Up", "D-Pad Up", "The key controller 1's D-pad's up presses.", NULL, "input_keys", { { NULL, NULL } }, "Up" },
 	{ "arq_dos_key_down", "Key for D-Pad Down", "D-Pad Down", "The key controller 1's D-pad's down presses.", NULL, "input_keys", { { NULL, NULL } }, "Down" },
@@ -322,6 +322,11 @@ static struct Layout layout;                                   // this game's, i
 static uint8_t controls[LAYOUT_CONTROLS][LAYOUT_KEYS];         // what each button and stick presses, from the options and the layout
 static uint8_t usual[LAYOUT_CONTROLS];                         // and from the options alone, which a game's setup program has
 static bool joystick;
+// The layout's wheel, as a page of the on-screen keyboard
+static struct OskKey gameKeys[LAYOUT_WHEEL_KEYS];
+static char gameKeyLabels[LAYOUT_WHEEL_KEYS][40];
+static struct OskPage gamePage = { "GAME KEYS", gameKeys, 0, NULL, NULL };
+static bool gameKeysOnL, keyboardToo; // (L opens it, unless the player has a key there; and whether there's a keyboard after it)
 static bool layoutStick;              // the layout has a joystick
 static bool rightKeys;                // and keys on the right stick, which isn't the mouse then
 enum { JOYSTICK_BUTTONS = 6 };        // (the first of the buttons are the joystick's when it's there)
@@ -508,13 +513,44 @@ static void readOptions(void) {
 	readInputOptions();
 }
 
+// The wheel's keys in a list, in two columns if there are many, in capitals as the keyboard's are
+static void nameGameKeys(void) {
+	unsigned count = 0;
+	while (count < LAYOUT_WHEEL_KEYS && layout.binds[LAYOUT_WHEEL + count]) {
+		count++;
+	}
+	for (unsigned n = 0; n < count; n++) {
+		const struct LayoutBind* const bind = layout.binds[LAYOUT_WHEEL + n];
+		char* const label = gameKeyLabels[n];
+		snprintf(label, sizeof(gameKeyLabels[n]), "%s", bind->label);
+		for (unsigned k = 0; !bind->label[0] && k < LAYOUT_KEYS && bind->keys[k]; k++) {
+			const struct KeysName* name = keyNames;
+			while (name->name && name->key != bind->keys[k]) {
+				name++;
+			}
+			size_t const length = strlen(label);
+			snprintf(label + length, sizeof(gameKeyLabels[n]) - length, "%s%s", k ? "+" : "", name->name ? name->name : "?");
+		}
+		for (char* c = label; *c; c++) {
+			*c = *c >= 'a' && *c <= 'z' ? (char) (*c - 32) : strchr("^~{}", *c) ? ' ' : *c;
+		}
+		gameKeys[n] = (struct OskKey) { label, (uint8_t) (count > 4 ? n / 2 : n), count > 4 && n & 1 ? 10 : 0, 10, 0, GAME_KEY + n };
+	}
+	gamePage.count = count;
+}
+
 static void readInputOptions(void) {
 	struct retro_variable osk = { "arq_dos_osk", NULL };
 	bool const wanted = !environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &osk) || !osk.value || strcmp(osk.value, "disabled");
 	struct retro_variable stick = { "arq_dos_joystick", NULL };
 	joystick = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &stick) && stick.value && !strcmp(stick.value, "enabled");
-	static const struct OskPage *const pages[] = { &keyboardPage, &numberPage }, *const necPages[] = { &necKeyboardPage, &necNumberPage, &necPage };
-	oskUse(nec ? necPages : pages, !wanted ? 0 : nec ? 3 : 2);
+	struct retro_variable made = { "arq_dos_layouts", NULL };
+	bool const layouts = !environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &made) || !made.value || strcmp(made.value, "disabled");
+	static const struct OskPage *const pages[] = { &gamePage, &keyboardPage, &numberPage }, *const necPages[] = { &necKeyboardPage, &necNumberPage, &necPage };
+	bool const wheel = layouts && !nec && layout.binds[LAYOUT_WHEEL];
+	oskUse(nec ? necPages : wheel ? pages : pages + 1, (wanted ? nec ? 3 : 2 : 0) + wheel);
+	gameKeysOnL = wheel && keysOption(environ_cb, "arq_dos_key_l", keyNames, 0x02) == 0x02;
+	keyboardToo = wanted;
 	struct retro_variable thumbs = { "arq_dos_osk_thumbs", NULL };
 	oskPadThumbs(environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &thumbs) && thumbs.value && !strcmp(thumbs.value, "buttons"));
 	struct retro_variable type = { "arq_dos_osk_type", NULL };
@@ -524,8 +560,6 @@ static void readInputOptions(void) {
 	oskOpacity(environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &opacity) && opacity.value ? (unsigned) atoi(opacity.value) : 50);
 	struct retro_variable place = { "arq_dos_osk_place", NULL };
 	oskAtTop(environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &place) && place.value && !strcmp(place.value, "top"));
-	struct retro_variable made = { "arq_dos_layouts", NULL };
-	bool const layouts = !environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &made) || !made.value || strcmp(made.value, "disabled");
 	static struct retro_input_descriptor d[BUTTONS + 6];
 	static char texts[BUTTONS][48];
 	unsigned count = 0;
@@ -545,6 +579,10 @@ static void readInputOptions(void) {
 		bind = !bind && buttons[n].id == RETRO_DEVICE_ID_JOYPAD_L3 && key == buttons[n].key ? select : bind;
 		uint8_t* const keys = controls[buttons[n].id];
 		usual[buttons[n].id] = (uint8_t) (key > 0 ? key : 0);
+		if (gameKeysOnL && buttons[n].id == RETRO_DEVICE_ID_JOYPAD_L) {
+			d[count++] = (struct retro_input_descriptor) { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L, "Game Keys" };
+			continue;
+		}
 		if (bind) {
 			memcpy(keys, bind->keys, LAYOUT_KEYS);
 		} else {
@@ -597,7 +635,16 @@ static void readInputOptions(void) {
 }
 
 static void press(int key) { pressed[key] = 1; }
-static void pressOsk(const struct OskKey* key) { pressed[key->code] = 1; }
+static void pressOsk(const struct OskKey* key) {
+	if (key->code < GAME_KEY) {
+		pressed[key->code] = 1;
+		return;
+	}
+	const struct LayoutBind* const bind = layout.binds[LAYOUT_WHEEL + key->code - GAME_KEY];
+	for (unsigned k = 0; bind && k < LAYOUT_KEYS && bind->keys[k]; k++) {
+		pressed[bind->keys[k]] = 1;
+	}
+}
 static bool button(unsigned id) { return input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, id) != 0; }
 
 // Whether a stick is held one of its ways
@@ -612,7 +659,11 @@ static bool settingUp(void) { return !nec && pcSettingUp(&pc); }
 
 static void readPad(void) {
 	if (oskHas()) {
-		oskUpdate(oskButtons(input_state_cb, 0, button(RETRO_DEVICE_ID_JOYPAD_SELECT)));
+		// (L opens and closes the game's keys, and then isn't the keyboard's own)
+		bool const games = gameKeysOnL && button(RETRO_DEVICE_ID_JOYPAD_L) && !pcMenuShown(&pc) && !settingUp();
+		oskStartOn(!gameKeysOnL ? -1 : games || !keyboardToo ? 0 : 1);
+		unsigned const held = oskButtons(input_state_cb, 0, (keyboardToo && button(RETRO_DEVICE_ID_JOYPAD_SELECT)) || games);
+		oskUpdate(games ? held & ~(unsigned) (OSK_PREVIOUS | OSK_LEFT_PRESS | OSK_LATCH) : held);
 		oskForEachDown(pressOsk);
 	}
 	// (The list of programs takes the D-pad, A and Start whatever keys they are, or the joystick's)
@@ -920,6 +971,7 @@ bool retro_load_game(const struct retro_game_info* game) {
 	if (layoutFind(&layout, &content, pc.program) && logger) {
 		logger(RETRO_LOG_INFO, "[arqDOS] There is a controller layout for this game\n");
 	}
+	nameGameKeys();
 	readOptions();
 	mt32Ready();
 	pcPower(&pc);                    // (with the card just chosen)

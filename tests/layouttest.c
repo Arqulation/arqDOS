@@ -17,6 +17,7 @@ static char folder[] = "/tmp/arqdos-layouts-XXXXXX";
 static const char* option;
 static const char* chosen;
 static unsigned held;            // a button, 16 and on the left stick's ways (up, down, left, right), 20 and on the right's; 99 none
+static bool below;
 static char label[64];           // what the frontend is told of that button
 
 static bool RETRO_CALLCONV environment(unsigned command, void* data) {
@@ -54,6 +55,11 @@ static int16_t RETRO_CALLCONV input(unsigned port, unsigned device, unsigned ind
 			id == ((held & 3) < 2 ? RETRO_DEVICE_ID_ANALOG_Y : RETRO_DEVICE_ID_ANALOG_X);
 		return !ours ? 0 : held & 1 ? 32767 : -32768;
 	}
+	// (L opens the game's keys, and then A presses the first, or the one below it)
+	if (held == RETRO_DEVICE_ID_JOYPAD_L) {
+		unsigned const now = frame < 203 ? held : frame >= 215 && frame < 218 && below ? RETRO_DEVICE_ID_JOYPAD_DOWN : frame >= 225 && !option ? RETRO_DEVICE_ID_JOYPAD_A : 99;
+		return device == RETRO_DEVICE_JOYPAD && id == now;
+	}
 	return device == RETRO_DEVICE_JOYPAD && id == held;
 }
 
@@ -78,7 +84,7 @@ int main(int count, char** arguments) {
 	setEnvironment(environment); setVideo(picture); setSample(sample); setBatch(samples); setPoll(poll); setState(input);
 	init();
 
-	enum { B = 0, SELECT = 2, A = 8, X = 9, L3 = 14, LEFT_UP = 16, LEFT_LEFT = 18, RIGHT_UP = 20, NOTHING = 99, NO_STICK = 0xff, STICK = 0xf0 };
+	enum { B = 0, SELECT = 2, A = 8, X = 9, L = 10, L_BELOW = L | 0x80, L3 = 14, LEFT_UP = 16, LEFT_LEFT = 18, RIGHT_UP = 20, NOTHING = 99, NO_STICK = 0xff, STICK = 0xf0 };
 	static const struct { const char* file; unsigned size, held; const char* option; const char* chosen; uint16_t keys[2]; uint8_t port; const char* label; } tests[] = {
 		// Two keys at once; the player's own key, and no layouts
 		{ "GAME.COM", 35078, A, NULL, NULL, { 0x1071, 0x3920 }, NO_STICK, "Jump" },
@@ -93,6 +99,12 @@ int main(int count, char** arguments) {
 		{ "PLAY.EXE", 2353, L3, NULL, NULL, { 0x1011 }, NO_STICK, "Quit to Title" },
 		{ "PLAY.EXE", 2353, SELECT, NULL, NULL, { 0 }, NO_STICK, "On-Screen Keyboard" },
 		{ "PLAY.EXE", 2353, SELECT, "arq_dos_osk", "disabled", { 0x1011 }, NO_STICK, "Quit to Title" },
+		// The further keys of a wheel, five in two columns, and the player's own key
+		{ "GAME.COM", 35078, L, NULL, NULL, { 0x1c0d }, NO_STICK, "Game Keys" },
+		{ "GAME.COM", 35078, L_BELOW, NULL, NULL, { 0x0231 }, NO_STICK, "Game Keys" },
+		{ "PLAY.EXE", 18929, L_BELOW, NULL, NULL, { 0x3e00 }, STICK, "Game Keys" },
+		{ "GAME.COM", 35078, L, "arq_dos_key_l", "F5", { 0x3f00 }, NO_STICK, "Key F5" },
+		{ "GAME.COM", 35078, L, "arq_dos_layouts", "disabled", { 0x0231 }, NO_STICK, "Key 1" },
 		// Keys on the right stick, and the D-pad's on the left without a layout
 		{ "PLAY.EXE", 15774, RIGHT_UP, NULL, NULL, { 0x4800 }, NO_STICK, "" },
 		{ "GAME.COM", 35079, LEFT_LEFT, NULL, NULL, { 0x4b00 }, NO_STICK, "" },
@@ -118,12 +130,13 @@ int main(int count, char** arguments) {
 		free(data);
 		option = tests[n].option;
 		chosen = tests[n].chosen;
-		held = tests[n].held;
+		below = tests[n].held == L_BELOW;
+		held = below ? L : tests[n].held;
 		struct retro_game_info const game = { .path = path };
 		if (!load(&game)) {
 			return 1;
 		}
-		for (frame = 0; frame < 210; frame++) {
+		for (frame = 0; frame < (held == L ? 232u : 210u); frame++) {
 			run();
 		}
 		const uint8_t* const ram = memory(RETRO_MEMORY_SYSTEM_RAM);

@@ -4,7 +4,7 @@
 # Makes libretro/layouts.inc of the Keyb2Joypad Project's controller layouts, as DOSBox Pure has them (keyb2joypad.yml):
 #   python3 tools/layouts.py keyb2joypad.yml > libretro/layouts.inc
 # A program is known by a hash of its file's name and size, so no game is named here, and a label that names one is left out.
-# Alt+Pause is left out too: it is DOSBox's own pause and not the game's. So are the wheels, which the core has none of.
+# Alt+Pause is left out too: it is DOSBox's own pause and not the game's. A wheel's keys come after the buttons and sticks.
 
 import re
 import sys
@@ -28,6 +28,7 @@ NAMED = {
 # (libretro's numbers for the buttons, then the sticks: layouts.h)
 CONTROLS = ['b', 'y', 'select', 'start', 'up', 'down', 'left', 'right', 'a', 'x', 'l', 'r', 'l2', 'r2', 'l3', 'r3',
 	'lstick_up', 'lstick_down', 'lstick_left', 'lstick_right', 'rstick_up', 'rstick_down', 'rstick_left', 'rstick_right']
+WHEEL = len(CONTROLS)
 
 
 def file_hash(name, size):
@@ -55,11 +56,11 @@ for line in open(sys.argv[1], encoding='utf-8'):
 	elif field.startswith('identifier_'):
 		name, size = value.rsplit(',', 1)
 		games[-1]['files'].append(file_hash(name, int(size)))
-	elif field.startswith('input_pad_'):
+	elif field.startswith(('input_pad_', 'input_wheel_')):
 		keys, _, label = value.partition(' ')
 		keys = [KEYS.get(key) or NAMED.get(key) for key in keys.split('+')]
 		if all(keys) and not ('KEY_PAUSE' in keys and KEYS['LEFTALT'] in keys):
-			games[-1]['binds'].append((CONTROLS.index(field[10:]), tuple(keys), label))
+			games[-1]['binds'].append((CONTROLS.index(field[10:]) if field.startswith('input_pad_') else WHEEL + sum(b[0] >= WHEEL for b in games[-1]['binds']), tuple(keys), label))
 
 # (A word that a label has from its own game's title is no name if other games' labels have it too, as "Fire")
 used = {}

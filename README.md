@@ -25,7 +25,7 @@ the mouse. Joystick makes the left stick and the D-pad a joystick.
 
 Some 3,500 games have a **controller layout** of their own, which is used by itself: it knows the game by its files. The layouts are the work of
 Jemy Murphy and bigjim's Keyb2Joypad Project, with fixes by DOSBox Pure. A button you change under Keys stays yours, and what
-a layout has on Select is on L3. A game's setup program has the usual keys. Controller Layouts turns them off.
+a layout has on Select is on L3. L opens the further keys a game has, by their names, where its layout has some. A game's setup program has the usual keys. Controller Layouts turns them off.
 
 ## The PC-98
 
