@@ -18,6 +18,7 @@ static const char* option;
 static const char* chosen;
 static unsigned held;            // a button, 16 and on the left stick's ways (up, down, left, right), 20 and on the right's; 99 none
 static bool below;
+enum { TYPES = 0x40 };
 static char label[64];           // what the frontend is told of that button
 
 static bool RETRO_CALLCONV environment(unsigned command, void* data) {
@@ -54,6 +55,11 @@ static int16_t RETRO_CALLCONV input(unsigned port, unsigned device, unsigned ind
 		bool const ours = index == (held < 20 ? RETRO_DEVICE_INDEX_ANALOG_LEFT : RETRO_DEVICE_INDEX_ANALOG_RIGHT) &&
 			id == ((held & 3) < 2 ? RETRO_DEVICE_ID_ANALOG_Y : RETRO_DEVICE_ID_ANALOG_X);
 		return !ours ? 0 : held & 1 ? 32767 : -32768;
+	}
+	// (The keyboard from Select, where L types: twice, as it doesn't close it)
+	if (held == TYPES) {
+		unsigned const now = frame < 203 ? RETRO_DEVICE_ID_JOYPAD_SELECT : (frame >= 215 && frame < 218) || (frame >= 225 && frame < 228) ? RETRO_DEVICE_ID_JOYPAD_L : 99;
+		return device == RETRO_DEVICE_JOYPAD && id == now;
 	}
 	// (L opens the game's keys, and then A presses the first, or the one below it)
 	if (held == RETRO_DEVICE_ID_JOYPAD_L) {
@@ -105,6 +111,7 @@ int main(int count, char** arguments) {
 		{ "PLAY.EXE", 18929, L_BELOW, NULL, NULL, { 0x3e00 }, STICK, "Game Keys" },
 		{ "GAME.COM", 35078, L, "arq_dos_key_l", "F5", { 0x3f00 }, NO_STICK, "Key F5" },
 		{ "GAME.COM", 35078, L, "arq_dos_layouts", "disabled", { 0x0231 }, NO_STICK, "Key 1" },
+		{ "GAME.COM", 35078, TYPES, "arq_dos_osk_thumbs", "buttons", { 0x2064, 0x2064 }, NO_STICK, "" },
 		// Keys on the right stick, and the D-pad's on the left without a layout
 		{ "PLAY.EXE", 15774, RIGHT_UP, NULL, NULL, { 0x4800 }, NO_STICK, "" },
 		{ "GAME.COM", 35079, LEFT_LEFT, NULL, NULL, { 0x4b00 }, NO_STICK, "" },
@@ -136,7 +143,7 @@ int main(int count, char** arguments) {
 		if (!load(&game)) {
 			return 1;
 		}
-		for (frame = 0; frame < (held == L ? 232u : 210u); frame++) {
+		for (frame = 0; frame < (held == L || held == TYPES ? 232u : 210u); frame++) {
 			run();
 		}
 		const uint8_t* const ram = memory(RETRO_MEMORY_SYSTEM_RAM);

@@ -659,11 +659,16 @@ static bool settingUp(void) { return !nec && pcSettingUp(&pc); }
 
 static void readPad(void) {
 	if (oskHas()) {
-		// (L opens and closes the game's keys, and then isn't the keyboard's own)
-		bool const games = gameKeysOnL && button(RETRO_DEVICE_ID_JOYPAD_L) && !pcMenuShown(&pc) && !settingUp();
-		oskStartOn(!gameKeysOnL ? -1 : games || !keyboardToo ? 0 : 1);
-		unsigned const held = oskButtons(input_state_cb, 0, (keyboardToo && button(RETRO_DEVICE_ID_JOYPAD_SELECT)) || games);
-		oskUpdate(games ? held & ~(unsigned) (OSK_PREVIOUS | OSK_LEFT_PRESS | OSK_LATCH) : held);
+		// (L opens the game's keys and closes them, and isn't the keyboard's then. On the keyboard's other pages it is, for as long as
+		// it's held)
+		static bool lHeld, lOurs;
+		bool const l = gameKeysOnL && button(RETRO_DEVICE_ID_JOYPAD_L);
+		lOurs = l && (lHeld ? lOurs : oskPage() <= 0 && !pcMenuShown(&pc) && !settingUp());
+		lHeld = l;
+		oskFirstOnL(gameKeysOnL);
+		oskStartOn(!gameKeysOnL ? -1 : lOurs || !keyboardToo ? 0 : 1);
+		unsigned const held = oskButtons(input_state_cb, 0, (keyboardToo && button(RETRO_DEVICE_ID_JOYPAD_SELECT)) || lOurs);
+		oskUpdate(lOurs ? held & ~(unsigned) (OSK_PREVIOUS | OSK_LEFT_PRESS | OSK_LATCH | OSK_ERASE) : held);
 		oskForEachDown(pressOsk);
 	}
 	// (The list of programs takes the D-pad, A and Start whatever keys they are, or the joystick's)
