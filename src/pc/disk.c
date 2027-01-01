@@ -352,6 +352,15 @@ bool pcDiskGiveCd(struct Pc* pc, const char* directory, const char* name, unsign
 }
 
 int pcDiskRank(const struct Pc* pc, const char* path) { return rank(pc, path); }
+bool pcDiskSetsUp(const char* path) {
+	static const char* const names[] = { "SETUP", "INST", "CONFIG", "SETSOUND", "SOUND", "UNINST" };
+	const char* const slash = strrchr(path, '\\');
+	bool is = false;
+	for (unsigned n = 0; n < sizeof(names) / sizeof(*names); n++) {
+		is |= !strncmp(slash ? slash + 1 : path, names[n], strlen(names[n]));
+	}
+	return is;
+}
 // A batch file that starts nothing there is: what it was made for, a menu or another card's driver, has been left out
 static bool startsNothing(struct Pc* pc, const struct PcGiven* g) {
 	const char* const dot = strrchr(g->path, '.');

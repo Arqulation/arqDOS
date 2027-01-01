@@ -44,6 +44,7 @@ void pcDiskForget(struct Pc* pc);
 bool pcDiskGiveCd(struct Pc* pc, const char* directory, const char* name, unsigned first, struct PcGiven what);
 // How likely a path is to be the game's program; 0: it's none
 int pcDiskRank(const struct Pc* pc, const char* path);
+bool pcDiskSetsUp(const char* path);   // a program that sets a game up, by its name
 // Picks what starts, if nothing has been yet
 void pcDiskChoose(struct Pc* pc);
 // All that could, the likeliest first: how many, and the path of each

@@ -265,6 +265,7 @@ void pcDestroy(struct Pc* pc);
 // (The disk's changes stay)
 void pcPower(struct Pc* pc);
 void pcRunFrame(struct Pc* pc);
+bool pcMenuShown(const struct Pc* pc);   // the list of programs, or the line before it, waits for a key
 // A key goes down or up, between frames, by the code the XT's keyboard gives it (1 to 53h)
 void pcKey(struct Pc* pc, uint8_t code, bool down);
 

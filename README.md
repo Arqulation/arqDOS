@@ -6,8 +6,9 @@ done, what comes next and what is still a guess.
 
 ## DOS games
 
-Open a `.zip` or `.7z` with the game in it, or a single `.exe`, `.com` or `.bat`. arqDOS picks the program to start. If it was another one,
-leave it and choose from the list that comes up; your choice is kept with the game. Program List can show that list at every start.
+Open a `.zip` or `.7z` with the game in it, or a single `.exe`, `.com` or `.bat`. A list of its programs comes up, with
+the likeliest marked: press A or Enter to start it, or choose another, which is then the one marked the next time. Program List can start the
+likeliest at once instead.
 
 What a game writes is kept beside your saves. Your own files are never changed.
 

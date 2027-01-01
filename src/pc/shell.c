@@ -939,11 +939,12 @@ int pcShellCommand(struct Pc* pc, const char* line) {
 }
 
 // --- The list of a game's programs, as its files don't say which of them is the game. What is chosen is kept among the changes to
-// drive C, and starts by itself from then on
+// drive C, and is the one marked from then on, or starts by itself if the list isn't wanted first. A setup isn't kept: it's run once
 
 static const char chosenFile[] = "ARQDOS.RUN";
 enum { ROWS = 20, WAITS = 3, LISTS = 4 };    // (pausing: until a key before it, and while it's there)
 
+bool pcMenuShown(const struct Pc* pc) { return pc->m.dos.pausing == WAITS || pc->m.dos.pausing == LISTS; }
 static void chosenRead(struct Pc* pc, char path[PC_PATH]) {
 	int const file = pcDiskFind(pc, chosenFile);
 	memset(path, 0, PC_PATH);
@@ -964,7 +965,7 @@ static void chosenKeep(struct Pc* pc, const char* path) {
 static void menuShow(struct Pc* pc) {
 	unsigned const count = pcDiskPrograms(pc), at = pc->m.dos.typed, first = at / ROWS * ROWS;
 	pcSetMode(pc, bda8(pc, 0x49) == 7 ? 7 : 3);
-	pcPrint(pc, "Which program is the game? It starts by itself the next time.\n\n");
+	pcPrint(pc, pc->m.dos.menu == PC_MENU_FIRST ? "Which program do you want to start?\n\n" : "Which program is the game? It starts by itself the next time.\n\n");
 	for (unsigned n = first; n < first + ROWS; n++) {
 		char line[PC_PATH + 8] = "";
 		if (n < count) {
@@ -1024,7 +1025,9 @@ static bool menuKey(struct Pc* pc, uint16_t key) {
 	case 0x1c: {
 		char path[PC_PATH];
 		snprintf(path, sizeof(path), "%s", pcDiskProgram(pc, at));
-		chosenKeep(pc, path);
+		if (!pcDiskSetsUp(path)) {
+			chosenKeep(pc, path);
+		}
 		d->pausing = 0;
 		d->typed = 0;
 		pcSetMode(pc, bda8(pc, 0x49) == 7 ? 7 : 3);

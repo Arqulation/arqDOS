@@ -236,8 +236,8 @@ static struct retro_core_option_v2_definition optionDefinitions[] = {
 		"system", { { "auto", "Automatic" }, { "8088", "8088 (4.77 MHz)" }, { "80286", "80286 (8 MHz)" }, { "80386", "80386 (33 MHz)" }, { "80486", "80486 DX (33 MHz)" }, { "80486dx2", "80486 DX2 (66 MHz)" }, { "80486dx4", "80486 DX4 (100 MHz)" }, { "pentium90", "Pentium (90 MHz)" }, { "pentium133", "Pentium (133 MHz)" }, { "pentium166", "Pentium (166 MHz)" }, { "pentium200", "Pentium (200 MHz)" }, { "mmx166", "Pentium MMX (166 MHz)" }, { "mmx233", "Pentium MMX (233 MHz)" }, { NULL, NULL } }, "auto" },
 	{ "arq_dos_memory", "Memory", NULL, "Automatic gives each processor what was usual with it: 1 MB with the 8088, 4 MB with the 80286, 16 MB with the 80386 and 80486, and 32 MB with the Pentium. A few 3D games want 64 MB. More memory makes save states larger. The 8088 and 80286 can't use more. Applies when a game is opened.", NULL,
 		"system", { { "auto", "Automatic" }, { "8", "8 MB" }, { "16", "16 MB" }, { "32", "32 MB" }, { "64", "64 MB" }, { NULL, NULL } }, "auto" },
-	{ "arq_dos_menu", "Program List", NULL, "A game's files don't say which program starts it, so the likeliest does. If that is the wrong one, choose another from the list when it ends, and it starts by itself from then on. If it doesn't end, show the list at every start. Applies on Restart.", NULL,
-		"system", { { "after", "When a Program Ends" }, { "first", "At Every Start" }, { "never", "Never" }, { NULL, NULL } }, "after" },
+	{ "arq_dos_menu", "Program List", NULL, "A game's files don't say which program starts it. The list of them comes first, with the likeliest marked, or the one you chose last. Or the likeliest starts by itself and the list comes when it ends: what you choose then starts by itself from then on. A game with one program has no list. Applies on Restart.", NULL,
+		"system", { { "first", "At Every Start" }, { "after", "When a Program Ends" }, { "never", "Never" }, { NULL, NULL } }, "first" },
 	{ "arq_dos_ems", "Expanded Memory", NULL, "Many games from about 1988 to 1994 use it, but a few refuse to start while it is there. Turn it off for those. A few more want the machine without any memory driver, and say so when they start. Not for the 8088. Applies on Restart.", NULL,
 		"system", { { "enabled", "On" }, { "disabled", "Off" }, { "none", "Off, and No Extended Memory Driver" }, { NULL, NULL } }, "enabled" },
 	{ "arq_dos_video", "Graphics Card", NULL, "VGA has 256 colors and up to 640x480, and shows nearly all EGA and CGA games too. EGA has 16 colors and takes less work. CGA has 4 colors, and suits a few early games better. Tandy is a Tandy 1000's, with 16 colors and three voices of sound for the games of the 1980s that know it; choose the 8088 or 80286 with it. Hercules is sharp and has one color. Applies on Restart.", NULL,
@@ -460,7 +460,7 @@ static void readOptions(void) {
 	pc.processor = chosenProcessor();
 	struct retro_variable menu = { "arq_dos_menu", NULL };
 	bool const listed = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &menu) && menu.value;
-	pc.menu = listed && !strcmp(menu.value, "never") ? PC_MENU_NEVER : listed && !strcmp(menu.value, "first") ? PC_MENU_FIRST : PC_MENU_AFTER;
+	pc.menu = listed && !strcmp(menu.value, "never") ? PC_MENU_NEVER : listed && !strcmp(menu.value, "after") ? PC_MENU_AFTER : PC_MENU_FIRST;
 	struct retro_variable ems = { "arq_dos_ems", NULL };
 	pc.noEms = 0;
 	if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &ems) && ems.value) {
@@ -547,8 +547,12 @@ static void readPad(void) {
 		oskUpdate(oskButtons(input_state_cb, 0, button(RETRO_DEVICE_ID_JOYPAD_SELECT)));
 		oskForEachDown(pressOsk);
 	}
+	// (The list of programs takes the D-pad, A and Start whatever keys they are, or the joystick's)
+	bool const menu = !nec && pcMenuShown(&pc);
 	for (unsigned n = 0; n < BUTTONS && !oskTakesPad(); n++) {
-		if (buttonKeys[n] > 0 && button(buttons[n].id)) {
+		if (menu && buttons[n].key > 0 && button(buttons[n].id)) {
+			press(buttons[n].key);
+		} else if (!menu && buttonKeys[n] > 0 && button(buttons[n].id)) {
 			press(buttonKeys[n]);
 		}
 	}

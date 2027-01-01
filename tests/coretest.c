@@ -393,6 +393,7 @@ int main(int argc, char** argv) {
 	SYM(retro_deinit);
 	SYM(retro_set_controller_port_device);
 	SYM(retro_get_memory_data);
+	SYM(retro_get_memory_size);
 	SYM(retro_cheat_set);
 	SYM(retro_cheat_reset);
 	cheatSet = p_retro_cheat_set;
@@ -429,6 +430,14 @@ int main(int argc, char** argv) {
 		printf("LOAD FAILED\n");
 		free(data);
 		return 3;
+	}
+	// CORETEST_KEEP=path: the game's save file, as a frontend has it: read now if it's there, and written at the end
+	const char* const keep = getenv("CORETEST_KEEP");
+	FILE* const kept = keep ? fopen(keep, "rb") : NULL;
+	if (kept) {
+		size_t const got = fread(p_retro_get_memory_data(RETRO_MEMORY_SAVE_RAM), 1, p_retro_get_memory_size(RETRO_MEMORY_SAVE_RAM), kept);
+		fprintf(stderr, "KEEP %zu bytes read\n", got);
+		fclose(kept);
 	}
 	// CORETEST_ADD=path: a disk (or tape) added to the frontend's list, after the core's own
 	if (getenv("CORETEST_ADD") && disk.add_image_index && disk.replace_image_index && disk.get_num_images) {
@@ -538,6 +547,11 @@ int main(int argc, char** argv) {
 		for (int i = 0; ram && i < atoi(getenv("CORETEST_RAM")); i++) {
 			printf("%02X%c", ram[i], i % 16 == 15 ? '\n' : ' ');
 		}
+	}
+	FILE* const keeps = keep ? fopen(keep, "wb") : NULL;
+	if (keeps) {
+		fwrite(p_retro_get_memory_data(RETRO_MEMORY_SAVE_RAM), 1, p_retro_get_memory_size(RETRO_MEMORY_SAVE_RAM), keeps);
+		fclose(keeps);
 	}
 	p_retro_unload_game();
 	p_retro_deinit();
