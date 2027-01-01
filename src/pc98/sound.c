@@ -7,7 +7,9 @@
 //
 // The CD's music goes through the board too, by one of its volumes.
 //
-// Everything is on interrupt 5. How loud the parts are to each other is in none of the notes: it is by ear's rule here, not measured.
+// Everything is on interrupt 5. How loud the parts are to each other is from published recordings of two of these boards in a PC-9821Xe10 (the
+// MiSTer_PC9821 project's SNDTEST, PCMVOL and XAUTO probes): a full PSG square is 8.79 dB under a full FM sine and a full sample 15.31 dB over it,
+// as RMS. The older boards' balance, the buzzer's and the CD's are not measured: a CD is taken to be as loud as the samples.
 #include "pc98.h"
 #include "over.h"
 
@@ -29,7 +31,11 @@ enum {
 	HAS_86 = 0x40,                   // the board's number, at the ports from 188h on
 };
 static uint8_t const rates[8] = { 32, 24, 16, 12, 8, 6, 4, 3 };   // of 44.1 kHz, in 32nds
-static uint16_t const loud[16] = { 0, 32, 45, 64, 91, 128, 181, 256, 362, 512, 724, 1024, 1448, 2048, 2896, 4096 };   // 3 dB a step
+// A PSG square from its bottom to its top at each volume, against FM at 5/8: the steps are the recordings' too, about 3 dB each
+static uint16_t const loud[16] = { 0, 10, 17, 24, 36, 49, 72, 96, 137, 184, 264, 352, 504, 677, 975, 1312 };
+// What the board's volumes leave, in 4096ths: the mean of the two boards
+static uint16_t const left[16] = { 4096, 3688, 3230, 2738, 2230, 1752, 1338, 992, 709, 498, 347, 239, 162, 62, 3, 0 };
+enum { SAMPLE = 1860 };                // a sample's share, in 4096ths
 
 static struct Pc98* on;
 
@@ -52,8 +58,8 @@ static void mix(struct Pc98Sound* s) {
 		psg += loud[s->psgLevel[n] & 15];
 	}
 	for (unsigned n = 0; n < 2; n++) {
-		int32_t const music = (s->fmLevel[n] * 5 / 8 + psg) * (15 - s->volumes[0]) / 15;
-		int32_t const all = music + s->dac[n] * 5 / 8 * (15 - s->volumes[5]) / 15 + s->cd[n] * 5 / 8 * (15 - s->volumes[2]) / 15
+		int32_t const music = (s->fmLevel[n] * 5 / 8 + psg) * left[s->volumes[0]] / 4096;
+		int32_t const all = music + s->dac[n] * SAMPLE / 4096 * left[s->volumes[5]] / 4096 + s->cd[n] * SAMPLE / 4096 * left[s->volumes[2]] / 4096
 			+ (s->buzzer ? BUZZER : 0);
 		s->out.level[n] = all > 32767 ? 32767 : all < -32768 ? -32768 : all;
 	}

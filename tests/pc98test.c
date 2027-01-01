@@ -653,6 +653,50 @@ static void asked(void) {
 	pc98SoundOut(&pc, 0xa468, next, 0xa4);
 	is("taken back", pc98SoundInterrupt(&pc), 0);
 }
+// A tone's top and bottom in what comes out, over a tenth of a second
+static int swing(uint64_t* now) {
+	int least = 1 << 20, most = -least;
+	pc98SoundRun(&pc, *now += 200000);
+	for (unsigned n = 0; n < 50000; n++) {
+		pc98SoundRun(&pc, *now += 42);
+		int const level = pc.m.sound.out.level[0];
+		least = level < least ? level : least;
+		most = level > most ? level : most;
+	}
+	return most - least;
+}
+// The PC-9801-86's balance and its volumes, as recorded: a PSG square is 8.79 dB under an FM sine, and samples reach 15.31 dB over it
+static void balance(void) {
+	static uint8_t const sine[][2] = {
+		{ 0x30, 1 }, { 0x40, 0 }, { 0x44, 0x7f }, { 0x48, 0x7f }, { 0x4c, 0x7f }, { 0x50, 0x1f }, { 0x54, 0x1f }, { 0x58, 0x1f }, { 0x5c, 0x1f },
+		{ 0x60, 0 }, { 0x70, 0 }, { 0x80, 15 }, { 0xb0, 7 }, { 0xb4, 0xc0 }, { 0xa4, 0x2a }, { 0xa0, 8 }, { 0x28, 0xf0 },
+	};
+	begin();
+	run(1);
+	uint64_t now = pc.m.clock;
+#define YM(r, v) (pc98SoundOut(&pc, 0x188, now, r), pc98SoundOut(&pc, 0x18a, now, v), pc98SoundRun(&pc, now += 1000))
+	for (unsigned n = 0; n < sizeof(sine) / 2; n++) {
+		YM(sine[n][0], sine[n][1]);
+	}
+	int const fm = swing(&now);
+	YM(0x40, 0x7f);
+	YM(0, 0x1c); YM(1, 1); YM(7, 0xbe); YM(8, 15);
+	int const psg = swing(&now);
+	is("the PSG under the FM", psg * 1000 / fm >= 254 && psg * 1000 / fm <= 260, 1);      // 10^(-8.79/20) / sqrt 2 = 0.257
+	YM(8, 12);
+	int const lower = swing(&now);
+	is("its volume 12", lower * 1000 / psg >= 380 && lower * 1000 / psg <= 388, 1);        // -8.32 dB
+	pc98SoundOut(&pc, 0xa466, now, 8);
+	YM(8, 15);
+	int const turned = swing(&now);
+	is("the board's volume at 8", turned * 1000 / psg >= 168 && turned * 1000 / psg <= 178, 1);   // -15.2 dB
+	YM(8, 0);
+	pc.m.sound.dac[0] = 32767;
+	pc98SoundOut(&pc, 0xa466, now, 0xa0);
+	int const sample = pc.m.sound.out.level[0] * 2;
+	is("a full sample over the FM", sample * 100 / fm >= 577 && sample * 100 / fm <= 589, 1);  // 10^(15.31/20) = 5.83
+#undef YM
+}
 
 // A state goes on as the machine did, and one with anything in it does no harm
 static uint32_t sumOf(const void* data, size_t size, uint32_t sum) {
@@ -1290,7 +1334,7 @@ static void cdRom(void) {
 			is("a second has 75 sectors", pc.m.cd.play - from >= 24 && pc.m.cd.play - from <= 27, 1);
 		}
 	}
-	is("it is heard on the left", most[0] > 4000 && most[0] < 6500, 1);
+	is("it is heard on the left", most[0] > 2900 && most[0] < 4720, 1);
 	is("and half as loud on the right", most[1] > most[0] / 5 && most[1] < most[0] / 3, 1);
 	for (unsigned f = 0; f < 40; f++) {
 		pc98RunFrame(&pc);
@@ -1490,6 +1534,7 @@ int main(int argc, char** argv) {
 		clocked();
 		moved();
 		heard();
+		balance();
 		asked();
 		pointed();
 		told();
