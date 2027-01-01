@@ -42,6 +42,9 @@ void pcServiceRom(uint8_t* rom) {
 	for (unsigned n = 0; n < PC_SERVICE_COUNT; n++) {
 		routine(rom, n, plain, sizeof(plain));
 	}
+	// (Interrupts are on in it, so the clock goes on for a program that waits for it with them off)
+	static uint8_t const time[] = { 0xfb, 0xe6, PC_SERVICE_PORT, 0xcf };    // sti; out; iret
+	routine(rom, PC_TIME, time, sizeof(time));
 	routine(rom, PC_ABSOLUTE, absolute, sizeof(absolute));
 	routine(rom, PC_ABSOLUTE_WRITE, absolute, sizeof(absolute));
 	routine(rom, PC_CD_STRATEGY, absolute, sizeof(absolute));

@@ -110,7 +110,7 @@ struct PcGate {
 };
 
 // The XMS driver's
-enum { PC_XMS_BLOCKS = 32, PC_UPPER_BLOCKS = 8, PC_HIGH_AREA = 1088 };   // (that in KB: past the 64 KB above the first megabyte)
+enum { PC_XMS_BLOCKS = 63, PC_UPPER_BLOCKS = 8, PC_HIGH_AREA = 1088 };   // (that in KB: past the 64 KB above the first megabyte)
 enum PcBlockUse { PC_BLOCK_FREE, PC_BLOCK_XMS, PC_BLOCK_EMS };
 struct PcXmsBlock {
 	uint32_t base, size;             // in KB

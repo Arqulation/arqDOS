@@ -18,6 +18,16 @@ cpu 286
 	cmp %1, %2
 	jne near bad
 %endmacro
+	cli				; first something else: the clock goes on for a program that only asks the BIOS for it
+	mov ah, 0
+	int 1ah
+	mov bx, dx
+	add bx, 2
+clock:	mov ah, 0
+	int 1ah
+	cmp dx, bx
+	jne clock
+	sti
 	mov ax, 3d00h			; the driver by both ways programs look for it
 	mov dx, name
 	int 21h
@@ -208,6 +218,9 @@ cpu 286
 	is dx, [two]
 	ems 4b00h
 	is bx, 3
+	ems 5402h			; all the handles there can be: as many as EMM386 has
+	good
+	is bx, 64
 	mov dx, [one]
 	ems 4500h
 	good

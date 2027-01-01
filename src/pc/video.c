@@ -685,7 +685,7 @@ uint8_t pcDot(struct Pc* pc, unsigned page, unsigned x, unsigned y, int color) {
 	uint8_t const mode = bda8(pc, 0x49);
 	if (mode == 10) {
 		uint32_t const at = PC_CGA + (((y >> 2) * 160 + (x >> 3) * 2) & 0x1fff) + (y & 3) * 0x2000, bit = 0x80 >> (x & 7);
-		uint8_t const low = pcRead8(pc, at), high = pcRead8(pc, at + 1), was = (uint8_t) (!!(low & bit) | !!(high & bit) << 1);
+		uint8_t const low = pcRead8(pc, at), high = pcRead8(pc, at + 1), was = (uint8_t) ((low & bit ? 1 : 0) | (high & bit ? 2 : 0));
 		if (color >= 0) {
 			unsigned const value = ((unsigned) color ^ (color & 0x80 ? was : 0)) & 3;
 			pcWrite8(pc, at, (uint8_t) ((low & ~bit) | (value & 1 ? bit : 0)));
