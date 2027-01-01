@@ -942,7 +942,7 @@ int pcShellCommand(struct Pc* pc, const char* line) {
 // drive C, and is the one marked from then on, or starts by itself if the list isn't wanted first. A setup isn't kept: it's run once
 
 static const char chosenFile[] = "ARQDOS.RUN";
-enum { ROWS = 20, WAITS = 3, LISTS = 4 };    // (pausing: until a key before it, and while it's there)
+enum { ROWS = 17, WAITS = 3, LISTS = 4 };    // (pausing: until a key before it, and while it's there)
 
 bool pcMenuShown(const struct Pc* pc) { return pc->m.dos.pausing == WAITS || pc->m.dos.pausing == LISTS; }
 static void chosenRead(struct Pc* pc, char path[PC_PATH]) {
@@ -962,23 +962,95 @@ static void chosenKeep(struct Pc* pc, const char* path) {
 		pcDiskWrite(pc, file, 0, path, (uint32_t) strlen(path));
 	}
 }
-static void menuShow(struct Pc* pc) {
-	unsigned const count = pcDiskPrograms(pc), at = pc->m.dos.typed, first = at / ROWS * ROWS;
-	pcSetMode(pc, bda8(pc, 0x49) == 7 ? 7 : 3);
-	pcPrint(pc, pc->m.dos.menu == PC_MENU_FIRST ? "Which program do you want to start?\n\n" : "Which program is the game? It starts by itself the next time.\n\n");
-	for (unsigned n = first; n < first + ROWS; n++) {
-		char line[PC_PATH + 8] = "";
-		if (n < count) {
-			snprintf(line, sizeof(line), " %c %s", n == at ? '>' : ' ', pcDiskProgram(pc, n));
-		}
-		pcPrint(pc, line);
-		pcPrint(pc, "\n");
-	}
-	pcPrint(pc, count > ROWS ? "\nUp, Down: choose   Left, Right: more   Enter: start   Esc: DOS prompt" : "\nUp, Down: choose   Enter: start   Esc: DOS prompt");
+// Words at a place on the screen, in a colour
+static void menuPut(struct Pc* pc, unsigned row, unsigned column, uint8_t color, const char* text) {
 	uint16_t const screen = bda8(pc, 0x49) == 7 ? 0xb000 : 0xb800;
-	for (unsigned n = 0; n < 80; n++) {
-		put8(pc, screen, (2 + at - first) * 160 + n * 2 + 1, 0x70);
+	unsigned const across = bda16(pc, 0x4a);
+	for (; *text && column < across; text++, column++) {
+		put8(pc, screen, (row * across + column) * 2, (uint8_t) *text);
+		put8(pc, screen, (row * across + column) * 2 + 1, color);
 	}
+}
+// The programs as a tree: a folder's own, the likeliest first, and then the folders in it, each with its name above
+struct Row { int program; const char* name; uint8_t length, depth; };    // (program: -1 for a folder's name)
+enum { ROWS_MOST = 1600 };
+static unsigned menuTree(struct Pc* pc, struct Row* rows, unsigned count, const char* folder, unsigned length, unsigned depth) {
+	unsigned const programs = pcDiskPrograms(pc), begins = length ? length + 1 : 0;
+	for (unsigned n = 0; n < programs && count < ROWS_MOST; n++) {
+		const char* const path = pcDiskProgram(pc, n);
+		if (!strncmp(path, folder, begins) && !strchr(path + begins, '\\')) {
+			rows[count++] = (struct Row) { (int) n, path + begins, (uint8_t) strlen(path + begins), (uint8_t) depth };
+		}
+	}
+	for (unsigned n = 0; n < programs && count < ROWS_MOST; n++) {
+		const char* const path = pcDiskProgram(pc, n);
+		const char* const slash = strncmp(path, folder, begins) ? NULL : strchr(path + begins, '\\');
+		bool before = false;
+		for (unsigned other = 0; slash && other < n && !before; other++) {
+			before = !strncmp(pcDiskProgram(pc, other), path, (size_t) (slash - path) + 1);
+		}
+		if (slash && !before) {
+			rows[count++] = (struct Row) { -1, path + begins, (uint8_t) (slash - path - begins), (uint8_t) depth };
+			count = menuTree(pc, rows, count, path, (unsigned) (slash - path), depth + 1);
+		}
+	}
+	return count;
+}
+static unsigned menuRows(struct Pc* pc, struct Row rows[ROWS_MOST], unsigned* at) {
+	unsigned count = pc->menuFlat ? pcDiskPrograms(pc) : menuTree(pc, rows, 0, "", 0, 0);
+	for (unsigned n = 0; pc->menuFlat && n < count; n++) {
+		const char* const path = pcDiskProgram(pc, n), *const slash = strrchr(path, '\\'), *const name = slash ? slash + 1 : path;
+		rows[n] = (struct Row) { (int) n, name, (uint8_t) strlen(name), 0 };
+	}
+	while (count > 1 && rows[count - 1].program < 0) {
+		count--;                     // (cut off in a folder of its own)
+	}
+	*at = 0;
+	for (unsigned n = 0; n < count; n++) {
+		*at = rows[n].program == pc->m.dos.typed ? n : *at;
+	}
+	return count;
+}
+// Letters twice as wide, so that it can be read on a small screen; a Hercules has only its own
+static void menuShow(struct Pc* pc) {
+	struct Row rows[ROWS_MOST];
+	unsigned at;
+	unsigned const count = menuRows(pc, rows, &at), first = at / ROWS * ROWS;
+	bool const plain = bda8(pc, 0x49) == 7;
+	uint8_t const words = plain ? 0x07 : 0x1f, title = plain ? 0x0f : 0x1e, folders = plain ? 0x0f : 0x1b, mark = 0x70;
+	char line[PC_PATH + 48];
+	pcSetMode(pc, plain ? 7 : 1);
+	unsigned const across = bda16(pc, 0x4a);
+	snprintf(line, sizeof(line), "%*s", (int) across, "");
+	for (unsigned row = 0; row < 25; row++) {
+		menuPut(pc, row, 0, words, line);
+	}
+	menuPut(pc, 1, 2, title, pc->m.dos.menu == PC_MENU_FIRST ? "Choose a program to start" : "Which one is the game? It's kept.");
+	// (The folder that the page begins in, if its name is on the one before)
+	const char* const begins = rows[first].program < 0 ? "" : pcDiskProgram(pc, (unsigned) rows[first].program), *const ends = strrchr(begins, '\\');
+	menuPut(pc, 3 + at - first, 0, mark, line);
+	menuPut(pc, 3 + at - first, 1, mark, "\x10");
+	for (unsigned n = first; n < first + ROWS && n < count; n++) {
+		bool const folder = rows[n].program < 0;
+		snprintf(line, sizeof(line), "%.*s%s", rows[n].length, rows[n].name, folder ? "\\" : "");
+		menuPut(pc, 3 + n - first, 3 + 2 * rows[n].depth, folder ? folders : n == at ? mark : words, line);
+		const char* const path = pc->menuFlat ? pcDiskProgram(pc, (unsigned) rows[n].program) : "", *const slash = strrchr(path, '\\');
+		if (slash) {
+			snprintf(line, sizeof(line), "in %.*s", (int) (slash - path), path);
+			menuPut(pc, 3 + n - first, 18, n == at ? mark : folders, line);
+		}
+	}
+	if (ends && !pc->menuFlat) {
+		snprintf(line, sizeof(line), "%.*s\\", (int) (ends - begins), begins);
+		menuPut(pc, 2, 3, folders, line);
+	}
+	if (count > ROWS) {
+		snprintf(line, sizeof(line), "Page %u of %u: Left, Right", first / ROWS + 1, (count - 1) / ROWS + 1);
+		menuPut(pc, 21, 3, folders, line);
+	}
+	menuPut(pc, 22, 3, title, "Enter or A: start");
+	menuPut(pc, 23, 3, title, "Esc or Start: DOS prompt");
+	pcSetCursor(pc, 0, 25, 0);         // (below the picture)
 }
 static bool menuStart(struct Pc* pc) {
 	struct PcDos* const d = &pc->m.dos;
@@ -1010,10 +1082,13 @@ static enum Did startPath(struct Pc* pc, const char* path) {
 // A key in it; whether a program started
 static bool menuKey(struct Pc* pc, uint16_t key) {
 	struct PcDos* const d = &pc->m.dos;
-	unsigned const count = pcDiskPrograms(pc), at = d->typed < count ? d->typed : 0;
+	struct Row rows[ROWS_MOST];
+	unsigned at;
+	unsigned const count = menuRows(pc, rows, &at);
 	unsigned next = at;
+	bool up = false;
 	switch (key >> 8) {
-	case 0x48: next = at ? at - 1 : count - 1; break;
+	case 0x48: next = at ? at - 1 : count - 1; up = true; break;
 	case 0x50: next = at + 1 < count ? at + 1 : 0; break;
 	case 0x4b: case 0x49: next = at >= ROWS ? at - ROWS : 0; break;
 	case 0x4d: case 0x51: next = at + ROWS < count ? at + ROWS : count - 1; break;
@@ -1024,7 +1099,7 @@ static bool menuKey(struct Pc* pc, uint16_t key) {
 		return false;
 	case 0x1c: {
 		char path[PC_PATH];
-		snprintf(path, sizeof(path), "%s", pcDiskProgram(pc, at));
+		snprintf(path, sizeof(path), "%s", pcDiskProgram(pc, d->typed));
 		if (!pcDiskSetsUp(path)) {
 			chosenKeep(pc, path);
 		}
@@ -1035,8 +1110,12 @@ static bool menuKey(struct Pc* pc, uint16_t key) {
 	}
 	default: break;
 	}
+	// (A folder's name isn't stopped at; the last row is a program)
+	while (rows[next].program < 0) {
+		next = !up ? next + 1 : next ? next - 1 : count - 1;
+	}
 	if (next != at) {
-		d->typed = (uint16_t) next;
+		d->typed = (uint16_t) rows[next].program;
 		menuShow(pc);
 	}
 	return false;

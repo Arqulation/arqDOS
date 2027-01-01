@@ -186,7 +186,7 @@ Not there: its display, and the MIDI it would send back.
   has the files on them (`src/pc/fat.c`, FAT12), both on the same image. A disk can start the PC in DOS's place: by `BOOT`, or when it
   is all there is. A folder can stand for a disk, by `SUBST` or as the zips' starters mount one.
 - **Which program starts.** A game's files don't say, so names and folders are weighed (`rank` in src/pc/disk.c, tests/picktest.c). A list of
-  all the programs comes first, with the likeliest marked, or the one chosen last, which is kept with the game's changes; a setup isn't kept. The
+  all the programs comes first, under their folders' names or in one list (Program List View), with the likeliest marked, or the one chosen last, which is kept with the game's changes; a setup isn't kept. The
   Program List option starts the likeliest at once instead and has the list when it ends, or never (tests/menutest.c). On the PC-98 there is no list yet.
 - **Swapping** from the frontend's disk menu, for CDs, or for drive A when a game has several floppies.
 - Not there: a copy protection on a disk that an image of sectors can't hold, and programs that drive the floppy controller themselves.

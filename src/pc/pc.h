@@ -211,6 +211,7 @@ struct Pc {
 	uint32_t* programs;              // the numbers in given of all that can be started, the likeliest first
 	unsigned programCount, programsOf;   // (and how many were given when they were looked for)
 	uint8_t menu;                    // enum PcMenu, from the next power-on
+	bool menuFlat;                   // the list all in one, the likeliest first, and not under its folders
 	unsigned givenCount, givenRoom, givenOwn;   // (the CD's come after the player's own)
 	struct PcFat fat[2];             // what is known of the disks in A and B
 	struct Disc* const* discs;       // the game's CDs

@@ -66,13 +66,13 @@ int main(void) {
 		CHECK(shows("C:\\>") && !shows("Press any key"));
 		// The likeliest ends: the list, and from it the prompt
 		power(PC_MENU_AFTER);
-		CHECK(shows("Press any key for the list") && !shows("Which program"));
+		CHECK(shows("Press any key for the list") && !shows("Enter or A: start"));
 		key(DOWN);
-		CHECK(shows("> GAME.COM") && shows("  THIRD.COM") && shows("  SUB\\OTHER.COM"));
-		key(UP);
-		CHECK(shows("  GAME.COM") && shows("> SUB\\OTHER.COM"));
+		CHECK(shows("\x10" " GAME.COM") && shows("  THIRD.COM") && shows("SUB\\"));
+		key(UP);          // (past the folder's name, from the first to the last)
+		CHECK(shows("  GAME.COM") && shows("\x10   OTHER.COM"));
 		key(ESCAPE);
-		CHECK(shows("C:\\>") && !shows("Which program"));
+		CHECK(shows("C:\\>") && !shows("Enter or A: start"));
 
 		// Another one is chosen, also from a state of the list
 		power(PC_MENU_AFTER);
@@ -81,9 +81,9 @@ int main(void) {
 		uint8_t* const state = calloc(1, pcStateSize(&pc));
 		pcSaveState(&pc, state);
 		key(ENTER);
-		CHECK(shows("PLAYS") && !shows("Which program"));
+		CHECK(shows("PLAYS") && !shows("Enter or A: start"));
 		key(DOWN);
-		CHECK(pcLoadState(&pc, state, pcStateSize(&pc)) && shows("> SUB\\OTHER.COM"));
+		CHECK(pcLoadState(&pc, state, pcStateSize(&pc)) && shows("\x10   OTHER.COM"));
 		frames(1);
 		key(ENTER);
 		CHECK(shows("PLAYS"));
@@ -92,17 +92,24 @@ int main(void) {
 		power(PC_MENU_AFTER);
 		CHECK(shows("PLAYS") && !shows("Press any key"));
 		power(PC_MENU_FIRST);
-		CHECK(shows("> SUB\\OTHER.COM") && !shows("PLAYS"));
+		CHECK(shows("\x10   OTHER.COM") && !shows("PLAYS"));
 		// A setup is run once, and the mark stays with the game
 		unsigned tries = 0;
-		while (!shows("> SETUP.COM") && tries++ < 4) {
+		while (!shows("\x10" " SETUP.COM") && tries++ < 4) {
 			key(DOWN);
 		}
 		CHECK(pcMenuShown(&pc));
 		key(ENTER);
 		CHECK(shows("PLAYS") && !pcMenuShown(&pc));
 		power(PC_MENU_FIRST);
-		CHECK(shows("> SUB\\OTHER.COM") && shows("  SETUP.COM"));
+		CHECK(shows("\x10   OTHER.COM") && shows("  SETUP.COM"));
+		// All in one list
+		pc.menuFlat = true;
+		power(PC_MENU_FIRST);
+		CHECK(shows("\x10 OTHER.COM      in SUB") && !shows("SUB\\"));
+		key(UP);
+		CHECK(shows("  OTHER.COM      in SUB"));
+		pc.menuFlat = false;
 		power(PC_MENU_NEVER);
 		CHECK(shows("C:\\>"));
 		pcDestroy(&pc);

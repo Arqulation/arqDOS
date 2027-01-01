@@ -238,6 +238,8 @@ static struct retro_core_option_v2_definition optionDefinitions[] = {
 		"system", { { "auto", "Automatic" }, { "8", "8 MB" }, { "16", "16 MB" }, { "32", "32 MB" }, { "64", "64 MB" }, { NULL, NULL } }, "auto" },
 	{ "arq_dos_menu", "Program List", NULL, "A game's files don't say which program starts it. The list of them comes first, with the likeliest marked, or the one you chose last. Or the likeliest starts by itself and the list comes when it ends: what you choose then starts by itself from then on. A game with one program has no list. Applies on Restart.", NULL,
 		"system", { { "first", "At Every Start" }, { "after", "When a Program Ends" }, { "never", "Never" }, { NULL, NULL } }, "first" },
+	{ "arq_dos_menu_view", "Program List View", NULL, "Folders has each program under its folder's name. One List has them all together, the likeliest first, with the folder beside each.", NULL,
+		"system", { { "folders", "Folders" }, { "flat", "One List" }, { NULL, NULL } }, "folders" },
 	{ "arq_dos_ems", "Expanded Memory", NULL, "Many games from about 1988 to 1994 use it, but a few refuse to start while it is there. Turn it off for those. A few more want the machine without any memory driver, and say so when they start. Not for the 8088. Applies on Restart.", NULL,
 		"system", { { "enabled", "On" }, { "disabled", "Off" }, { "none", "Off, and No Extended Memory Driver" }, { NULL, NULL } }, "enabled" },
 	{ "arq_dos_video", "Graphics Card", NULL, "VGA has 256 colors and up to 640x480, and shows nearly all EGA and CGA games too. EGA has 16 colors and takes less work. CGA has 4 colors, and suits a few early games better. Tandy is a Tandy 1000's, with 16 colors and three voices of sound for the games of the 1980s that know it; choose the 8088 or 80286 with it. Hercules is sharp and has one color. Applies on Restart.", NULL,
@@ -461,6 +463,8 @@ static void readOptions(void) {
 	struct retro_variable menu = { "arq_dos_menu", NULL };
 	bool const listed = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &menu) && menu.value;
 	pc.menu = listed && !strcmp(menu.value, "never") ? PC_MENU_NEVER : listed && !strcmp(menu.value, "after") ? PC_MENU_AFTER : PC_MENU_FIRST;
+	struct retro_variable view = { "arq_dos_menu_view", NULL };
+	pc.menuFlat = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &view) && view.value && !strcmp(view.value, "flat");
 	struct retro_variable ems = { "arq_dos_ems", NULL };
 	pc.noEms = 0;
 	if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &ems) && ems.value) {

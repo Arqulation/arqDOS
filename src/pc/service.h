@@ -105,6 +105,7 @@ uint8_t pcClockRead(const struct Pc* pc, uint8_t at);   // the AT's clock and ca
 void pcType(struct Pc* pc, uint8_t character);       // as a teletype, on the page shown
 void pcConsole(struct Pc* pc, uint8_t character);    // the same with ANSI.SYS's control codes, for DOS's CON
 void pcSetMode(struct Pc* pc, uint8_t mode);
+void pcSetCursor(struct Pc* pc, unsigned page, unsigned row, unsigned column);
 bool pcKeyWaiting(const struct Pc* pc, uint16_t* key);   // the next one, still in the buffer
 void pcKeyTaken(struct Pc* pc);
 // video.c

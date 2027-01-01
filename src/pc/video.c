@@ -52,6 +52,7 @@ static void setCursor(struct Pc* pc, unsigned page, uint16_t at) {
 		crtc16(pc, 14, bda16(pc, 0x4e) / 2u + (at >> 8) * columns(pc) + (at & 0xff));
 	}
 }
+void pcSetCursor(struct Pc* pc, unsigned page, unsigned row, unsigned column) { setCursor(pc, page, (uint16_t) (row << 8 | column)); }
 
 static void tandy(struct Pc* pc, uint8_t reg, uint8_t value) {
 	pcBoardOut(pc, 0x3da, reg);
