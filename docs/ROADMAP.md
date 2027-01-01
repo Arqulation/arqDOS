@@ -249,8 +249,10 @@ play only: at 100 MHz 1.29 and 1.50, the slowest second 1.15 and 1.16 (before th
 1.14). On 2026-12-31, with the whole machine in the runner: an SVGA game at 1024x768 as a DX4-100 went from 0.51 to 1.09, its slowest stretch
 from 0.21 to 0.84 (one second of loading stays at 0.4), a Voodoo game at 640x480 as a Pentium 90 runs at 1.04 with one second at 0.6, and a 3D
 game in the PC-98's 256 colours as a DX2-66 at 1.39. What it was: shifts whose count the program rewrites were left to the interpreter, writes
-through the Trio64's own window left compiled code, and a block compiled again was looked up at each jump to it. Before it was written, the
-plan was:
+through the Trio64's own window left compiled code, and a block compiled again was looked up at each jump to it. Later that day the slowest
+stretch went on from 0.78 to 0.85 and from 0.93 to 1.00, two comparisons side by side (the device's own speed differs by a tenth from one
+hour to the next): the carry of ADC and SBB is compiled, at the start of a loop too, and a block may have 24 rewritten operands. Left: that
+second of loading, where a DOS extender goes in and out of protected mode for each piece of a file. Before it was written, the plan was:
 
 Measure the interpreter on the RK3566 first. Then a recompiler laid out like arqGBA's, for AArch64, x86-64 and
 32-bit ARM, checked block by block against the interpreter.

@@ -212,7 +212,17 @@ static void instruction(void) {
 	case 22: put(0xf6 | w, 1); { unsigned const r = any(6); operand(r, false); if (r < 2) { put(number(), n); } } break;
 	case 23: put(0xfe | w, 1); operand(any(2), false); break;
 	case 24: put(0x0f, 1); put(any(2) ? 0xb6 | any(2) | any(2) << 3 : 0xaf, 1); operand(any(8), false); break;
-	case 25: put(0x0f, 1); put(any(2) ? 0xa4 : 0xac, 1); operand(any(8), false); put(any(32), 1); break;
+	case 25:
+		put(0x0f, 1);
+		if (any(2)) {
+			put(any(2) ? 0xa4 : 0xac, 1);
+			operand(any(8), false);
+		} else {
+			put(0xba, 1);                  // BT, BTS, BTR and BTC
+			operand(4 + any(4), false);
+		}
+		put(any(4) ? any(32) : any(256), 1);
+		break;
 	case 26: put(0x0f, 1); put(0x90 | any(16), 1); operand(0, false); break;
 	case 27: put(0x8d, 1); operand(any(8), true); break;
 	case 28: put(0x84 | w, 1); operand(any(8), false); break;
@@ -515,7 +525,7 @@ static void program(unsigned which) {
 				start[at - 5] = 0x2e; start[at - 4] = 0xfe; start[at - 3] = 0x06;
 			}
 		}
-		switch (any(5)) {
+		switch (any(6)) {
 		case 0: case 1: {                // a jump forward over a few instructions
 			put(0x70 | any(16), 1);
 			uint32_t const from = at++;
@@ -551,6 +561,33 @@ static void program(unsigned which) {
 			}
 			put(0xe8, 1);
 			put(routine - (at + (wide ? 4 : 2)), wide ? 4 : 2);
+			break;
+		}
+		case 4: {                        // a loop that starts with the carry its own end leaves
+			static uint8_t const ends[] = { 0, 2, 2, 3, 3, 5 };   // ADD ADC SBB SUB
+			uint32_t const first = at;
+			for (unsigned i = 0; i < 2; i++) {
+				unsigned const bytes = any(2) ? (wide ? 4 : 2) : 1, op = i ? ends[any(6)] : 2 + any(2);
+				if (any(2)) {
+					put(op << 3 | any(2) << 1 | (bytes > 1), 1);
+					operand(any(8), false);
+				} else {
+					put(0x80 | (bytes > 1), 1);
+					operand(op, false);
+					put(number(), bytes);
+				}
+				put(0xb0 | any(8), 1);
+				put(any(256), 1);
+			}
+			if (wide) {
+				put(0x0dfe, 2);
+				put(DATA + 0x7f00 + b, 4);
+			} else {
+				put(0x0efe, 2);
+				put(0x7f00 + b, 2);
+			}
+			put(0x75, 1);
+			put(first - (at + 1), 1);
 			break;
 		}
 		case 3:                          // round again, a few times
