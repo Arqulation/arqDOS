@@ -246,7 +246,11 @@ Samples of where the time goes had little of it in the compiled code: most was i
 The RG353M's speed, 2026-12-28, two games of 1993 and 1995 from their start to play, 1.0 being full speed: 1.1 and 1.1 for a 486DX2 at 66 MHz,
 0.9 and 0.8 for a DX4 at 100, their loading included. Later that day, with quicker writes to the VGA's memory, and counting processor time in
 play only: at 100 MHz 1.29 and 1.50, the slowest second 1.15 and 1.16 (before those writes: 0.90 and 1.47, the slowest second 0.81 and
-1.14). Still to come: less time lost in going in and out of blocks. Before it was written, the plan was:
+1.14). On 2026-12-31, with the whole machine in the runner: an SVGA game at 1024x768 as a DX4-100 went from 0.51 to 1.09, its slowest stretch
+from 0.21 to 0.84 (one second of loading stays at 0.4), a Voodoo game at 640x480 as a Pentium 90 runs at 1.04 with one second at 0.6, and a 3D
+game in the PC-98's 256 colours as a DX2-66 at 1.39. What it was: shifts whose count the program rewrites were left to the interpreter, writes
+through the Trio64's own window left compiled code, and a block compiled again was looked up at each jump to it. Before it was written, the
+plan was:
 
 Measure the interpreter on the RK3566 first. Then a recompiler laid out like arqGBA's, for AArch64, x86-64 and
 32-bit ARM, checked block by block against the interpreter.
@@ -393,6 +397,9 @@ Its parts, in this order (begun 2026-12-28):
 18. On a handheld (2026-12-29): the 32-bit ARM core runs on an RK3566 (three floppy games, and a CD game installed on the 120 MB disk, each
    with the same replay), and its pictures are those of the 64-bit one. Games that were silent had "no sound" in their own set-up program;
    the ones that ask for the board want the PC-9801-86.
+   That board's balance (2026-12-31) is from published recordings of two of them in a PC-9821Xe10, the probes of the MiSTer_PC9821 project:
+   a full PSG square 8.79 dB under a full FM sine, a full sample 15.31 dB over it, the PSG's 15 steps, and the 16 of port A466h, which aren't
+   even. The PSG had been 10 dB too loud. Not measured anywhere that was found: the older PC-9801-26K, the buzzer and the CD.
 19. The 32-bit ARM core's speed (2026-12-29): a fifth of its time went on 64-bit divisions, which such a processor has no instruction for.
    They are multiplications now with the same results (`common/over.h`). A PC-98 game in 256 colours on an RK3566 with a 486DX2-66, in the
    test tool and times real speed: 0.54 before and 0.71 after, starting up 0.74 and 1.71; the 64-bit one has about 0.9. Two PC games take
