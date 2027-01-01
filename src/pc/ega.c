@@ -23,7 +23,7 @@
 
 enum {
 	TOTAL = 0, DISPLAYED = 1, V_TOTAL = 6, OVERFLOW = 7, PRESET = 8, ROW_LINES = 9, CURSOR_START = 10, CURSOR_END = 11, START = 12,
-	CURSOR = 14, V_SYNC = 16, V_SYNC_END = 17, V_DISPLAYED = 18, OFFSET = 19, UNDERLINE = 20, MODE = 23, COMPARE = 24,
+	CURSOR = 14, V_SYNC = 16, V_SYNC_END = 17, V_DISPLAYED = 18, OFFSET = 19, UNDERLINE = 20, V_BLANK = 21, V_BLANK_END = 22, MODE = 23, COMPARE = 24,
 	PALETTE = 16, OVERSCAN = 17, PLANES = 18, PAN = 19, SELECT = 20,
 	LINES_LOW = 200,
 };
@@ -78,6 +78,16 @@ static inline unsigned characterDots(const struct PcEga* e) {
 static inline unsigned lastShown(const struct PcEga* e) { return ((e->crtc[DISPLAYED] | (more(e, 0x5d) >> 1 & 1) << 8) + 1u) * (1 + counts(e)) - 1; }
 // A character's dots on the screen. (The EGA's ninth is only a monochrome display's)
 static inline unsigned width(const struct PcEga* e) { return e->vga ? characterDots(e) : 8 * wide(e); }
+// Where the vertical blanking is, which makes what is displayed there black: some programs cut a picture's bottom off with it
+struct Blank { unsigned from, to; };
+static struct Blank blanked(const struct PcEga* e) {
+	if (!e->vga) {
+		return (struct Blank) { UINT32_MAX, UINT32_MAX };
+	}
+	unsigned const last = e->crtc[V_BLANK] | (e->crtc[OVERFLOW] >> 3 & 1u) << 8 | (e->crtc[ROW_LINES] >> 5 & 1u) << 9;
+	unsigned const some = (e->crtc[V_BLANK_END] - last) & 0xff;
+	return (struct Blank) { (last + 1) << halved(e), (last + (some ? some : 256)) << halved(e) };
+}
 // The display tells its sizes apart by the syncs' polarities
 static inline unsigned height(const struct PcEga* e) {
 	static uint16_t const sizes[4] = { 400, 400, 350, 480 };
@@ -532,7 +542,9 @@ static void show(struct Pc* pc) {
 	pc->width = most;
 	pc->height = height(e);
 	uint64_t const as = 1 | (uint64_t) border << 1 | (uint64_t) most << 9 | (uint64_t) pc->height << 19 | (uint64_t) x << 28 | (uint64_t) high << 38;
-	bool const stays = pc->shownAs == as && !e->changes && !memcmp(pc->shownColors, colors, sizeof(colors));
+	struct Blank const blank = blanked(e);
+	bool const cut = blank.from < high;
+	bool const stays = !cut && pc->shownAs == as && !e->changes && !memcmp(pc->shownColors, colors, sizeof(colors));
 	unsigned done = 0;
 	bool same = false;                 // the line before had these colours from its first dot to its last
 	for (uint32_t line = 0; line < pc->height; line++) {
@@ -583,7 +595,10 @@ static void show(struct Pc* pc) {
 	if (!stays) {
 		memcpy(pc->shownColors, colors, sizeof(colors));
 	}
-	pc->shownAs = e->changes ? 0 : as;
+	for (unsigned line = blank.from; cut && line < blank.to && line < high && y + line < pc->height; line++) {
+		memset(pc->picture + (y + line) * most, 0, most * sizeof(*pc->picture));
+	}
+	pc->shownAs = e->changes || cut ? 0 : as;
 	if (e->vga && e->changes) {
 		for (unsigned n = 0; n < 256; n++) {
 			setFirst(pc, n, e->dac[n]);

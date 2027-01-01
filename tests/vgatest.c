@@ -352,6 +352,31 @@ static void pictures(void) {
 	}
 }
 
+// The blanking moved into the picture: black from the line after its start to where its end is, and the picture again below
+static void blanking(void) {
+	static struct { uint8_t start, end; unsigned from, to; } const ways[] = {
+		{ 0x8f, 0x04, 400, 480 }, { 0x8f, 0xa4, 400, 420 }, { 0xe7, 0x04, 480, 480 },
+	};
+	for (unsigned way = 0; way < sizeof(ways) / sizeof(*ways); way++) {
+		video(0x12, 0, 0, 0);
+		fill();
+		for (unsigned n = 0; n < 256; n++) {
+			color((uint8_t) n, 63, 63, 63);
+		}
+		set(0x3d4, 0x15, ways[way].start);
+		set(0x3d4, 0x16, ways[way].end);
+		frames(3);
+		unsigned wrong = 0;
+		for (unsigned y = 0; y < 480; y++) {
+			for (unsigned x = 0; x < 640; x++) {
+				wrong += pc->picture[y * 640 + x] != (y >= ways[way].from && y < ways[way].to ? 0 : 0xffffff);
+			}
+		}
+		CHECK(pc->height == 480 && !wrong);
+	}
+	video(0x13, 0, 0, 0);
+}
+
 static void services(void) {
 	video(0x1a00, 0, 0, 0);
 	CHECK(AL == 0x1a && BX == 8);
@@ -408,6 +433,7 @@ int main(void) {
 	registers();
 	memory();
 	pictures();
+	blanking();
 	services();
 	// The same again after a state, whole or quick, with the colours changing all the time
 	video(0x13, 0, 0, 0);
@@ -436,7 +462,7 @@ int main(void) {
 			}
 		}
 		CHECK(!memcmp(after, other, size));
-		CHECK(!memcmp(seen, pc->picture, sizeof(seen)));
+		CHECK(!memcmp(seen, pc->picture, pc->width * pc->height * sizeof(*seen)));
 	}
 	// Any state at all is survived
 	for (unsigned round = 0; round < 40; round++) {
