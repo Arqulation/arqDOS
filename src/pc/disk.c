@@ -252,7 +252,7 @@ static int rank(const struct Pc* pc, const char* path) {
 		value -= !strncmp(name, tools[n], strlen(tools[n])) ? 50 : 0;
 	}
 	value -= strstr(name, "EDIT") ? 50 : 0;   // (a game's editor)
-	value -= dot - name > 3 && !strncmp(dot - 3, "FIX", 3) ? 130 : 0;   // (run once, and even beside the folder of the game)
+	value -= dot - name > 3 && (!strncmp(dot - 3, "FIX", 3) || !strncmp(dot - 3, "CRK", 3)) ? 130 : 0;   // (run once, and even beside the folder of the game)
 	if (slash) {
 		const char* folder = slash;
 		while (folder > path && folder[-1] != '\\') {
@@ -475,7 +475,42 @@ static bool startsNothing(struct Pc* pc, const struct PcGiven* g) {
 // Neither can be what is wanted
 static bool isNone(struct Pc* pc, const struct PcGiven* g) { return isForWindows(pc, g) || startsNothing(pc, g); }
 
+// A small program beside the likeliest that has its name inside starts it, mostly after a sound driver or what else the game
+// wants to find in memory: that one rather, unless it is there to change the game or to set it up
+static const struct PcGiven* loaderOf(struct Pc* pc, const char* path) {
+	enum { MOST = 4096 };
+	static const char* const others[] = { "CRACK", "CRK", "FIX", "PATCH", "CHEAT", "TRAIN", "CONFIG", "SETUP", "INST", "HELP", "READ", "WIPE", "BOOT", "BASIC", "-", "~" };
+	const char* const slash = strrchr(path, '\\');
+	const char* const name = slash ? slash + 1 : path;
+	const char* const dot = strrchr(name, '.');
+	size_t const folder = (size_t) (name - path), length = strlen(name);
+	for (unsigned n = 0; dot && strcmp(dot, ".BAT") && n < pc->givenCount; n++) {
+		const struct PcGiven* const g = &pc->given[n];
+		const char* const own = g->path + folder;
+		const char* const end = strncmp(g->path, path, folder) || strchr(own, '\\') ? NULL : strrchr(own, '.');
+		if (!end || strcmp(end, ".COM") || end - own < 2 || g->size > MOST || !strcmp(own, name) || (dot - name > 2 && !strncmp(own, name, 3))) {
+			continue;
+		}
+		bool other = false;
+		for (unsigned i = 0; i < sizeof(others) / sizeof(*others); i++) {
+			other |= strstr(own, others[i]) != NULL;
+		}
+		uint8_t text[MOST];
+		if (other || g->size < length) {
+			continue;
+		}
+		readGiven(pc, g, 0, text, g->size);
+		for (size_t at = 0; at + length <= g->size; at++) {
+			if (!strncasecmp((const char*) text + at, name, length) && (!at || !isalnum(text[at - 1])) && (at + length == g->size || !isalnum(text[at + length]))) {
+				return g;
+			}
+		}
+	}
+	return NULL;
+}
+
 void pcDiskChoose(struct Pc* pc) {
+	bool const asked = pc->program[0];
 	// The likeliest, or the next that can be it
 	int most = INT32_MAX;
 	unsigned last = 0;
@@ -498,6 +533,10 @@ void pcDiskChoose(struct Pc* pc) {
 		}
 		most = chosen;
 		last = (unsigned) (best - pc->given);
+	}
+	const struct PcGiven* const loader = asked || !pc->program[0] ? NULL : loaderOf(pc, pc->program);
+	if (loader) {
+		memcpy(pc->program, loader->path, sizeof(pc->program));
 	}
 }
 
