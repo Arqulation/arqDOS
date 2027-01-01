@@ -45,6 +45,9 @@ void pcServiceRom(uint8_t* rom) {
 	// (Interrupts are on in it, so the clock goes on for a program that waits for it with them off)
 	static uint8_t const time[] = { 0xfb, 0xe6, PC_SERVICE_PORT, 0xcf };    // sti; out; iret
 	routine(rom, PC_TIME, time, sizeof(time));
+	// (A wait looks at the clock some ten thousand times a second, as the PC AT's does at its clock chip)
+	static uint8_t const delay[] = { 0xfb, 0x51, 0xb9, 0x80, 0x00, 0xe2, 0xfe, 0x59, 0xe6, PC_SERVICE_PORT, 0xcf };   // sti; push cx; mov cx,128; loop $; pop cx
+	routine(rom, PC_DELAY, delay, sizeof(delay));
 	routine(rom, PC_ABSOLUTE, absolute, sizeof(absolute));
 	routine(rom, PC_ABSOLUTE_WRITE, absolute, sizeof(absolute));
 	routine(rom, PC_CD_STRATEGY, absolute, sizeof(absolute));
@@ -124,6 +127,13 @@ void pcServiceAgain(struct Pc* pc, int service) {
 	push16(pc, get16(pc, SEG(X86_SS), SP + 4u) | X86_IF);
 	push16(pc, PC_ROM >> 4);
 	push16(pc, (uint16_t) (PC_SERVICES + service * PC_SERVICE_SIZE + PC_SERVICE_WAIT));
+}
+
+// The next thing the program's return goes through is another turn of the wait
+static void delayMore(struct Pc* pc) {
+	push16(pc, get16(pc, SEG(X86_SS), SP + 4u));
+	push16(pc, PC_ROM >> 4);
+	push16(pc, PC_SERVICES + PC_DELAY * PC_SERVICE_SIZE);
 }
 
 // --- The start
@@ -532,8 +542,20 @@ void pcService(struct Pc* pc, int service) {
 		if (pcExtendedMemory(pc)) {
 			break;
 		}
+		// The PC AT's wait, of CX:DX millionths of a second
+		if (AH == 0x86 && pc->m.processor != PC_8088) {
+			pc->m.delay = pcBoardNow() + ((uint64_t) CX << 16 | DX) * 315 / 22;
+			setFlag(pc, X86_CF, false);
+			delayMore(pc);
+			break;
+		}
 		AH = 0x86;
 		setFlag(pc, X86_CF, true);
+		break;
+	case PC_DELAY:
+		if (pcBoardNow() < pc->m.delay) {
+			delayMore(pc);
+		}
 		break;
 	case PC_KEYS: keys(pc); break;
 	case PC_TIME: timeOfDay(pc); break;

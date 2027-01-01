@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 enum { FREE, HERE, GONE };           // a slot; a file; one of the player's files that was deleted or renamed
 enum { NO_BLOCK = 0xffff, DISK_MAGIC = 0x4b534944 };   // "DISK"
@@ -192,7 +193,8 @@ static int rank(const struct Pc* pc, const char* path) {
 			folder--;
 		}
 		unsigned const length = (unsigned) (dot - name);
-		value += length <= (unsigned) (slash - folder) && !strncmp(folder, name, length < 4 ? length : 4) ? 20 : *folder == *name ? 3 : 0;
+		value += length <= (unsigned) (slash - folder) && !strncmp(folder, name, length < 4 ? length : 4) ? (length > 1 ? 20 : 0) : *folder == *name ? 3 : 0;
+		value -= length == 1 ? 5 : 0;   // (one of several for a card each, that another starts)
 	}
 	size_t const stem = strlen(own) - strlen(dot) + 1;
 	int beside = -1;
@@ -210,7 +212,8 @@ static int rank(const struct Pc* pc, const char* path) {
 	}
 	// Papers and helpers, by their whole names: each may be the start of a game's
 	unsigned const letters = (unsigned) (dot - name);
-	static const char* const papers[] = { "HELP", "READ", "PRINT", "PRINTME", "PRINTMAN", "PRINTDOC", "REGISTER", "VERS", "FIX", "FIXIT", "MAKEBOOT", "DEMO", "INTRO", "COMMAND", "PROTECT" };
+	static const char* const papers[] = { "HELP", "READ", "PRINT", "PRINTME", "PRINTMAN", "PRINTDOC", "REGISTER", "VERS", "FIX", "FIXIT", "MAKEBOOT", "DEMO", "INTRO", "COMMAND", "PROTECT",
+		"DISPLAY", "VALIDATE", "SETMODE", "ADLIB", "ADLIBG", "SBLASTER", "IBMSND", "IBMBAK", "TANDY", "PAUDIO", "SOURCE", "LANTSND", "CVXSND", "SMSND", "ECHOII" };
 	for (unsigned n = 0; n < sizeof(papers) / sizeof(*papers); n++) {
 		value -= letters == strlen(papers[n]) && !strncmp(name, papers[n], letters) ? 30 : 0;
 	}
@@ -349,8 +352,48 @@ bool pcDiskGiveCd(struct Pc* pc, const char* directory, const char* name, unsign
 }
 
 int pcDiskRank(const struct Pc* pc, const char* path) { return rank(pc, path); }
+// A batch file that starts nothing there is: what it was made for, a menu or another card's driver, has been left out
+static bool startsNothing(struct Pc* pc, const struct PcGiven* g) {
+	const char* const dot = strrchr(g->path, '.');
+	if (!dot || strcmp(dot, ".BAT") || !g->size) {
+		return false;
+	}
+	char text[1025] = "";
+	readGiven(pc, g, 0, (uint8_t*) text, g->size < 1024 ? g->size : 1024);
+	unsigned missing = 0;
+	for (char* line = strtok(text, "\r\n\x1a"); line; line = strtok(NULL, "\r\n\x1a")) {
+		line += strspn(line, " \t@");
+		size_t const length = strcspn(line, " \t/,;=<>|");
+		// (Only plain names: the shell's own commands, and what has a folder, a drive or a variable, say nothing)
+		static const char* const own[] = { "REM", "ECHO", "ECHO.", "CLS", "CD", "CD..", "CD\\", "CHDIR", "SET", "PATH", "PAUSE", "IF", "GOTO", "CALL", "FOR", "SHIFT", "EXIT",
+			"PROMPT", "VER", "DEL", "ERASE", "COPY", "REN", "TYPE", "MD", "RD", "LH", "LOADHIGH", "CHOICE", "BREAK", "MODE", "SUBST", "MOUNT", "IMGMOUNT", "BOOT", "CONFIG",
+			"DIR", "DATE", "TIME", "VERIFY", "CTTY", "RENAME", "MKDIR", "RMDIR" };
+		bool known = !length || length > 12 || *line == ':' || memchr(line, ':', length) || memchr(line, '\\', length) || memchr(line, '%', length);
+		for (unsigned n = 0; n < sizeof(own) / sizeof(*own) && !known; n++) {
+			known = strlen(own[n]) == length && !strncasecmp(line, own[n], length);
+		}
+		if (known) {
+			continue;
+		}
+		// (In any folder: it may go to another first)
+		bool there = false;
+		for (unsigned n = 0; n < pc->givenCount && !there; n++) {
+			const char* const slash = strrchr(pc->given[n].path, '\\');
+			const char* const its = slash ? slash + 1 : pc->given[n].path;
+			there = !strncasecmp(its, line, length) && (!its[length] || (its[length] == '.' && !memchr(line, '.', length)));
+		}
+		if (there) {
+			return false;
+		}
+		missing++;
+	}
+	return missing != 0;
+}
+// Neither can be what is wanted
+static bool isNone(struct Pc* pc, const struct PcGiven* g) { return isForWindows(pc, g) || startsNothing(pc, g); }
+
 void pcDiskChoose(struct Pc* pc) {
-	// The likeliest, or the next that isn't for Windows
+	// The likeliest, or the next that can be it
 	int most = INT32_MAX;
 	unsigned last = 0;
 	for (unsigned tries = 0; tries < 16 && (tries || !pc->program[0]); tries++) {
@@ -364,10 +407,10 @@ void pcDiskChoose(struct Pc* pc) {
 				best = g;
 			}
 		}
-		if (best && (!tries || !isForWindows(pc, best))) {
+		if (best && (!tries || !isNone(pc, best))) {
 			memcpy(pc->program, best->path, sizeof(pc->program));
 		}
-		if (!best || !isForWindows(pc, best)) {
+		if (!best || !isNone(pc, best)) {
 			break;
 		}
 		most = chosen;

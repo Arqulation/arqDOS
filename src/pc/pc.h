@@ -186,6 +186,7 @@ struct PcState {
 	uint8_t reserved;
 	uint32_t fraction;               // a faster processor's time past the clock, in PC_FRACTIONS of one
 	uint32_t reserved2;
+	uint64_t delay;                  // when the wait a program asked the BIOS for is over
 	struct PcGate gate;
 	struct PcXms xms;
 	struct PcMouse mouse;

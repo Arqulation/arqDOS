@@ -15,7 +15,7 @@ enum { PC_SERVICE_PORT = 0xe6, PC_SERVICES = 0xe000, PC_SERVICE_SIZE = 32, PC_SE
 enum PcServices {
 	PC_BOOT, PC_SHELL, PC_DIVIDE, PC_TIMER, PC_KEYBOARD, PC_VIDEO, PC_EQUIPMENT, PC_MEMORY, PC_DISKS, PC_SERIAL, PC_CASSETTE,
 	PC_KEYS, PC_PRINTER, PC_TIME, PC_DOS_END, PC_DOS, PC_XMS, PC_DOS_STAY, PC_FAST_OUT, PC_DOS_BREAK,
-	PC_MULTIPLEX, PC_ABSOLUTE, PC_MOUSE, PC_MOUSE_IRQ, PC_EMS, PC_ABSOLUTE_WRITE, PC_CD_STRATEGY, PC_CD_INTERRUPT,
+	PC_MULTIPLEX, PC_ABSOLUTE, PC_MOUSE, PC_MOUSE_IRQ, PC_EMS, PC_ABSOLUTE_WRITE, PC_CD_STRATEGY, PC_CD_INTERRUPT, PC_DELAY,
 	PC_SERVICE_COUNT,
 	// (PC_XMS's address ends in 00: some programs take what they were told of it, still in BL after a call that worked, for an error)
 	PC_CRITICAL = PC_SERVICE_COUNT, PC_NOTHING, PC_NO_IRQ, PC_MOUSE_END, PC_MATHS, PC_ROUTINES,   // (these need nothing of ours)
@@ -92,6 +92,7 @@ static inline void setFlag(struct Pc* pc, uint16_t flag, bool on) {
 }
 // Halts with interrupts on, and calls the service again after one: for a service that found nothing to give yet
 void pcServiceAgain(struct Pc* pc, int service);
+uint64_t pcBoardNow(void);                           // the clock in the middle of a frame
 
 // The BIOS's data in segment 40h
 static inline uint8_t bda8(const struct Pc* pc, unsigned at) { return get8(pc, 0x40, at); }
@@ -102,6 +103,7 @@ static inline void setBda16(struct Pc* pc, unsigned at, uint16_t data) { put16(p
 // bios.c
 uint8_t pcClockRead(const struct Pc* pc, uint8_t at);   // the AT's clock and calendar, by its registers
 void pcType(struct Pc* pc, uint8_t character);       // as a teletype, on the page shown
+void pcConsole(struct Pc* pc, uint8_t character);    // the same with ANSI.SYS's control codes, for DOS's CON
 void pcSetMode(struct Pc* pc, uint8_t mode);
 bool pcKeyWaiting(const struct Pc* pc, uint16_t* key);   // the next one, still in the buffer
 void pcKeyTaken(struct Pc* pc);

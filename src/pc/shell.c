@@ -37,7 +37,7 @@ static struct { enum Where where; int file; uint32_t at; } output;      // only 
 
 static void sayOne(struct Pc* pc, char c) {
 	if (output.where == SCREEN) {
-		pcType(pc, (uint8_t) c);
+		pcConsole(pc, (uint8_t) c);
 	} else if (output.where == INTO) {
 		output.at += pcDiskWrite(pc, output.file, output.at, &c, 1);
 	}

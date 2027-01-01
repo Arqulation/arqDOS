@@ -498,10 +498,10 @@ static uint32_t writeFrom(struct Pc* pc, int file, uint32_t at, uint16_t segment
 static void typeOut(struct Pc* pc, uint8_t character) {
 	if (character == 9) {
 		do {
-			pcType(pc, ' ');
+			pcConsole(pc, ' ');
 		} while (bda8(pc, 0x50 + (bda8(pc, 0x62) & 7) * 2u) & 7);
 	} else {
-		pcType(pc, character);
+		pcConsole(pc, character);
 	}
 }
 
@@ -701,7 +701,9 @@ static uint16_t load(struct Pc* pc, int file, const char* path, uint16_t environ
 	uint16_t taken[16];
 	unsigned const filled = exe && isPacked(pc, file, &h) ? fillBelow(pc, PACKED_FROM, taken, 16) : 0;
 	allocate(pc, 0xffff, SYSTEM, &psp, &largest);
-	uint16_t const paragraphs = most < largest ? (uint16_t) most : largest;
+	// (Some programs' most is below their least, which they still need)
+	uint32_t const wanted = most > least ? most : least;
+	uint16_t const paragraphs = wanted < largest ? (uint16_t) wanted : largest;
 	error = largest < least ? E_MEMORY : allocate(pc, paragraphs, SYSTEM, &psp, &largest);
 	if (error) {
 		for (unsigned n = 0; n < filled; n++) {
@@ -2211,4 +2213,7 @@ void pcDosLoaded(struct Pc* pc) {
 	}
 	d->directory[PC_PATH - 1] = d->line[PC_LINE - 1] = 0;
 	d->typed = d->typed < PC_LINE ? d->typed : 0;
+	d->code = d->code <= 2 ? d->code : 0;
+	d->codeCount = d->codeCount <= sizeof(d->codes) ? d->codeCount : 0;
+	d->colored = d->colored != 0;
 }

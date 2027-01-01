@@ -1060,6 +1060,7 @@ static void out(uint16_t port, uint8_t data) {
 	catchUp();
 }
 
+uint64_t pcBoardNow(void) { return now; }
 void pcBoardOut(struct Pc* pc, uint16_t port, uint8_t data) { (void) pc, out(port, data); }
 
 // --- Running it
@@ -1198,7 +1199,8 @@ void pcBoardLoaded(struct Pc* pc) {
 	}
 	k->down[0] &= 0xfe;
 	k->down[10] &= 0x0f;
-	for (int n = 0; n < 4; n++) {
+	// (The PC's page registers have four bits, the PC AT's eight)
+	for (int n = 0; m->processor == PC_8088 && n < 4; n++) {
 		m->pages[n] &= 15;
 	}
 	m->nmiOn = m->nmiOn != 0;

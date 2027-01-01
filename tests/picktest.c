@@ -21,12 +21,18 @@ static const char* const sets[][7] = {
 	{ "CATS.EXE", "CATS/CATS.EXE", "CATS/START.BAT" },
 	{ "RUN.BAT", "CATS/CATS.EXE", "CATS/START.EXE", "CATS/RUN.BAT" },
 	{ "KNIGHT.BAT", "KK/EGA.BAT", "KK/KNIGHT.BAT", "KK/KN.EXE" },
+	{ "NINE.EXE", "TheLast/C.EXE", "TheLast/NINE.EXE", "TheLast/T.EXE" },
+	{ "GAME.COM", "SPEED/DISPLAY.COM", "SPEED/GAME.COM" },
+	// (A batch file's text is its first line, GONE, and that isn't there; or it is)
+	{ "CHASE.COM", "CHASE/A.BAT", "CHASE/CHASE.COM", "CHASE/CHASE.BAT" },
+	{ "CHASE.BAT", "CHASE/A.BAT", "CHASE/GONE.COM", "CHASE/CHASE.BAT" },
 };
 static const char* name(void* from, unsigned n) { return (*(const char* const(*)[7]) from)[n + 1]; }
 static int64_t size(void* from, unsigned n) { return (void) from, (void) n, 1000; }
 static bool readFile(void* from, unsigned n, uint32_t at, void* to, uint32_t count) {
-	(void) from, (void) n, (void) at;
+	(void) n, (void) at;
 	memset(to, 0, count);
+	memcpy(to, strncmp(name(from, 0), "CHASE", 5) ? "" : "@echo off\r\ngone x\r\n", strncmp(name(from, 0), "CHASE", 5) ? 0 : 19);
 	return true;
 }
 

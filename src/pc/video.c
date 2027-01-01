@@ -358,6 +358,7 @@ static void setMonochrome(struct Pc* pc, bool keep) {
 }
 
 void pcSetMode(struct Pc* pc, uint8_t mode) {
+	pc->m.dos.colored = 0;           // (a program that sets its own screen doesn't get an earlier one's colors)
 	static uint8_t const timings[4][12] = {
 		{ 0x38, 0x28, 0x2d, 0x0a, 0x1f, 6, 0x19, 0x1c, 2, 7, 6, 7 },
 		{ 0x71, 0x50, 0x5a, 0x0a, 0x1f, 6, 0x19, 0x1c, 2, 7, 6, 7 },
@@ -665,6 +666,102 @@ static void teletype(struct Pc* pc, uint8_t character, uint8_t color) {
 }
 
 void pcType(struct Pc* pc, uint8_t character) { teletype(pc, character, 3); }
+
+// --- DOS's screen: ESC [, numbers with semicolons between them, and a letter
+
+static void colors(struct PcDos* d) {
+	static uint8_t const order[8] = { 0, 4, 2, 6, 1, 5, 3, 7 };      // (theirs has red first, the PC's blue)
+	unsigned const count = d->codeCount < sizeof(d->codes) ? d->codeCount + 1u : sizeof(d->codes);
+	uint8_t c = d->colored ? d->color : 7;
+	for (unsigned n = 0; n < count; n++) {
+		unsigned const code = d->codes[n];
+		if (code == 0) {
+			c = 7;
+		} else if (code == 1) {
+			c |= 8;
+		} else if (code == 5) {
+			c |= 0x80;
+		} else if (code == 7) {
+			c = (uint8_t) ((c & 0x88) | (c & 7) << 4 | (c >> 4 & 7));
+		} else if (code == 8) {
+			c = (uint8_t) ((c & 0xf0) | (c >> 4 & 7));
+		} else if (code >= 30 && code <= 37) {
+			c = (uint8_t) ((c & 0xf8) | order[code - 30]);
+		} else if (code >= 40 && code <= 47) {
+			c = (uint8_t) ((c & 0x8f) | order[code - 40] << 4);
+		}
+	}
+	d->color = c;
+	d->colored = 1;
+}
+
+static void control(struct Pc* pc, uint8_t letter) {
+	struct PcDos* const d = &pc->m.dos;
+	unsigned const page = bda8(pc, 0x62), last = lastRow(pc), most = columns(pc) - 1;
+	unsigned const first = d->codes[0], by = first ? first : 1, second = d->codeCount ? d->codes[1] : 0;
+	unsigned row = cursorOf(pc, page) >> 8, column = cursorOf(pc, page) & 0xff;
+	uint8_t const fill = !isText(bda8(pc, 0x49)) ? 0 : d->colored ? d->color : 7;
+	switch (letter) {
+	case 'H': case 'f':
+		row = by - 1;
+		column = second ? second - 1 : 0;
+		break;
+	case 'A': row = row > by ? row - by : 0; break;
+	case 'B': row += by; break;
+	case 'C': column += by; break;
+	case 'D': column = column > by ? column - by : 0; break;
+	case 's': d->place = (uint16_t) (row << 8 | column); return;
+	case 'u':
+		row = d->place >> 8;
+		column = d->place & 0xff;
+		break;
+	case 'J':
+		// (ANSI.SYS always clears all of it)
+		scroll(pc, 0, false, fill, 0, (uint16_t) (last << 8 | most));
+		row = column = 0;
+		break;
+	case 'K': scroll(pc, 0, false, fill, (uint16_t) (row << 8 | column), (uint16_t) (row << 8 | most)); return;
+	case 'm': colors(d); return;
+	default: return;                 // (modes, keys and questions: nothing is done)
+	}
+	setCursor(pc, page, (uint16_t) ((row < last ? row : last) << 8 | (column < most ? column : most)));
+}
+
+void pcConsole(struct Pc* pc, uint8_t character) {
+	struct PcDos* const d = &pc->m.dos;
+	if (d->code == 2) {
+		if (character >= '0' && character <= '9') {
+			if (d->codeCount < sizeof(d->codes)) {
+				unsigned const number = d->codes[d->codeCount] * 10u + character - '0';
+				d->codes[d->codeCount] = (uint8_t) (number < 255 ? number : 255);
+			}
+		} else if (character == ';') {
+			d->codeCount += d->codeCount < sizeof(d->codes);
+		} else if (character != '=' && character != '?') {
+			d->code = 0;
+			control(pc, character);
+		}
+		return;
+	}
+	if (d->code == 1) {
+		d->code = character == '[' ? 2 : 0;
+		if (d->code) {
+			d->codeCount = 0;
+			memset(d->codes, 0, sizeof(d->codes));
+			return;
+		}
+		pcType(pc, 27);              // (an arrow to the left, as it was)
+	}
+	if (character == 27) {
+		d->code = 1;
+		return;
+	}
+	if (d->colored && character != 7 && character != 8 && character != 10 && character != 13 && isText(bda8(pc, 0x49))) {
+		unsigned const page = bda8(pc, 0x62), at = cursorOf(pc, page);
+		pcWrite8(pc, pcCell(pc, page, at >> 8, at & 0xff) + 1, d->color);
+	}
+	teletype(pc, character, d->colored ? d->color & 15 : 3);
+}
 
 uint8_t pcDot(struct Pc* pc, unsigned page, unsigned x, unsigned y, int color) {
 	if (isLinear(bda8(pc, 0x49))) {

@@ -193,6 +193,7 @@ static void loaded(struct Pc* pc) {
 	m->processor = m->processor < PC_PROCESSORS ? m->processor : PC_8088;
 	pcModelRom(pc);
 	m->fraction %= PC_FRACTIONS;
+	m->delay = m->delay < m->clock + (UINT64_C(315) << 32) / 22 ? m->delay : 0;
 	m->reserved = 0;
 	m->reserved2 = 0;
 	pcBoardLoaded(pc);

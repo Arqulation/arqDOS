@@ -45,6 +45,10 @@ struct PcDos {
 	uint8_t strategy, verify, breaks, batch;   // (batch: how many are running)
 	uint8_t echo, prompted, pausing, started;
 	uint8_t drive;                   // the current one, from 0
+	// The screen's control codes, as ANSI.SYS has them: what has been read of one, its numbers, and the colors they chose
+	uint8_t code, codeCount, codes[8];   // (code: 0 none, 1 ESC came, 2 its numbers)
+	uint8_t color, colored;          // (colored: one was chosen; until then what is written keeps the colors there are)
+	uint16_t place;                  // the cursor's, kept by ESC [s
 	uint8_t menu;                    // enum PcMenu, as it was at power-on: none once the player has gone on to the prompt
 };
 

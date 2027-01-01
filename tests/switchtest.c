@@ -7,6 +7,7 @@
 #include "pc/pc.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 // Makes the switch, checks registers, stack, selectors and the interrupt controller's mask, and leaves a P at the top of the screen,
@@ -26,13 +27,21 @@ static uint8_t const program[] = {
 // The same letters in real mode: mov ax,0b800h; mov ds,ax; mov word [0],0750h; jmp $
 static uint8_t const small[] = { 0xb8, 0x00, 0xb8, 0x8e, 0xd8, 0xc7, 0x06, 0x00, 0x00, 0x50, 0x07, 0xeb, 0xfe };
 
+// INT 15h AH=86h's wait of half a second, from a tick of the clock on: P if nine more went by and the registers are kept
+static uint8_t const waits[] = {
+	0x31, 0xc0, 0x8e, 0xc0, 0xfb, 0x26, 0x8b, 0x1e, 0x6c, 0x04, 0x26, 0x3b, 0x1e, 0x6c, 0x04, 0x74, 0xf9, 0x43, 0xb9, 0x07,
+	0x00, 0xba, 0x20, 0xa1, 0xb4, 0x86, 0xcd, 0x15, 0xb0, 0x4e, 0x72, 0x19, 0x83, 0xf9, 0x07, 0x75, 0x14, 0x81, 0xfa, 0x20,
+	0xa1, 0x75, 0x0e, 0x26, 0x2b, 0x1e, 0x6c, 0x04, 0xf7, 0xdb, 0x83, 0xfb, 0x09, 0x75, 0x02, 0xb0, 0x50, 0xbb, 0x00, 0xb8,
+	0x8e, 0xdb, 0xb4, 0x07, 0xa3, 0x00, 0x00, 0xeb, 0xfe,
+};
+
 static uint8_t image[737280];
-static bool floppy;
+static bool floppy, waiting;
 static const char* name(void* from, unsigned n) { return (void) from, (void) n, floppy ? "game/DISK.IMA" : "game/GAME.COM"; }
-static int64_t size(void* from, unsigned n) { return (void) from, (void) n, floppy ? (int64_t) sizeof(image) : (int64_t) sizeof(program); }
+static int64_t size(void* from, unsigned n) { return (void) from, (void) n, floppy ? (int64_t) sizeof(image) : waiting ? (int64_t) sizeof(waits) : (int64_t) sizeof(program); }
 static bool readFile(void* from, unsigned n, uint32_t at, void* to, uint32_t count) {
 	(void) from, (void) n;
-	memcpy(to, (floppy ? image : program) + at, count);
+	memcpy(to, (floppy ? image : waiting ? waits : program) + at, count);
 	return true;
 }
 
@@ -75,12 +84,34 @@ static void makeDisk(bool starts) {
 	}
 }
 
+// A sound card's buffer can be above the first megabyte: a state keeps all of its page
+static void page(uint8_t processor, uint8_t kept) {
+	CHECK(pcCreate(&pc, 1 << 20));
+	pc.processor = processor;
+	pcPower(&pc);
+	pc.m.pages[3] = 0x11;
+	size_t const bytes = pcStateSize(&pc);
+	uint8_t* const state = malloc(bytes);
+	pcSaveState(&pc, state);
+	CHECK(pcLoadState(&pc, state, bytes) && pc.m.pages[3] == kept);
+	free(state);
+	pcDestroy(&pc);
+}
+
 int main(void) {
+	page(PC_8088, 0x01);
+	page(PC_80386, 0x11);
 	static uint8_t const processors[] = { PC_80286, PC_80386, PC_80486, PC_PENTIUM_133 };
 	for (unsigned n = 0; n < sizeof(processors); n++) {
 		CHECK(corner(processors[n]) == 'P');
 	}
 	CHECK(corner(PC_8088) == 'N');
+	waiting = true;
+	for (unsigned n = 0; n < sizeof(processors); n++) {
+		CHECK(corner(processors[n]) == 'P');
+	}
+	CHECK(corner(PC_8088) == 'N');       // (the PC hasn't got it)
+	waiting = false;
 	floppy = true;
 	makeDisk(false);
 	CHECK(corner(PC_8088) == 'P');
