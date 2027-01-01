@@ -164,6 +164,20 @@ static bool give(struct Pc* pc, const char* name, uint32_t file, uint32_t size) 
 
 // What is likely a game's program: near the root, named like its folder or the files beside it, not a tool
 // Whether a program is called as a word of the game's title, or as much of one as DOS has room for
+// Or by its capitals and numbers, "3D Sea Battle" as 3DSB.EXE, without an article before or behind
+static bool isInitials(const char* title, const char* name, size_t length) {
+	size_t same = 0;
+	title += !strncmp(title, "The ", 4) ? 4 : 0;
+	for (; *title && *title != '(' && *title != ','; title++) {
+		if (isupper((unsigned char) *title) || isdigit((unsigned char) *title)) {
+			if (same >= length || name[same++] != *title) {
+				return false;
+			}
+		}
+	}
+	return length > 1 && same == length;
+}
+
 static bool inTitle(const char* title, const char* name, size_t length) {
 	while (length > 3 && *title) {
 		size_t word = 0, same = 0;
@@ -182,7 +196,7 @@ static bool inTitle(const char* title, const char* name, size_t length) {
 }
 
 // Whether a batch file starts a program beside it that is called so: it has what that is to be told, or what goes before it
-static bool startsTitle(const struct Pc* pc, const char* path) {
+static bool startsTitle(const struct Pc* pc, const char* path, bool (*called)(const char* title, const char* name, size_t length)) {
 	char text[2049], beside[PC_PATH];
 	int const file = pcOnCd(path) ? -1 : givenFind(pc, path, (unsigned) strlen(path));
 	uint32_t const size = file < 0 ? 0 : pc->given[file].size < sizeof(text) - 1 ? pc->given[file].size : (uint32_t) sizeof(text) - 1;
@@ -200,7 +214,7 @@ static bool startsTitle(const struct Pc* pc, const char* path) {
 		for (; isalnum((unsigned char) line[length]) && length < 8; length++) {
 			name[length] = (char) toupper((unsigned char) line[length]);
 		}
-		if (!inTitle(pc->title, name, length) || folder + length + 4 >= sizeof(beside)) {
+		if (!called(pc->title, name, length) || folder + length + 4 >= sizeof(beside)) {
 			continue;
 		}
 		for (unsigned n = 0; n < 2; n++) {
@@ -214,7 +228,7 @@ static bool startsTitle(const struct Pc* pc, const char* path) {
 }
 
 static int rank(const struct Pc* pc, const char* path) {
-	static const char* const tools[] = { "SETUP", "INSTALL", "CONFIG", "SETSOUND", "SOUND", "README", "UNINST", "CATALOG", "ORDER",
+	static const char* const tools[] = { "SETUP", "INSTALL", "CONFIG", "SETSOUND", "SOUND", "README", "UNINST", "CATALOG", "ORDER", "SCORE",
 		"HELPME", "VIEW", "DOS4GW", "CWSDPMI", "LOADFIX", "UNIVBE", "PKUNZIP", "INST",
 		"BASIC", "GWBASIC", "QBASIC", "MONO", "HERC", "MANUAL" };
 	// (Drive C has its folder's name here)
@@ -238,6 +252,7 @@ static int rank(const struct Pc* pc, const char* path) {
 		value -= !strncmp(name, tools[n], strlen(tools[n])) ? 50 : 0;
 	}
 	value -= strstr(name, "EDIT") ? 50 : 0;   // (a game's editor)
+	value -= dot - name > 3 && !strncmp(dot - 3, "FIX", 3) ? 130 : 0;   // (run once, and even beside the folder of the game)
 	if (slash) {
 		const char* folder = slash;
 		while (folder > path && folder[-1] != '\\') {
@@ -268,8 +283,9 @@ static int rank(const struct Pc* pc, const char* path) {
 	for (unsigned n = 0; n < sizeof(papers) / sizeof(*papers); n++) {
 		value -= letters == strlen(papers[n]) && !strncmp(name, papers[n], letters) ? 30 : 0;
 	}
+	value += letters == 4 && !strncmp(name, "GAME", 4) ? 8 : isInitials(pc->title, name, letters) || (!strcmp(dot, ".BAT") && startsTitle(pc, own, isInitials)) ? 8 : 0;
 	bool const forCard = letters > 3 && (!strncmp(dot - 3, "CGA", 3) || !strncmp(dot - 3, "EGA", 3));
-	value += inTitle(pc->title, name, letters) || (!strcmp(dot, ".BAT") && !forCard && startsTitle(pc, own)) ? 20 : 0;
+	value += inTitle(pc->title, name, letters) || (!strcmp(dot, ".BAT") && !forCard && startsTitle(pc, own, inTitle)) ? 20 : 0;
 	// A batch file for another card than this one's
 	static const char* const cards[] = { "CGA", "EGA", "TANDY", "PCJR", "HERCULES" };
 	for (unsigned n = 0; n < sizeof(cards) / sizeof(*cards); n++) {

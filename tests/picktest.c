@@ -29,6 +29,11 @@ static const char* const sets[][7] = {
 	// (By the title, "The Yellow Lanterns (1990).zip", and a batch file that starts what is called so, or doesn't)
 	{ "LANTERNS.COM", "YL/PART.EXE", "YL/LANTERNS.COM", "YL/START.EXE" },
 	{ "YELLOW.EXE", "YL/GO.BAT", "YL/START.EXE", "YL/YELLOW.EXE" },
+	{ "YL.COM", "GREEN/YL.COM", "GREEN/SPEECH.COM", "GREEN/DRUMS.COM" },
+	{ "DRIVE.BAT", "LENS/YL.COM", "LENS/DRIVE.BAT", "LENS/SPEECH.COM" },
+	// (Not what mends it, or shows the scores)
+	{ "LAMP\\LAMP.EXE", "GREEN/LAMPFIX.COM", "GREEN/LAMP/LAMP.EXE" },
+	{ "GAME.EXE", "GREEN/GAME.EXE", "GREEN/SCORE.EXE", "GREEN/SCORE.PIC", "GREEN/VIEWDOX.EXE" },
 	{ "GO.BAT", "YELL/GO.BAT", "YELL/START.EXE", "YELL/YELLOW.EXE" },
 };
 static const char* name(void* from, unsigned n) { return (*(const char* const(*)[7]) from)[n + 1]; }
@@ -36,7 +41,8 @@ static int64_t size(void* from, unsigned n) { return (void) from, (void) n, 1000
 static bool readFile(void* from, unsigned n, uint32_t at, void* to, uint32_t count) {
 	(void) at;
 	const char* const first = name(from, 0);
-	const char* const text = !strncmp(first, "CHASE", 5) ? "@echo off\r\ngone x\r\n" : !strcmp(name(from, n), "YELL/GO.BAT") ? "sound\r\n@yellow /2\r\n" : "";
+	const char* const text = !strncmp(first, "CHASE", 5) ? "@echo off\r\ngone x\r\n" : !strcmp(name(from, n), "YELL/GO.BAT") ? "sound\r\n@yellow /2\r\n" :
+		!strcmp(name(from, n), "LENS/DRIVE.BAT") ? "sound\r\nYL\r\n" : "";
 	memset(to, 0, count);
 	memcpy(to, text, strlen(text) < count ? strlen(text) : count);
 	return true;
