@@ -8,6 +8,7 @@
 #include "osk.h"
 #include "cds.h"
 #include "era.h"
+#include "layouts.h"
 #include "codes.h"
 #include "nec.h"
 #include "pc/pc.h"
@@ -276,6 +277,8 @@ static struct retro_core_option_v2_definition optionDefinitions[] = {
 		"input", { { "bottom", "Bottom" }, { "top", "Top" }, { NULL, NULL } }, "bottom" },
 	{ "arq_dos_joystick", "Joystick", NULL, "Plugs in a joystick: controller 1's left stick and D-pad move it, and A and B are its buttons instead of keys. Some games ask for it to be centered at their start.", NULL,
 		"input", { { "disabled", "Off" }, { "enabled", "On" }, { NULL, NULL } }, "disabled" },
+	{ "arq_dos_layouts", "Controller Layouts", NULL, "Some 3,500 games have a layout of their own, made by the Keyb2Joypad Project, which is used for the buttons left at their default under Keys. What it has on Select is on L3. Setup programs have the usual keys.", NULL,
+		"input", { { "enabled", "On" }, { "disabled", "Off" }, { NULL, NULL } }, "enabled" },
 	{ "arq_dos_key_up", "Key for D-Pad Up", "D-Pad Up", "The key controller 1's D-pad's up presses.", NULL, "input_keys", { { NULL, NULL } }, "Up" },
 	{ "arq_dos_key_down", "Key for D-Pad Down", "D-Pad Down", "The key controller 1's D-pad's down presses.", NULL, "input_keys", { { NULL, NULL } }, "Down" },
 	{ "arq_dos_key_left", "Key for D-Pad Left", "D-Pad Left", "The key controller 1's D-pad's left presses.", NULL, "input_keys", { { NULL, NULL } }, "Left" },
@@ -312,8 +315,12 @@ static const struct { unsigned id; const char* option; int key; } buttons[] = {
 	{ RETRO_DEVICE_ID_JOYPAD_START, "arq_dos_key_start", 0x01 },
 };
 enum { BUTTONS = sizeof(buttons) / sizeof(*buttons) };
-static int buttonKeys[BUTTONS];
+static struct Layout layout;                                   // this game's, if it's a known one
+static uint8_t controls[LAYOUT_CONTROLS][LAYOUT_KEYS];         // what each button and stick presses, from the options and the layout
+static uint8_t usual[LAYOUT_CONTROLS];                         // and from the options alone, which a game's setup program has
 static bool joystick;
+static bool layoutStick;              // the layout has a joystick
+static bool rightKeys;                // and keys on the right stick, which isn't the mouse then
 enum { JOYSTICK_BUTTONS = 6 };        // (the first of the buttons are the joystick's when it's there)
 
 static void giveOptions(void) {
@@ -514,27 +521,71 @@ static void readInputOptions(void) {
 	oskOpacity(environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &opacity) && opacity.value ? (unsigned) atoi(opacity.value) : 50);
 	struct retro_variable place = { "arq_dos_osk_place", NULL };
 	oskAtTop(environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &place) && place.value && !strcmp(place.value, "top"));
+	struct retro_variable made = { "arq_dos_layouts", NULL };
+	bool const layouts = !environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &made) || !made.value || strcmp(made.value, "disabled");
 	static struct retro_input_descriptor d[BUTTONS + 6];
-	static char texts[BUTTONS][24];
+	static char texts[BUTTONS][48];
 	unsigned count = 0;
 	static char const* const stickTexts[JOYSTICK_BUTTONS] = { "Joystick Up", "Joystick Down", "Joystick Left", "Joystick Right", "Joystick Button 1", "Joystick Button 2" };
+	memset(controls, 0, sizeof(controls));
+	memset(usual, 0, sizeof(usual));
+	const struct LayoutBind* const select = layouts ? layout.binds[RETRO_DEVICE_ID_JOYPAD_SELECT] : NULL;
 	for (unsigned n = 0; n < BUTTONS; n++) {
 		if (joystick && n < JOYSTICK_BUTTONS) {
-			buttonKeys[n] = 0;
 			d[count++] = (struct retro_input_descriptor) { 0, RETRO_DEVICE_JOYPAD, 0, buttons[n].id, stickTexts[n] };
 			continue;
 		}
-		buttonKeys[n] = keysOption(environ_cb, buttons[n].option, keyNames, buttons[n].key);
+		int const key = keysOption(environ_cb, buttons[n].option, keyNames, buttons[n].key);
+		// The game's layout has the buttons the player left as they were. What it has on Select goes to L3, which no layout uses, as Select
+		// is the on-screen keyboard's
+		const struct LayoutBind* bind = layouts && key == buttons[n].key ? layout.binds[buttons[n].id] : NULL;
+		bind = !bind && buttons[n].id == RETRO_DEVICE_ID_JOYPAD_L3 && key == buttons[n].key ? select : bind;
+		uint8_t* const keys = controls[buttons[n].id];
+		usual[buttons[n].id] = (uint8_t) (key > 0 ? key : 0);
+		if (bind) {
+			memcpy(keys, bind->keys, LAYOUT_KEYS);
+		} else {
+			keys[0] = usual[buttons[n].id];
+		}
+		if (bind && bind->label[0]) {
+			snprintf(texts[n], sizeof(texts[n]), "%s", bind->label);
+			d[count++] = (struct retro_input_descriptor) { 0, RETRO_DEVICE_JOYPAD, 0, buttons[n].id, texts[n] };
+			continue;
+		}
 		for (const struct KeysName* k = keyNames; k->name; k++) {
-			if (k->key == buttonKeys[n]) {
+			if (keys[0] && k->key == keys[0]) {
 				snprintf(texts[n], sizeof(texts[n]), k->key == MOUSE_LEFT || k->key == MOUSE_RIGHT ? "%s" : "Key %s", k->name);
 				d[count++] = (struct retro_input_descriptor) { 0, RETRO_DEVICE_JOYPAD, 0, buttons[n].id, texts[n] };
 				break;
 			}
 		}
 	}
-	d[count++] = (struct retro_input_descriptor) { 0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_X, "Mouse X" };
-	d[count++] = (struct retro_input_descriptor) { 0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_Y, "Mouse Y" };
+	if (select && !wanted) {
+		memcpy(controls[RETRO_DEVICE_ID_JOYPAD_SELECT], select->keys, LAYOUT_KEYS);
+		d[count++] = (struct retro_input_descriptor) { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_SELECT, select->label[0] ? select->label : "Key" };
+	}
+	// The left stick is the D-pad too, unless the layout has something else there
+	for (unsigned n = 0; n < 4 && !joystick; n++) {
+		const struct LayoutBind* const bind = layouts && keysOption(environ_cb, buttons[n].option, keyNames, buttons[n].key) == buttons[n].key ? layout.binds[LAYOUT_LEFT_STICK + n] : NULL;
+		usual[LAYOUT_LEFT_STICK + n] = usual[buttons[n].id];
+		memcpy(controls[LAYOUT_LEFT_STICK + n], bind ? bind->keys : controls[buttons[n].id], LAYOUT_KEYS);
+	}
+	rightKeys = false;
+	for (unsigned n = LAYOUT_RIGHT_STICK; n < LAYOUT_CONTROLS; n++) {
+		if (layouts && layout.binds[n]) {
+			memcpy(controls[n], layout.binds[n]->keys, LAYOUT_KEYS);
+			rightKeys = true;
+		}
+	}
+	layoutStick = false;
+	for (unsigned n = 0; n < LAYOUT_CONTROLS * LAYOUT_KEYS; n++) {
+		uint8_t const key = controls[n / LAYOUT_KEYS][n % LAYOUT_KEYS];
+		layoutStick |= key >= STICK_UP && key <= STICK_2;
+	}
+	if (!rightKeys) {
+		d[count++] = (struct retro_input_descriptor) { 0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_X, "Mouse X" };
+		d[count++] = (struct retro_input_descriptor) { 0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_Y, "Mouse Y" };
+	}
 	if (wanted) {
 		d[count++] = (struct retro_input_descriptor) { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_SELECT, "On-Screen Keyboard" };
 	}
@@ -546,33 +597,39 @@ static void press(int key) { pressed[key] = 1; }
 static void pressOsk(const struct OskKey* key) { pressed[key->code] = 1; }
 static bool button(unsigned id) { return input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, id) != 0; }
 
+// Whether a stick is held one of its ways
+static bool stickHeld(unsigned control) {
+	unsigned const way = control & 3;
+	int const at = input_state_cb(0, RETRO_DEVICE_ANALOG, control < LAYOUT_RIGHT_STICK ? RETRO_DEVICE_INDEX_ANALOG_LEFT : RETRO_DEVICE_INDEX_ANALOG_RIGHT,
+		way < 2 ? RETRO_DEVICE_ID_ANALOG_Y : RETRO_DEVICE_ID_ANALOG_X);
+	return way & 1 ? at > 13000 : at < -13000;
+}
+
+static bool settingUp(void) { return !nec && pcSettingUp(&pc); }
+
 static void readPad(void) {
 	if (oskHas()) {
 		oskUpdate(oskButtons(input_state_cb, 0, button(RETRO_DEVICE_ID_JOYPAD_SELECT)));
 		oskForEachDown(pressOsk);
 	}
 	// (The list of programs takes the D-pad, A and Start whatever keys they are, or the joystick's)
-	bool const menu = !nec && pcMenuShown(&pc);
-	for (unsigned n = 0; n < BUTTONS && !oskTakesPad(); n++) {
-		if (menu && buttons[n].key > 0 && button(buttons[n].id)) {
-			press(buttons[n].key);
-		} else if (!menu && buttonKeys[n] > 0 && button(buttons[n].id)) {
-			press(buttonKeys[n]);
-		}
+	if (oskTakesPad()) {
+		return;
 	}
-}
-
-// Without a joystick plugged in the left stick is the D-pad too
-static void readStick(void) {
-	static const struct { unsigned axis; int way; unsigned id; } ways[] = {
-		{ RETRO_DEVICE_ID_ANALOG_Y, -1, RETRO_DEVICE_ID_JOYPAD_UP }, { RETRO_DEVICE_ID_ANALOG_Y, 1, RETRO_DEVICE_ID_JOYPAD_DOWN },
-		{ RETRO_DEVICE_ID_ANALOG_X, -1, RETRO_DEVICE_ID_JOYPAD_LEFT }, { RETRO_DEVICE_ID_ANALOG_X, 1, RETRO_DEVICE_ID_JOYPAD_RIGHT },
-	};
-	for (unsigned n = 0; n < 4 && !joystick && !oskTakesPad(); n++) {
-		int const at = input_state_cb(0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT, ways[n].axis) * ways[n].way;
-		for (unsigned b = 0; b < BUTTONS && at > 13000; b++) {
-			if (buttons[b].id == ways[n].id && buttonKeys[b] > 0) {
-				press(buttonKeys[b]);
+	if (!nec && pcMenuShown(&pc)) {
+		for (unsigned n = 0; n < BUTTONS; n++) {
+			if (button(buttons[n].id) || (n < 4 && stickHeld(LAYOUT_LEFT_STICK + n))) {
+				press(buttons[n].key);
+			}
+		}
+		return;
+	}
+	bool const setup = settingUp();
+	for (unsigned n = 0; n < LAYOUT_CONTROLS; n++) {
+		const uint8_t* const keys = setup ? &usual[n] : controls[n];
+		if (keys[0] && (n < LAYOUT_LEFT_STICK ? button(n) : stickHeld(n))) {
+			for (unsigned k = 0; k < (setup ? 1 : LAYOUT_KEYS) && keys[k]; k++) {
+				press(keys[k]);
 			}
 		}
 	}
@@ -587,13 +644,23 @@ static uint8_t axis(unsigned id, unsigned less, unsigned more) {
 	return (uint8_t) ((at + 32768) >> 8);
 }
 static void readJoystick(void) {
-	if (!joystick || oskTakesPad()) {
-		pcJoystick(&pc, joystick, 128, 128, 0);
+	if ((!joystick && !layoutStick) || oskTakesPad()) {
+		pcJoystick(&pc, joystick || layoutStick, 128, 128, 0);
+		return;
+	}
+	uint8_t const held = (uint8_t) (pressed[STICK_1] | pressed[STICK_2] << 1);
+	if (!joystick) {
+		// (As far as the left stick is moved, if it's that stick)
+		int const x = controls[LAYOUT_LEFT_STICK + 2][0] == STICK_LEFT ? input_state_cb(0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_X) : 0;
+		int const y = controls[LAYOUT_LEFT_STICK][0] == STICK_UP ? input_state_cb(0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_Y) : 0;
+		bool const stickX = x < -13000 || x > 13000, stickY = y < -13000 || y > 13000;
+		pcJoystick(&pc, true, pressed[STICK_LEFT] && !stickX ? 0 : pressed[STICK_RIGHT] && !stickX ? 255 : (uint8_t) ((x + 32768) >> 8),
+			pressed[STICK_UP] && !stickY ? 0 : pressed[STICK_DOWN] && !stickY ? 255 : (uint8_t) ((y + 32768) >> 8), held);
 		return;
 	}
 	pcJoystick(&pc, true, axis(RETRO_DEVICE_ID_ANALOG_X, RETRO_DEVICE_ID_JOYPAD_LEFT, RETRO_DEVICE_ID_JOYPAD_RIGHT),
 		axis(RETRO_DEVICE_ID_ANALOG_Y, RETRO_DEVICE_ID_JOYPAD_UP, RETRO_DEVICE_ID_JOYPAD_DOWN),
-		(uint8_t) (button(RETRO_DEVICE_ID_JOYPAD_A) | button(RETRO_DEVICE_ID_JOYPAD_B) << 1));
+		(uint8_t) (button(RETRO_DEVICE_ID_JOYPAD_A) | button(RETRO_DEVICE_ID_JOYPAD_B) << 1 | held));
 }
 
 // The picture shows through the keyboard, and only what has changed of it is drawn anew, so the keyboard goes on a copy
@@ -624,7 +691,6 @@ static void readKeys(void) {
 	memset(pressed, 0, sizeof(pressed));
 	keysRead(input_state_cb, heldKeys, press);
 	readPad();
-	readStick();
 	if (nec) {
 		return;
 	}
@@ -633,9 +699,13 @@ static void readKeys(void) {
 	for (unsigned n = 0; n < sizeof(pads); n++) {
 		pressed[pads[n]] |= pressed[PAD_7 + n];
 	}
-	for (uint8_t n = 1; n < MOUSE_LEFT; n++) {
-		if (pressed[n] != (pc.m.keyboard.down[n >> 3] >> (n & 7) & 1)) {
-			pcKey(&pc, n, pressed[n]);
+	// (Of keys that change together, Ctrl, Shift and Alt go down first and come up last)
+	for (unsigned pass = 0; pass < 2; pass++) {
+		for (uint8_t n = 1; n < MOUSE_LEFT; n++) {
+			bool const shifts = n == 0x1d || n == 0x2a || n == 0x36 || n == 0x38;
+			if (pressed[n] != (pc.m.keyboard.down[n >> 3] >> (n & 7) & 1) && (pressed[n] == shifts) == !pass) {
+				pcKey(&pc, n, pressed[n]);
+			}
 		}
 	}
 }
@@ -652,11 +722,12 @@ static void readMouse(int* across, int* down, uint8_t* held) {
 		*across = *down = *held = 0;
 		return;
 	}
+	bool const keys = rightKeys && !settingUp();
 	int const x = input_state_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_X), y = input_state_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_Y);
 	bool const left = input_state_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_LEFT) || pressed[MOUSE_LEFT];
 	bool const right = input_state_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_RIGHT) || pressed[MOUSE_RIGHT];
-	*across = x + stickSpeed(RETRO_DEVICE_ID_ANALOG_X);
-	*down = y + stickSpeed(RETRO_DEVICE_ID_ANALOG_Y);
+	*across = x + (keys ? 0 : stickSpeed(RETRO_DEVICE_ID_ANALOG_X));
+	*down = y + (keys ? 0 : stickSpeed(RETRO_DEVICE_ID_ANALOG_Y));
 	*held = (uint8_t) (left | right << 1);
 }
 
@@ -843,6 +914,9 @@ bool retro_load_game(const struct retro_game_info* game) {
 		arqLoadError(environ_cb, logger, "arqDOS", "there isn't enough memory for the PC's");
 		return false;
 	}
+	if (layoutFind(&layout, &content, pc.program) && logger) {
+		logger(RETRO_LOG_INFO, "[arqDOS] There is a controller layout for this game\n");
+	}
 	readOptions();
 	mt32Ready();
 	pcPower(&pc);                    // (with the card just chosen)
@@ -872,6 +946,7 @@ void retro_unload_game(void) {
 		mt32Forget();
 	}
 	loaded = false;
+	layout = (struct Layout) { 0 };
 	ratedAs = otherFor = 0;
 	nec = false;
 	oskUse(NULL, 0);

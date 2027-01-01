@@ -332,3 +332,17 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+
+====================================================================================================
+Keyb2Joypad Project
+The controller layouts for known games (libretro/layouts.inc)
+====================================================================================================
+
+Original mapping data from the Keyb2Joypad Project
+Copyright Jemy Murphy and bigjim, used with permission
+Amendments and fixes done by the DOSBox Pure project
+
+The data is from DOSBox Pure (https://github.com/libretro/dosbox-pure, commit e39497e7c2a32c67c26e6598dd14f6d58c384bfd,
+keyb2joypad.yml), which is under the GNU General Public License, version 2 or any later version: its text is LICENSE.
+tools/layouts.py changed its form.

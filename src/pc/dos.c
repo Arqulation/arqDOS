@@ -764,6 +764,18 @@ static void begin(struct Pc* pc, const struct Program* p) {
 }
 
 // Loaded, with the parent's registers put on its stack for when the program ends
+// (Its path is behind its environment's two zeros and a count)
+bool pcSettingUp(const struct Pc* pc) {
+	uint16_t const environment = pc->m.dos.psp ? get16(pc, pc->m.dos.psp, 0x2c) : 0;
+	uint32_t at = 0;
+	while (environment && at < 0x7f00 && (get8(pc, environment, at) || get8(pc, environment, at + 1))) {
+		at++;
+	}
+	char path[PC_PATH] = "";
+	for (unsigned n = 0; environment && at < 0x7f00 && n < PC_PATH - 1 && (path[n] = (char) get8(pc, environment, at + 4 + n)); n++) {}
+	return pcDiskSetsUp(path);
+}
+
 static uint16_t spawn(struct Pc* pc, const char* path, uint16_t environment, struct Program* p) {
 	struct PcInfo info;
 	int const file = pcDiskFind(pc, path);

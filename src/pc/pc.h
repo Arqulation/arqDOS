@@ -267,6 +267,7 @@ void pcDestroy(struct Pc* pc);
 void pcPower(struct Pc* pc);
 void pcRunFrame(struct Pc* pc);
 bool pcMenuShown(const struct Pc* pc);   // the list of programs, or the line before it, waits for a key
+bool pcSettingUp(const struct Pc* pc);   // the program that runs is one that sets a game up, by its name
 // A key goes down or up, between frames, by the code the XT's keyboard gives it (1 to 53h)
 void pcKey(struct Pc* pc, uint8_t code, bool down);
 

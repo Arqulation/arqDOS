@@ -23,6 +23,10 @@ What a game writes is kept beside your saves. Your own files are never changed.
 **Keys.** Every button can be any key or mouse button (the options under Keys). Select opens a keyboard on the screen, and the right stick is
 the mouse. Joystick makes the left stick and the D-pad a joystick.
 
+Some 3,500 games have a **controller layout** of their own, which is used by itself: it knows the game by its files. The layouts are the work of
+Jemy Murphy and bigjim's Keyb2Joypad Project, with fixes by DOSBox Pure. A button you change under Keys stays yours, and what
+a layout has on Select is on L3. A game's setup program has the usual keys. Controller Layouts turns them off.
+
 ## The PC-98
 
 Its disk images (`.d88`, `.88d`, `.d98`, `.98d`, `.fdi`, `.hdm`, `.fdd`, `.nfd`, `.hdi`, `.nhd`) start as a PC-98 by themselves, and so do CDs in a folder named

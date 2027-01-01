@@ -9,6 +9,7 @@ enum {
 	MOUSE_LEFT = 0x54, MOUSE_RIGHT,
 	PAD_7, PAD_8, PAD_9, PAD_4, PAD_6, PAD_1, PAD_2, PAD_3, PAD_0, PAD_POINT,   // the number pad's, which a PC-98 has apart from the arrows
 	PC98_XFER, PC98_NFER,
+	STICK_UP, STICK_DOWN, STICK_LEFT, STICK_RIGHT, STICK_1, STICK_2,   // the joystick's, for the controller layouts
 	KEY_CODES,
 };
 
