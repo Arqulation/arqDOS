@@ -203,6 +203,11 @@ below a program packed by EXEPACK stays taken until that ends, as with LOADFIX; 
 
 ## 5. A game just starts
 
+**The processor since 2027-01-01** (`libretro/era.c`): by the year in the file's name, the 8088 to 1986, the 80286 to 1988, the 80386 to 1991,
+the DX2 at 66 MHz to 1995 and the DX4 at 100 after that; an 80386 at least for a program with a DOS extender. Without a year, the 80386, or the DX2
+with an extender. The dates of the files in a zip say nothing: of 1,324 zips nearly all had been packed again with one date. Before, it was
+the 8088 for every game.
+
 What to run in a zip, the machine and its speed. General rules checked over the library, with a table entry
 only where a file is known to be wrong. Pads to keys and mouse.
 

@@ -57,7 +57,7 @@ if(ipo)
 endif()
 
 # The libretro core, with Arqulators' libretro pieces
-add_library(arq_dos_libretro SHARED libretro/libretro.c libretro/cds.c libretro/packs.c libretro/nec.c libretro/necdisk.c libretro/hard.c)
+add_library(arq_dos_libretro SHARED libretro/libretro.c libretro/cds.c libretro/packs.c libretro/nec.c libretro/necdisk.c libretro/hard.c libretro/era.c)
 if(ANDROID)
 	set_target_properties(arq_dos_libretro PROPERTIES OUTPUT_NAME arq_dos_libretro_android)
 endif()
@@ -70,7 +70,7 @@ target_link_options(arq_dos_libretro PRIVATE -Wl,--version-script=${ARQULATORS_L
 option(ARQ_DOS_APP "Build arq_dos, the standalone SDL2 app" OFF)
 if(ARQ_DOS_APP)
 	arqulators_app(arq_dos-app DESCRIPTOR ${CMAKE_CURRENT_SOURCE_DIR}/app.cmake
-		SOURCES libretro/libretro.c libretro/cds.c libretro/packs.c libretro/nec.c libretro/necdisk.c libretro/hard.c app/hooks.c INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/libretro ${CMAKE_CURRENT_SOURCE_DIR}/arqulators/deps/7zip
+		SOURCES libretro/libretro.c libretro/cds.c libretro/packs.c libretro/nec.c libretro/necdisk.c libretro/hard.c libretro/era.c app/hooks.c INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/libretro ${CMAKE_CURRENT_SOURCE_DIR}/arqulators/deps/7zip
 		LIBS arq_dos arq_pc98 arqulators-disks arqulators-libretro arqulators-disc arqulators-archive arqulators-zip ZLIB::ZLIB)
 endif()
 
@@ -108,6 +108,10 @@ add_test(NAME mouse486 COMMAND mousetest 486)
 add_executable(diskfiletest tests/diskfiletest.c libretro/hard.c)
 target_include_directories(diskfiletest PRIVATE libretro)
 add_test(NAME diskfile COMMAND diskfiletest)
+add_executable(eratest tests/eratest.c libretro/era.c)
+target_include_directories(eratest PRIVATE libretro)
+target_link_libraries(eratest arq_dos)
+add_test(NAME era COMMAND eratest)
 add_executable(pc98test tests/pc98test.c)
 target_link_libraries(pc98test arq_pc98)
 foreach(n 0 1 2)

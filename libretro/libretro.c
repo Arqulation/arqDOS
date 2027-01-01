@@ -7,6 +7,7 @@
 #include "keys.h"
 #include "osk.h"
 #include "cds.h"
+#include "era.h"
 #include "codes.h"
 #include "nec.h"
 #include "pc/pc.h"
@@ -231,8 +232,8 @@ static struct retro_core_option_v2_definition optionDefinitions[] = {
 		"pc98", { { "none", "None" }, { "40", "40 MB" }, { "120", "120 MB" }, { NULL, NULL } }, "none" },
 	{ "arq_dos_pc98_gdc", "PC-98 Graphics Clock", NULL, "A switch of the machine's own. A few later games ask for 5 MHz, and older ones are drawn wrong with it. Applies on Restart.", NULL,
 		"pc98", { { "2.5", "2.5 MHz" }, { "5", "5 MHz" }, { NULL, NULL } }, "2.5" },
-	{ "arq_dos_cpu", "Processor", NULL, "The 8088 is the first PC's, and early games are timed for it. The others are much faster, for later ones, and some games need the 80386 or 80486. The Pentium is for the 3D games of 1996 and later, and a few of 1997 want MMX. From 66 MHz on it takes a fast device: choose no more than the game needs. Applies on Restart.", NULL,
-		"system", { { "8088", "8088 (4.77 MHz)" }, { "80286", "80286 (8 MHz)" }, { "80386", "80386 (33 MHz)" }, { "80486", "80486 DX (33 MHz)" }, { "80486dx2", "80486 DX2 (66 MHz)" }, { "80486dx4", "80486 DX4 (100 MHz)" }, { "pentium90", "Pentium (90 MHz)" }, { "pentium133", "Pentium (133 MHz)" }, { "pentium166", "Pentium (166 MHz)" }, { "pentium200", "Pentium (200 MHz)" }, { "mmx166", "Pentium MMX (166 MHz)" }, { "mmx233", "Pentium MMX (233 MHz)" }, { NULL, NULL } }, "8088" },
+	{ "arq_dos_cpu", "Processor", NULL, "Automatic goes by the year in the file's name, as in Name (1993).zip: 8088 to 1986, 80286 to 1988, 80386 to 1991, 80486 DX2 to 1995, and DX4 after that. Without a year it is the 80386, or the DX2 for a game with a DOS extender. Choose another if a game runs too fast, too slowly or not at all. The Pentium is for the 3D games of 1996 and later, and a few of 1997 want MMX. From 66 MHz on it takes a fast device: choose no more than the game needs. Applies on Restart.", NULL,
+		"system", { { "auto", "Automatic" }, { "8088", "8088 (4.77 MHz)" }, { "80286", "80286 (8 MHz)" }, { "80386", "80386 (33 MHz)" }, { "80486", "80486 DX (33 MHz)" }, { "80486dx2", "80486 DX2 (66 MHz)" }, { "80486dx4", "80486 DX4 (100 MHz)" }, { "pentium90", "Pentium (90 MHz)" }, { "pentium133", "Pentium (133 MHz)" }, { "pentium166", "Pentium (166 MHz)" }, { "pentium200", "Pentium (200 MHz)" }, { "mmx166", "Pentium MMX (166 MHz)" }, { "mmx233", "Pentium MMX (233 MHz)" }, { NULL, NULL } }, "auto" },
 	{ "arq_dos_memory", "Memory", NULL, "Automatic gives each processor what was usual with it: 1 MB with the 8088, 4 MB with the 80286, 16 MB with the 80386 and 80486, and 32 MB with the Pentium. A few 3D games want 64 MB. More memory makes save states larger. The 8088 and 80286 can't use more. Applies when a game is opened.", NULL,
 		"system", { { "auto", "Automatic" }, { "8", "8 MB" }, { "16", "16 MB" }, { "32", "32 MB" }, { "64", "64 MB" }, { NULL, NULL } }, "auto" },
 	{ "arq_dos_menu", "Program List", NULL, "A game's files don't say which program starts it, so the likeliest does. If that is the wrong one, choose another from the list when it ends, and it starts by itself from then on. If it doesn't end, show the list at every start. Applies on Restart.", NULL,
@@ -318,13 +319,15 @@ static void giveOptions(void) {
 	environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2, &options);
 }
 
+static uint8_t suits = PC_80386;   // the processor for this game, if the player leaves it to us (era.h)
+
 static uint8_t chosenProcessor(void) {
 	struct retro_variable processor = { "arq_dos_cpu", NULL };
 	if (!environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &processor) || !processor.value) {
-		return PC_8088;
+		return suits;
 	}
 	static struct { const char* name; uint8_t processor; } const all[] = {
-		{ "80286", PC_80286 }, { "80386", PC_80386 }, { "80486", PC_80486 }, { "80486dx2", PC_80486DX2 }, { "80486dx4", PC_80486DX4 }, { "pentium90", PC_PENTIUM_90 }, { "pentium133", PC_PENTIUM_133 },
+		{ "8088", PC_8088 }, { "80286", PC_80286 }, { "80386", PC_80386 }, { "80486", PC_80486 }, { "80486dx2", PC_80486DX2 }, { "80486dx4", PC_80486DX4 }, { "pentium90", PC_PENTIUM_90 }, { "pentium133", PC_PENTIUM_133 },
 		{ "pentium166", PC_PENTIUM_166 }, { "pentium200", PC_PENTIUM_200 }, { "mmx166", PC_PENTIUM_MMX_166 }, { "mmx233", PC_PENTIUM_MMX_233 },
 	};
 	for (unsigned n = 0; n < sizeof(all) / sizeof(all[0]); n++) {
@@ -332,7 +335,7 @@ static uint8_t chosenProcessor(void) {
 			return all[n].processor;
 		}
 	}
-	return PC_8088;
+	return suits;
 }
 // --- MIDI: the SoundFont or the MT-32's ROMs from the system folder, or the frontend's output
 
@@ -821,6 +824,7 @@ bool retro_load_game(const struct retro_game_info* game) {
 		environ_cb(RETRO_ENVIRONMENT_SET_MESSAGE, (void*) &message);
 	}
 	struct PcContent const content = { .count = memberCount, .name = memberName, .size = memberSize, .read = memberRead };
+	suits = eraProcessor(path, &content);
 	// (The memory is in the save states, whose size may not change while the game is open)
 	bool ready = pcCreate(&pc, chosenMemory()) && pcVoodoo(&pc, wantsVoodoo());
 	pc.card = chosenCard();          // (some games have a program for each)
