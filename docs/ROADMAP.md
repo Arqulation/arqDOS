@@ -192,6 +192,7 @@ Not there: its display, and the MIDI it would send back.
   half of a large collection's games are known by the names and sizes of their files. A layout's wheel of further keys is the first page of the on-screen keyboard, which L opens.
 - **Keyboard:** the XT's 83 keys with the codes they have there, and F11, F12 and Pause of the later ones (tests/keystest.c). The arrows and
   the other keys apart from the number pad send the pad's codes, without the later keyboards' prefix.
+- **Without a floppy** the names on drives A and B are the game's own files on C: an early game moved to a hard disk may still ask for them there.
 - **Swapping** from the frontend's disk menu, for CDs, or for drive A when a game has several floppies.
 - Not there: a copy protection on a disk that an image of sectors can't hold, and programs that drive the floppy controller themselves.
 
@@ -208,7 +209,7 @@ below a program packed by EXEPACK stays taken until that ends, as with LOADFIX; 
 ## 5. A game just starts
 
 **The processor since 2027-01-01** (`libretro/era.c`): by the year in the file's name, the 8088 to 1986, the 80286 to 1988, the 80386 to 1991,
-the DX2 at 66 MHz to 1995 and the DX4 at 100 after that; an 80386 at least for a program with a DOS extender. Without a year, the 80386, or the DX2
+the DX2 at 66 MHz to 1995 and the DX4 at 100 after that; an 80386 at least for a program with a DOS extender, or with a small later loader that has the 80386's long jumps (some 18 of the early games here). Without a year, the 80386, or the DX2
 with an extender. The dates of the files in a zip say nothing: of 1,324 zips nearly all had been packed again with one date. Before, it was
 the 8088 for every game.
 

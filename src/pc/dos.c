@@ -164,6 +164,10 @@ static uint16_t onDrive_(const struct Pc* pc, const char* name, char out[PC_PATH
 		drive = (unsigned) (upper(name[0]) - 'A');
 		name += 2;
 	}
+	// Without floppies drives A and B have the game's files too: an early game moved to a hard disk may still ask for them there
+	if (drive < 2 && !pcCurrent((struct Pc*) (uintptr_t) pc, drive)) {
+		drive = C;
+	}
 	const char* const now = pcCurrent((struct Pc*) (uintptr_t) pc, drive);
 	if (!now) {
 		return E_DRIVE;

@@ -5,6 +5,7 @@
 // A disk made here that starts the PC in DOS's place, by itself and by a batch file's BOOT: it reads and writes itself by the BIOS.
 
 #include "pc/pc.h"
+#include "pc/service.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -146,6 +147,10 @@ static bool onScreen(const struct Pc* pc, const char* what) {
 	return !what[n];
 }
 
+static const char* gameName(void* from, unsigned n) { return (void) from, (void) n, "GAME/PART.DAT"; }
+static int64_t gameSize(void* from, unsigned n) { return (void) from, (void) n, 9; }
+static bool gameRead(void* from, unsigned n, uint32_t at, void* to, uint32_t length) { return (void) from, (void) n, (void) at, memset(to, 0, length), true; }
+
 static bool files(const char* out) {
 	static struct Pc pc;
 	static uint8_t some[5000], back[5000];
@@ -207,11 +212,30 @@ static bool files(const char* out) {
 	return good;
 }
 
+// Without a floppy drive A has the game's files, by path and by where one is; with one it has its own
+static bool without(void) {
+	static struct Pc pc;
+	struct PcContent const content = { .count = 1, .name = gameName, .size = gameSize, .read = gameRead };
+	if (!pcCreate(&pc, 1 << 20) || !pcDiskGive(&pc, &content)) {
+		return false;
+	}
+	pcPower(&pc);
+	for (unsigned n = 0; n < 30; n++) {
+		pcRunFrame(&pc);
+	}
+	char out[PC_PATH];
+	bool good = !pcWhole(&pc, "a:part.dat", out) && pcDiskFind(&pc, out) >= 0;
+	good &= !pcWhole(&pc, "A:\\PART.DAT", out) && pcDiskFind(&pc, out) >= 0 && pcWhole(&pc, "E:PART.DAT", out);
+	pcDestroy(&pc);
+	printf("without a floppy drive A is %s\n", good ? "good" : "WRONG");
+	return good;
+}
+
 int main(int count, char** arguments) {
 	memcpy(image[0], sector, sizeof(sector));
 	image[0][510] = 0x55;
 	image[0][511] = 0xaa;
 	memcpy(image[0] + (27 + 1) * 512, "0 the disk", 11);
 	bool const all = starts(1, PC_8088) & starts(3, PC_8088) & starts(3, PC_80486);
-	return !(all & files(count > 1 ? arguments[1] : NULL));
+	return !(all & without() & files(count > 1 ? arguments[1] : NULL));
 }
