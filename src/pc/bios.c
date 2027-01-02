@@ -111,6 +111,15 @@ void pcServiceRom(uint8_t* rom) {
 	routine(rom, PC_NOTHING, nothing, sizeof(nothing));
 	routine(rom, PC_NO_IRQ, noIrq, sizeof(noIrq));
 	routine(rom, PC_MATHS, maths, sizeof(maths));
+	// The capital of a letter from 80h on, in AL, in code page 437; those below are the program's own affair
+	enum { LETTERS = PC_UPPER_AT + 18 };
+	static uint8_t const upper[] = {
+		0x3c, 0x80, 0x72, 0x0d, 0x3c, 0xa6, 0x73, 0x09,                      // cmp al,80h; jb over; cmp al,a6h; jae over
+		0x53, 0xbb, LETTERS & 0xff, LETTERS >> 8, 0x2c, 0x80, 0x2e, 0xd7, 0x5b, 0xcb,   // push bx; mov bx,LETTERS; sub al,80h; xlat cs:[bx]; pop bx; over: retf
+		0x80, 0x9a, 0x45, 0x41, 0x8e, 0x41, 0x8f, 0x80, 0x45, 0x45, 0x45, 0x49, 0x49, 0x49, 0x8e, 0x8f,
+		0x90, 0x92, 0x92, 0x4f, 0x99, 0x4f, 0x55, 0x55, 0x59, 0x99, 0x9a, 0x9b, 0x9c, 0x9d, 0x9e, 0x9f, 0x41, 0x49, 0x4f, 0x55, 0xa5, 0xa5,
+	};
+	memcpy(rom + PC_UPPER_AT, upper, sizeof(upper));
 	// Programs read the first half of the font where IBM's ROM has it
 	memcpy(rom + FONT_AT, pcFont, 128 * 8);
 	memcpy(rom + FONT_HIGH, pcFont + 128, 128 * 8);

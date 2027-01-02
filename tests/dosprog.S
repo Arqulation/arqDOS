@@ -338,6 +338,22 @@ parent:
 	check '&', e
 	cmp di, cx
 	check '&', e
+	// The country's routine for capitals: of one it changes, and of two it leaves
+	mov dx, offset place
+	mov ax, 0x3800
+	int 0x21
+	mov al, 0x81
+	call dword ptr [place+18]
+	cmp al, 0x9a
+	check '(', e
+	mov al, 'a'
+	call dword ptr [place+18]
+	cmp al, 'a'
+	check '(', e
+	mov al, 0xa6
+	call dword ptr [place+18]
+	cmp al, 0xa6
+	check '(', e
 	// What the BIOS says of the model, and where programs look for that
 	push es
 	mov ah, 0xc0
@@ -446,6 +462,7 @@ ticks:	.word 0, 0
 line:	.byte 10, 0
 	.space 12
 	.balign 2
+place:	.space 34
 buffer:	.space 512
 	.space 512
 stack:

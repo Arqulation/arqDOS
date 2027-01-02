@@ -1606,6 +1606,7 @@ static void country(struct Pc* pc) {
 	for (unsigned n = 0; n < 34; n++) {
 		put8(pc, SEG(X86_DS), DX + n, n < sizeof(usa) ? usa[n] : 0);
 	}
+	farPut(pc, SEG(X86_DS), DX + 18, 0xf000, PC_UPPER_AT);
 	AX = BX = 1;
 	done(pc, 0);
 }

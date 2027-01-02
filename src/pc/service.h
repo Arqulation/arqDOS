@@ -23,6 +23,7 @@ enum PcServices {
 };
 
 _Static_assert(!(PC_XMS * PC_SERVICE_SIZE & 0xff), "the address of PC_XMS");
+enum { PC_UPPER_AT = 0x1a00 };                       // DOS's routine for a letter's capital, which programs are told of with the country
 void pcServiceRom(uint8_t* rom);
 void pcModelRom(struct Pc* pc);                      // what in it depends on the card: a Tandy 1000 says it is one
 // The service whose routine has an instruction ending here, or -1
