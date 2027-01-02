@@ -46,6 +46,9 @@ bool pcDiskGiveCd(struct Pc* pc, const char* directory, const char* name, unsign
 // How likely a path is to be the game's program; 0: it's none
 int pcDiskRank(const struct Pc* pc, const char* path);
 bool pcDiskSetsUp(const char* path);   // a program that sets a game up, by its name
+enum { PC_STORY = 20 };
+bool pcDiskStory(struct Pc* pc, const char* path, char out[PC_STORY]);   // what an interpreter is to be given; false for none
+const char* pcDiskBasic(const char* name, unsigned turn);
 // Picks what starts, if nothing has been yet
 void pcDiskChoose(struct Pc* pc);
 // All that could, the likeliest first: how many, and the path of each

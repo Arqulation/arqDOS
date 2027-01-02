@@ -298,7 +298,7 @@ static bool isForDos(struct Pc* pc) {
 	bool looks = false;
 	for (unsigned which = 0; which < 2; which++) {
 		for (unsigned n = 0; n + 11 <= sizeof(first); n++) {
-			if (!memcmp(first + n, names[which], 11)) {
+			if (!strncasecmp((const char*) first + n, names[which], 11)) {   // (small letters in PC-DOS 2.0's)
 				looks = true;
 				if (pcFatFind(pc, paths[which]) >= 0) {
 					return false;

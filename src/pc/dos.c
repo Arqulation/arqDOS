@@ -2135,6 +2135,17 @@ void pcDosService(struct Pc* pc, int service) {
 		terminate(pc, 0, 1, 0);
 		break;
 	case PC_FAST_OUT: typeOut(pc, AL); break;
+	case PC_COMMAND: {
+		// A line for the command interpreter, without another one
+		char line[PC_LINE] = "";
+		unsigned const length = get8(pc, SEG(X86_DS), SI);
+		for (unsigned n = 0; n < length && n < PC_LINE - 1 && (line[n] = (char) get8(pc, SEG(X86_DS), SI + 1u + n)) != 13; n++) {
+			line[n + 1] = 0;
+		}
+		line[strcspn(line, "\r")] = 0;
+		pcShellCommand(pc, line);
+		break;
+	}
 	case PC_ABSOLUTE: case PC_ABSOLUTE_WRITE: absolute(pc, service == PC_ABSOLUTE_WRITE); break;
 	default: break;
 	}

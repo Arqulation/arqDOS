@@ -57,6 +57,8 @@ void pcServiceRom(uint8_t* rom) {
 	// (A wait looks at the clock some ten thousand times a second, as the PC AT's does at its clock chip)
 	static uint8_t const delay[] = { 0xfb, 0x51, 0xb9, 0x80, 0x00, 0xe2, 0xfe, 0x59, 0xe6, PC_SERVICE_PORT, 0xcf };   // sti; push cx; mov cx,128; loop $; pop cx
 	routine(rom, PC_DELAY, delay, sizeof(delay));
+	routine(rom, PC_COMMAND, plain, sizeof(plain));
+	routine(rom, PC_INVALID, plain, sizeof(plain));
 	routine(rom, PC_ABSOLUTE, absolute, sizeof(absolute));
 	routine(rom, PC_ABSOLUTE_WRITE, absolute, sizeof(absolute));
 	routine(rom, PC_CD_STRATEGY, called, sizeof(called));
@@ -139,6 +141,12 @@ void pcServiceAgain(struct Pc* pc, int service) {
 	push16(pc, (uint16_t) (PC_SERVICES + service * PC_SERVICE_SIZE + PC_SERVICE_WAIT));
 }
 
+void pcWaitOver(struct Pc* pc) {
+	uint16_t const at = bda16(pc, 0x98), segment = bda16(pc, 0x9a);
+	put8(pc, 0, PC_WAITING, 0);
+	put8(pc, segment, at, get8(pc, segment, at) | 0x80);
+}
+
 // The next thing the program's return goes through is another turn of the wait
 static void delayMore(struct Pc* pc) {
 	push16(pc, get16(pc, SEG(X86_SS), SP + 4u));
@@ -197,7 +205,7 @@ static void boot(struct Pc* pc) {
 		{ 0x00, PC_DIVIDE }, { 0x08, PC_TIMER }, { 0x09, PC_KEYBOARD }, { 0x10, PC_VIDEO }, { 0x11, PC_EQUIPMENT }, { 0x12, PC_MEMORY },
 		{ 0x13, PC_DISKS }, { 0x14, PC_SERIAL }, { 0x15, PC_CASSETTE }, { 0x16, PC_KEYS }, { 0x17, PC_PRINTER }, { 0x18, PC_BOOT },
 		{ 0x19, PC_BOOT }, { 0x1a, PC_TIME }, { 0x20, PC_DOS_END }, { 0x21, PC_DOS }, { 0x22, PC_SHELL }, { 0x23, PC_DOS_BREAK },
-		{ 0x24, PC_CRITICAL }, { 0x25, PC_ABSOLUTE }, { 0x26, PC_ABSOLUTE_WRITE }, { 0x27, PC_DOS_STAY }, { 0x29, PC_FAST_OUT }, { 0x2f, PC_MULTIPLEX },
+		{ 0x24, PC_CRITICAL }, { 0x25, PC_ABSOLUTE }, { 0x26, PC_ABSOLUTE_WRITE }, { 0x27, PC_DOS_STAY }, { 0x29, PC_FAST_OUT }, { 0x2e, PC_COMMAND }, { 6, PC_INVALID }, { 0x2f, PC_MULTIPLEX },
 		{ 0x0c, PC_MOUSE_IRQ }, { 0x33, PC_MOUSE }, { 0x75, PC_MATHS },
 	};
 	if (resume(pc)) {
@@ -598,7 +606,27 @@ void pcService(struct Pc* pc, int service) {
 		if (pcExtendedMemory(pc)) {
 			break;
 		}
-		// The PC AT's wait, of CX:DX millionths of a second
+		// The PC AT's waits, of CX:DX millionths of a second: for a byte whose highest bit is set then, while the program goes on, or not
+		if (AH == 0x83 && pc->m.processor != PC_8088 && AL == 1) {
+			put8(pc, 0, PC_WAITING, 0);
+			setFlag(pc, X86_CF, false);
+			break;
+		}
+		if ((AH == 0x83 || AH == 0x86) && pc->m.processor != PC_8088 && get8(pc, 0, PC_WAITING) & 1) {
+			setFlag(pc, X86_CF, true);
+			break;
+		}
+		if (AH == 0x83 && pc->m.processor != PC_8088) {
+			pc->m.delay = pcBoardNow() + ((uint64_t) CX << 16 | DX) * 315 / 22;
+			setBda16(pc, 0x98, BX);
+			setBda16(pc, 0x9a, SEG(X86_ES));
+			setBda16(pc, 0x9c, DX);
+			setBda16(pc, 0x9e, CX);
+			put8(pc, 0, PC_WAITING, 1);
+			AH = 0;
+			setFlag(pc, X86_CF, false);
+			break;
+		}
 		if (AH == 0x86 && pc->m.processor != PC_8088) {
 			pc->m.delay = pcBoardNow() + ((uint64_t) CX << 16 | DX) * 315 / 22;
 			setFlag(pc, X86_CF, false);
@@ -615,6 +643,15 @@ void pcService(struct Pc* pc, int service) {
 		break;
 	case PC_KEYS: keys(pc); break;
 	case PC_TIME: timeOfDay(pc); break;
+	case PC_INVALID: {
+		// An instruction the processor hasn't got would come again for ever. Before the 80386, LOCK went before any, and some
+		// games have it before MOVS and STOS: they go on without it
+		uint16_t const ip = get16(pc, SEG(X86_SS), SP);
+		if (get8(pc, get16(pc, SEG(X86_SS), SP + 2u), ip) == 0xf0) {
+			put16(pc, SEG(X86_SS), SP, (uint16_t) (ip + 1));
+		}
+		break;
+	}
 	case PC_MULTIPLEX:
 		if (!pcCdMultiplex(pc)) {
 			pcMultiplex(pc);

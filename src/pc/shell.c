@@ -303,6 +303,10 @@ static enum Did start(struct Pc* pc, const char* name, const char* tail, bool ca
 	if (did != UNKNOWN || strpbrk(name, "\\/:")) {
 		return did;
 	}
+	const char* other;
+	for (unsigned n = 0; did == UNKNOWN && (other = pcDiskBasic(name, n)) != NULL; n++) {
+		did = tryPath(pc, other, tail, called);
+	}
 	variable(pc, "PATH", 4, paths);
 	for (const char* at = paths; *at && did == UNKNOWN; ) {
 		unsigned const length = (unsigned) strcspn(at, ";");
@@ -1077,7 +1081,9 @@ static enum Did startPath(struct Pc* pc, const char* path) {
 		memcpy(directory, path, (size_t) (slash - path));
 	}
 	d->drive = (uint8_t) pcDriveOf(path);
-	return start(pc, slash ? slash + 1 : path, "", false);
+	char story[PC_STORY + 1] = " ";
+	bool const has = pcDiskStory(pc, path, story + 1);
+	return start(pc, slash ? slash + 1 : path, has ? story : "", false);
 }
 // A key in it; whether a program started
 static bool menuKey(struct Pc* pc, uint16_t key) {

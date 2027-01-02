@@ -18,7 +18,8 @@ enum PcServices {
 	PC_MULTIPLEX, PC_ABSOLUTE, PC_MOUSE, PC_MOUSE_IRQ, PC_EMS, PC_ABSOLUTE_WRITE, PC_CD_STRATEGY, PC_CD_INTERRUPT, PC_DELAY,
 	PC_SERVICE_COUNT,
 	// (PC_XMS's address ends in 00: some programs take what they were told of it, still in BL after a call that worked, for an error)
-	PC_CRITICAL = PC_SERVICE_COUNT, PC_NOTHING, PC_NO_IRQ, PC_MOUSE_END, PC_MATHS, PC_ROUTINES,   // (these need nothing of ours)
+	PC_CRITICAL = PC_SERVICE_COUNT, PC_NOTHING, PC_NO_IRQ, PC_MOUSE_END, PC_MATHS,   // (these need nothing of ours)
+	PC_COMMAND, PC_INVALID, PC_ROUTINES,     // (services too, here because save states have the addresses of those before)
 };
 
 _Static_assert(!(PC_XMS * PC_SERVICE_SIZE & 0xff), "the address of PC_XMS");
@@ -27,9 +28,11 @@ void pcModelRom(struct Pc* pc);                      // what in it depends on th
 // The service whose routine has an instruction ending here, or -1
 static inline int pcServiceAt(uint32_t ip) {
 	uint32_t const n = (ip - PC_SERVICES) / PC_SERVICE_SIZE;
-	return ip >= PC_SERVICES && n < PC_SERVICE_COUNT ? (int) n : -1;
+	return ip >= PC_SERVICES && (n < PC_SERVICE_COUNT || n == PC_COMMAND || n == PC_INVALID) ? (int) n : -1;
 }
 void pcService(struct Pc* pc, int service);
+enum { PC_WAITING = 0x4a0 };                         // INT 15h's wait while a program goes on, in the BIOS's memory: 1 while there is one
+void pcWaitOver(struct Pc* pc);
 
 // The CPU's registers
 typedef uint16_t __attribute__((may_alias)) PcHalf;

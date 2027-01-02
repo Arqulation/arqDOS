@@ -879,6 +879,13 @@ static void catchUp(void) {
 		uint64_t const next = pcMpuNext(on);
 		due = next < due ? next : due;
 	}
+	if (__builtin_expect(on->ram[PC_WAITING] & 1, 0)) {
+		if (now >= m->delay) {
+			pcWaitOver(on);
+		} else {
+			due = m->delay < due ? m->delay : due;
+		}
+	}
 }
 
 static uint8_t acknowledge(void) {

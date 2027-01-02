@@ -307,7 +307,42 @@ parent:
 	in al, 0x71
 	cmp al, 2
 	check 'Y', e
-4:	mov dx, offset end
+	// The wait that lets the program go on: 20 ms, and a second isn't taken meanwhile
+	mov ax, 0x8300
+	xor cx, cx
+	mov dx, 20000
+	mov bx, offset hooked
+	mov byte ptr [bx], 1
+	int 0x15
+	check '1', nc
+	mov ax, 0x8300
+	int 0x15
+	check '2', c
+	xor cx, cx
+5:	cmp byte ptr [hooked], 0x81
+	loopne 5b
+	check '3', e
+	// LOCK where the 80386 doesn't take it any more
+	mov si, offset made
+	mov di, offset hooked
+	.byte 0xf0
+	movsb
+	cmp byte ptr [hooked], 'M'
+	check '5', e
+	// A line for the command interpreter
+4:	push ds
+	push es
+	mov si, offset command
+	int 0x2e
+	pop es
+	pop ds
+	mov ax, 0x4300
+	mov dx, offset made
+	int 0x21
+	check '4', nc
+	mov dx, offset made
+	dos 0x3a
+	mov dx, offset end
 	dos 9
 	mov ax, 0x4c03
 	int 0x21
@@ -321,6 +356,8 @@ bad:
 	dos 2
 	ret
 
+command: .ascii "\x07md made\r"
+made:	.asciz "MADE"
 hello:	.ascii "child$"
 prompt:	.ascii " key?$"
 end:	.ascii "\r\n done\r\n$"

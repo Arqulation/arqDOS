@@ -230,7 +230,7 @@ static bool startsTitle(const struct Pc* pc, const char* path, bool (*called)(co
 static int rank(const struct Pc* pc, const char* path) {
 	static const char* const tools[] = { "SETUP", "INSTALL", "CONFIG", "SETSOUND", "SOUND", "README", "UNINST", "CATALOG", "ORDER", "SCORE",
 		"HELPME", "VIEW", "DOS4GW", "CWSDPMI", "LOADFIX", "UNIVBE", "PKUNZIP", "INST",
-		"BASIC", "GWBASIC", "QBASIC", "MONO", "HERC", "MANUAL" };
+		"BASIC", "GWBASIC", "QBASIC", "BASRUN", "BRUN", "MONO", "HERC", "MANUAL" };
 	// (Drive C has its folder's name here)
 	char whole[PC_PATH + 14];
 	snprintf(whole, sizeof(whole), "%s%s%s", pcOnCd(path) ? "" : pc->top, pc->top[0] && !pcOnCd(path) ? "\\" : "", path);
@@ -243,17 +243,23 @@ static int rank(const struct Pc* pc, const char* path) {
 	if (!value) {
 		return 0;
 	}
-	value += 1000 + (!strcmp(name, "RUN.BAT") ? 80 : !strncmp(name, "START.", 6) ? 21 - value : 0);
+	value += 1000 + (!strcmp(name, "RUN.BAT") || !strcmp(name, "RUNME.BAT") ? 80 : !strncmp(name, "START.", 6) ? 21 - value : 0);
 	// (START is likelier than any but one named like the game's folder)
 	for (const char* p = path; *p; p++) {
 		value -= *p == '\\' ? 100 : 0;
 	}
 	for (unsigned n = 0; n < sizeof(tools) / sizeof(*tools); n++) {
-		value -= !strncmp(name, tools[n], strlen(tools[n])) ? 50 : 0;
+		value -= !strncmp(name + (*name == '_'), tools[n], strlen(tools[n])) ? 50 : 0;
 	}
 	value -= strstr(name, "EDIT") ? 50 : 0;   // (a game's editor)
-	value -= !strcmp(name, "MRESET.COM") || !strncmp(name, "MOUSE.", 6) ? 130 : 0;   // (the mouse's own)
+	value -= !strcmp(name, "MRESET.COM") || !strcmp(name, "TRCOLOR.EXE") || !strncmp(name, "MOUSE.", 6) ? 130 : 0;   // (the mouse's own, and an interpreter's colours)
 	value -= dot - name > 3 && (!strncmp(dot - 3, "FIX", 3) || !strncmp(dot - 3, "CRK", 3)) ? 130 : 0;   // (run once, and even beside the folder of the game)
+	if (!strcmp(name, "BASICA.COM")) {
+		// (Where BASIC.EXE is as well it only starts that, and some want it on a floppy)
+		char basic[PC_PATH];
+		snprintf(basic, sizeof(basic), "%.*sBASIC.EXE", (int) (strlen(own) - strlen(name)), own);
+		value -= givenFind(pc, basic, (unsigned) strlen(basic)) >= 0 ? 40 : 0;
+	}
 	if (slash) {
 		const char* folder = slash;
 		while (folder > path && folder[-1] != '\\') {
@@ -269,6 +275,17 @@ static int rank(const struct Pc* pc, const char* path) {
 		beside += !strncmp(pc->given[n].path, own, stem);
 	}
 	value += beside > 3 ? 15 : beside * 5;
+	// One of three or more with numbers, that another starts
+	if (dot - name > 2 && dot[-1] >= '1' && dot[-1] <= '9' && !(dot[-2] >= '0' && dot[-2] <= '9')) {
+		char other[PC_PATH];
+		unsigned numbers = 0;
+		snprintf(other, sizeof(other), "%s", own);
+		for (char c = '1'; c <= '9'; c++) {
+			other[stem - 2] = c;
+			numbers += givenFind(pc, other, (unsigned) strlen(other)) >= 0;
+		}
+		value -= numbers > 2 ? 30 : 0;
+	}
 	// Folders of what isn't the game itself, or is another time
 	static const char* const others[] = { "CRACK", "BACKUP", "OLD", "SAVE", "SAVES", "UTIL", "UTILS", "TOOLS", "PATCH", "PATCHES", "DRIVERS", "TEMP" };
 	for (const char* p = own; strchr(p, '\\'); p = strchr(p, '\\') + 1) {
@@ -280,7 +297,7 @@ static int rank(const struct Pc* pc, const char* path) {
 	// Papers and helpers, by their whole names: each may be the start of a game's
 	unsigned const letters = (unsigned) (dot - name);
 	static const char* const papers[] = { "HELP", "READ", "PRINT", "PRINTME", "PRINTMAN", "PRINTDOC", "REGISTER", "VERS", "FIX", "FIXIT", "MAKEBOOT", "DEMO", "INTRO", "COMMAND", "PROTECT",
-		"DISPLAY", "VALIDATE", "SETMODE", "ADLIB", "ADLIBG", "SBLASTER", "IBMSND", "IBMBAK", "TANDY", "PAUDIO", "SOURCE", "LANTSND", "CVXSND", "SMSND", "ECHOII" };
+		"DISPLAY", "VALIDATE", "SETMODE", "ADLIB", "ADLIBG", "SBLASTER", "IBMSND", "IBMBAK", "TANDY", "PAUDIO", "SOURCE", "LANTSND", "CVXSND", "SMSND", "ECHOII", "MKCHRTAB", "IN", "INS" };
 	for (unsigned n = 0; n < sizeof(papers) / sizeof(*papers); n++) {
 		value -= letters == strlen(papers[n]) && !strncmp(name, papers[n], letters) ? 30 : 0;
 	}
@@ -469,10 +486,15 @@ static bool startsNothing(struct Pc* pc, const struct PcGiven* g) {
 		}
 		// (In any folder: it may go to another first)
 		bool there = false;
+		char asked[13];
+		snprintf(asked, sizeof(asked), "%.*s", (int) length, line);
+		bool const basic = pcDiskBasic(asked, 0) != NULL;
 		for (unsigned n = 0; n < pc->givenCount && !there; n++) {
 			const char* const slash = strrchr(pc->given[n].path, '\\');
 			const char* const its = slash ? slash + 1 : pc->given[n].path;
 			there = !strncasecmp(its, line, length) && (!its[length] || (its[length] == '.' && !memchr(line, '.', length)));
+			const char* const ends = strrchr(its, '.');
+			there |= basic && ends && (!strcmp(ends, ".COM") || !strcmp(ends, ".EXE")) && pcDiskBasic(its, 0);
 		}
 		if (there) {
 			return false;
@@ -480,6 +502,75 @@ static bool startsNothing(struct Pc* pc, const struct PcGiven* g) {
 		missing++;
 	}
 	return missing != 0 || (sets && !others);
+}
+// What a program that plays others' files is to be given: the story beside an interpreter, the listing beside a BASIC. The one
+// with the game's name or its folder's, or one named as the first of several would be, or the largest
+bool pcDiskStory(struct Pc* pc, const char* path, char out[PC_STORY]) {
+	static const struct { const char* name; const char* before; const char* kinds; } players[] = {
+		{ "FROTZ", "", ".Z1.Z2.Z3.Z4.Z5.Z6.Z7.Z8.DAT." }, { "JZIP", "", ".Z1.Z2.Z3.Z4.Z5.Z6.Z7.Z8.DAT." }, { "TR", "", ".GAM." }, { "TRX", "", ".GAM." },
+		{ "BASIC", "", ".BAS." }, { "BASICA", "", ".BAS." }, { "GWBASIC", "", ".BAS." }, { "QBASIC", "/RUN ", ".BAS." } };
+	const char* const slash = strrchr(path, '\\');
+	const char* const name = slash ? slash + 1 : path;
+	size_t const folder = (size_t) (name - path), letters = strcspn(name, ".");
+	unsigned player = 0;
+	while (player < sizeof(players) / sizeof(*players) && (strlen(players[player].name) != letters || strncmp(players[player].name, name, letters))) {
+		player++;
+	}
+	if (player == sizeof(players) / sizeof(*players) || !strcmp(name + letters, ".BAT") || pcOnCd(path)) {
+		return false;
+	}
+	// (Its own folder's name, or drive C's)
+	const char* in = slash ? slash : pc->top + strlen(pc->top);
+	const char* const from = slash ? path : pc->top;
+	size_t const ends = (size_t) (in - from);
+	while (in > from && in[-1] != '\\') {
+		in--;
+	}
+	size_t const wide = ends - (size_t) (in - from);
+	const struct PcGiven* best = NULL;
+	int most = 0;
+	for (unsigned n = 0; n < pc->givenCount; n++) {
+		const struct PcGiven* const g = &pc->given[n];
+		const char* const own = g->path + folder;
+		const char* const dot = g->attributes & PC_DIRECTORY || strncmp(g->path, path, folder) || strchr(own, '\\') ? NULL : strrchr(own, '.');
+		char kind[6];
+		if (!dot || !dot[1] || !g->size) {
+			continue;
+		}
+		snprintf(kind, sizeof(kind), "%.4s.", dot);
+		uint8_t version = 0;
+		if (!strstr(players[player].kinds, kind)) {
+			continue;
+		}
+		readGiven(pc, g, 0, &version, 1);
+		if (strstr(players[player].kinds, ".Z3.") && (!version || version > 8)) {
+			continue;                // (every story starts with its version)
+		}
+		static const char* const first[] = { "MENU", "START", "MAIN", "GAME", "AUTO", "AUTOEXEC" };
+		size_t const length = (size_t) (dot - own);
+		int value = 1 + (length > 1 && length <= wide && !strncmp(in, own, length < 4 ? length : 4) ? 2 : 0) + (inTitle(pc->title, own, length) ? 4 : isInitials(pc->title, own, length) ? 3 : 0);
+		for (unsigned i = 0; i < sizeof(first) / sizeof(*first); i++) {
+			value += strlen(first[i]) == length && !strncmp(first[i], own, length);
+		}
+		if (value > most || (value == most && g->size > best->size)) {
+			most = value;
+			best = g;
+		}
+	}
+	if (best) {
+		snprintf(out, PC_STORY, "%s%.12s", players[player].before, best->path + folder);
+	}
+	return best != NULL;
+}
+// One BASIC does for another: the next to try, NULL at the end or if it isn't one
+const char* pcDiskBasic(const char* name, unsigned turn) {
+	static const char* const all[] = { "BASIC", "BASICA", "GWBASIC" };
+	size_t const length = strcspn(name, ".");
+	bool is = false;
+	for (unsigned n = 0; n < 3; n++) {
+		is |= strlen(all[n]) == length && !strncasecmp(name, all[n], length);
+	}
+	return is && turn < 3 ? all[turn] : NULL;
 }
 // Neither can be what is wanted
 static bool isNone(struct Pc* pc, const struct PcGiven* g) { return isForWindows(pc, g) || startsNothing(pc, g); }

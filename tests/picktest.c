@@ -38,10 +38,25 @@ static const char* const sets[][7] = {
 	// (A batch file that only sets what programs look for, and the mouse's helper, aren't it)
 	{ "BLUE.BAT", "SKY/AUTOEXEC.BAT", "SKY/BLUE.BAT", "SKY/ROCK/BLUE.EXE" },
 	{ "FLY\\WING.EXE", "SKY/MRESET.COM", "SKY/FLY/WING.EXE" },
+	// (Nor one of several parts, or what copies it)
+	{ "PS.EXE", "WORDS/WORDS1.EXE", "WORDS/WORDS2.EXE", "WORDS/WORDS3.EXE", "WORDS/PS.EXE" },
+	{ "RUGBY.EXE", "INROWS/IN.BAT", "INROWS/RUGBY.EXE" },
+	{ "RUNME.BAT", "MOON/MOON.EXE", "MOON/RUNME.BAT" },
 	// (A loader has the game's name inside, and so has what changes it)
 	{ "MAKER.COM", "WAR/END.EXE", "WAR/MAKER.COM", "WAR/OPEN.DAT" },
 	{ "END.EXE", "WAR/END.EXE", "WAR/WARCRK.COM", "WAR/OPEN.DAT" },
 	{ "END.EXE", "WAR/END.EXE", "WAR/OTHER.COM", "WAR/OPEN.DAT" },
+};
+// (An interpreter, what it is given, and what there is. The stories begin with their version, 3)
+static const char* const stories[][7] = {
+	{ "FROTZ.EXE", "CAVE.DAT", "CAVES/FROTZ.EXE", "CAVES/CAVE.DAT", "CAVES/CWSDPMI.EXE" },
+	{ "FROTZ.EXE", "", "CAVES/FROTZ.EXE", "CAVES/SOUND.DAT" },
+	{ "TR.EXE", "TALE.GAM", "TOLD/TRCOLOR.EXE", "TOLD/TR.EXE", "TOLD/TALE.GAM" },
+	{ "BASICA.COM", "LANTERNS.BAS", "FLY/BASICA.COM", "FLY/A.BAS", "FLY/LANTERNS.BAS", "FLY/START.BAS" },
+	{ "QBASIC.EXE", "/RUN MENU.BAS", "FLY/QBASIC.EXE", "FLY/A.BAS", "FLY/MENU.BAS" },
+	{ "BASIC.EXE", "YL.BAS", "FLY/BASICA.COM", "FLY/BASIC.EXE", "FLY/PLAY.BAS", "FLY/YL.BAS" },
+	// (One BASIC does for another)
+	{ "CHASED.BAT", "", "FLY/CHASED.BAT", "FLY/GWBASIC.EXE", "FLY/GO.BAS" },
 };
 static const char* name(void* from, unsigned n) { return (*(const char* const(*)[7]) from)[n + 1]; }
 static int64_t size(void* from, unsigned n) { return (void) from, (void) n, 1000; }
@@ -49,6 +64,7 @@ static bool readFile(void* from, unsigned n, uint32_t at, void* to, uint32_t cou
 	(void) at;
 	const char* const first = name(from, 0);
 	const char* const text = !strncmp(first, "CHASE", 5) ? "@echo off\r\ngone x\r\n" : !strcmp(name(from, n), "YELL/GO.BAT") ? "sound\r\n@yellow /2\r\n" :
+		!strcmp(name(from, n), "CAVES/CAVE.DAT") ? "\3" : !strcmp(name(from, n), "FLY/CHASED.BAT") ? "basica go\r\n" :
 		!strcmp(name(from, n), "LENS/DRIVE.BAT") ? "sound\r\nYL\r\n" :
 		!strcmp(name(from, n), "SKY/AUTOEXEC.BAT") ? "\r\nREM of the card\r\nset BLASTER=A220\r\n" : !strcmp(name(from, n), "SKY/BLUE.BAT") ? "blue\r\n" :
 		!strcmp(name(from, n), "WAR/MAKER.COM") || !strcmp(name(from, n), "WAR/WARCRK.COM") ? "driver.com $end.exe" : !strcmp(name(from, n), "WAR/OTHER.COM") ? "bend.exe end.exec" : "";
@@ -72,6 +88,19 @@ int main(void) {
 		pc.program[0] = 0;
 		if (!pcDiskGive(&pc, &content) || strcmp(pc.program, sets[n][0])) {
 			printf("picktest: %s rather than %s\n", pc.program, sets[n][0]);
+			wrong++;
+		}
+	}
+	for (unsigned n = 0; n < sizeof(stories) / sizeof(*stories); n++, count++) {
+		struct PcContent content = { .from = (void*) &stories[n][1], .name = name, .size = size, .read = readFile, .title = "/games/The Yellow Lanterns (1990).zip" };
+		while (content.count < 5 && stories[n][content.count + 2]) {
+			content.count++;
+		}
+		char story[PC_STORY] = "";
+		pc.program[0] = 0;
+		bool const good = pcDiskGive(&pc, &content) && (pcDiskStory(&pc, pc.program, story), true);
+		if (!good || strcmp(pc.program, stories[n][0]) || strcmp(story, stories[n][1])) {
+			printf("picktest: %s given '%s' rather than %s given '%s'\n", pc.program, story, stories[n][0], stories[n][1]);
 			wrong++;
 		}
 	}
