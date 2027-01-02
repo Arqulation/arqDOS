@@ -303,7 +303,7 @@ static void packed(struct PcSound* s, uint8_t bits, bool reference, int32_t leng
 	s->codesLeft = 0;
 }
 
-static void obey(struct PcSound* s, uint64_t now) {
+static void obey(struct Pc* pc, struct PcSound* s, uint64_t now) {
 	uint8_t const command = s->command, * const a = s->args;
 	int32_t const length = (a[0] | a[1] << 8) + 1, block = s->block + 1;
 	if (command >= 0xb0 && command < 0xd0) {
@@ -390,6 +390,17 @@ static void obey(struct PcSound* s, uint64_t now) {
 		say(s, is16(s) ? 4 : s->card == PC_SOUND_SBPRO ? 3 : 2);
 		say(s, is16(s) ? 5 : s->card == PC_SOUND_SBPRO ? 2 : 1);
 		break;
+	case 0xe2: {
+		// Creative's drivers ask the card whether it is one of theirs: each byte goes into a sum by a key that turns, and the sum
+		// into memory by DMA. (CT-VOICE.DRV has its first and last values: 06h and 6Bh after a reset are to make 3Ah and 08h)
+		uint8_t const key = s->proofKey ^ 0x96;
+		uint8_t const sum = (uint8_t) ((s->proof ^ 0xaa) + (a[0] ^ key));
+		uint16_t data = sum;
+		s->proof = sum ^ 0xaa;
+		s->proofKey = (uint8_t) (key >> 2 | key << 6) ^ 0x96;
+		pcBoardDma(pc, channelOf(s, false), true, &data);
+		break;
+	}
 	case 0xe3:
 		// (Creative's drivers ask for it to know their own card by)
 		for (const char* c = "COPYRIGHT (C) CREATIVE TECHNOLOGY LTD, 1992."; is16(s); c++) {
@@ -408,6 +419,7 @@ static void obey(struct PcSound* s, uint64_t now) {
 }
 
 static void dspReset(struct PcSound* s) {
+	s->proof = s->proofKey = 0;
 	s->kind = IDLE;
 	s->due = s->busy = 0;
 	s->input = s->again = s->stereo = s->isSigned = s->fast = s->ending = s->paused = s->right = 0;
@@ -422,7 +434,7 @@ static void wake(struct PcSound* s, uint64_t now) {
 	}
 }
 
-static void dspWrite(struct PcSound* s, uint8_t data, uint64_t now) {
+static void dspWrite(struct Pc* pc, struct PcSound* s, uint8_t data, uint64_t now) {
 	wake(s, now);
 	if (s->resetting || s->ready || s->fast || s->uart) {
 		return;
@@ -435,7 +447,7 @@ static void dspWrite(struct PcSound* s, uint8_t data, uint64_t now) {
 		s->args[s->argCount++] = data;
 	}
 	if (s->argCount >= argsOf(s, s->command)) {
-		obey(s, now);
+		obey(pc, s, now);
 		s->command = s->argCount = 0;
 	}
 }
@@ -611,7 +623,7 @@ void pcSoundOut(struct Pc* pc, uint16_t port, uint8_t data, uint64_t now) {
 			s->ready = now + RESET_TIME;
 		}
 		break;
-	case 0xc: dspWrite(s, data, now); break;
+	case 0xc: dspWrite(pc, s, data, now); break;
 	default: break;
 	}
 }
@@ -689,6 +701,6 @@ void pcSoundLoaded(struct Pc* pc) {
 	for (unsigned n = 0; n < sizeof(flags) / sizeof(*flags); n++) {
 		*flags[n] = *flags[n] != 0;
 	}
-	memset(s->reserved, 0, sizeof(s->reserved));
+	s->reserved = 0;
 	mix(s);
 }

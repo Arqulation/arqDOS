@@ -101,6 +101,16 @@ static void found(void) {
 		CHECK(in(0x22a) == 0xca);
 		dsp(0xe4), dsp(0x77), dsp(0xe8);
 		CHECK(in(0x22a) == 0x77);
+		// (Creative's drivers: two bytes, and what the card makes of them goes over them by DMA)
+		for (unsigned again = 0; again < 2; again++) {
+			store(0x30091, 0x06), store(0x30092, 0x6b);
+			pcBoardOut(pc, 0x0a, 5), pcBoardOut(pc, 0x0c, 0), pcBoardOut(pc, 0x0b, 0x45);
+			pcBoardOut(pc, 2, 0x91), pcBoardOut(pc, 2, 0), pcBoardOut(pc, 3, 1), pcBoardOut(pc, 3, 0);
+			pcBoardOut(pc, 0x83, 3), pcBoardOut(pc, 0x0a, 1);
+			dsp(0xe2), dsp(0x06), dsp(0xe2), dsp(0x6b);
+			CHECK(pcRead8(pc, 0x30091) == 0x3a && pcRead8(pc, 0x30092) == 0x08);
+			CHECK(reset());
+		}
 		dsp(0xd8);
 		CHECK(in(0x22a) == 0);
 		dsp(0xd1), dsp(0xd8);
