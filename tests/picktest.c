@@ -54,6 +54,10 @@ static const char* const sets[][7] = {
 	{ "BLOB.COM", "BALLS/SONG.EXE", "BALLS/BLOB.COM", "BALLS/BLOB.EXE" },
 	// (Somebody's, and what puts a game on the hard disk)
 	{ "BOOTS.EXE", "FEET/GBINSTAL.EXE", "FEET/BOOTS.EXE" },
+	// (A loader that wants the floppy, for the program beside it; or for one that isn't)
+	{ "LAMPS.EXE", "LANTERN/LANTERNS.EXE", "LANTERN/LAMPS.EXE" },
+	{ "LANTERNS.EXE", "LANTERN/LANTERNS.EXE", "LANTERN/LAMP.EXE" },
+	{ "LANTERN.EXE", "LANTERN/LANTERN.EXE", "LANTERN/BASRUN.EXE" },
 	// (The sound card's driver isn't the game)
 	{ "DEEP\\OTHER.EXE", "TUNE/SBFMDRV.COM", "TUNE/DEEP/OTHER.EXE", "TUNE/SB/SBFMDRV.COM" },
 	// (A loader has the game's name inside, and so has what changes it)
@@ -82,7 +86,7 @@ static bool readFile(void* from, unsigned n, uint32_t at, void* to, uint32_t cou
 		!strcmp(name(from, n), "CAVES/CAVE.DAT") ? "\3" : !strcmp(name(from, n), "FLY/CHASED.BAT") ? "basica go\r\n" :
 		!strcmp(name(from, n), "LENS/DRIVE.BAT") ? "sound\r\nYL\r\n" :
 		!strcmp(name(from, n), "SKY/AUTOEXEC.BAT") ? "\r\nREM of the card\r\nset BLASTER=A220\r\n" : !strcmp(name(from, n), "SKY/BLUE.BAT") ? "blue\r\n" :
-		!strcmp(name(from, n), "WAR/MAKER.COM") || !strcmp(name(from, n), "WAR/WARCRK.COM") ? "driver.com $end.exe" : !strcmp(name(from, n), "BALLS/BLOB.COM") ? "song.exe $blob.exe" : !strcmp(name(from, n), "WAR/OTHER.COM") ? "bend.exe end.exec" : "";
+		!strcmp(name(from, n), "LANTERN/LANTERN.EXE") ? "MZ A:BASRUN.EXE" : !strcmp(name(from, n), "LANTERN/LANTERNS.EXE") ? "MZ a:lamps.exe" : !strcmp(name(from, n), "WAR/MAKER.COM") || !strcmp(name(from, n), "WAR/WARCRK.COM") ? "driver.com $end.exe" : !strcmp(name(from, n), "BALLS/BLOB.COM") ? "song.exe $blob.exe" : !strcmp(name(from, n), "WAR/OTHER.COM") ? "bend.exe end.exec" : "";
 	memset(to, 0, count);
 	memcpy(to, text, strlen(text) < count ? strlen(text) : count);
 	return true;

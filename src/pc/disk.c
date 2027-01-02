@@ -300,6 +300,34 @@ static bool startsMissing(const struct Pc* pc, const char* path, int file) {
 	return missing && its;
 }
 
+// Whether a loader of a few sectors starts a program of the floppy's, A:GAME.EXE, that lies beside it here
+static bool startsFloppys(const struct Pc* pc, const char* path, int file) {
+	char text[2049], beside[PC_PATH];
+	size_t const folder = strrchr(path, '\\') ? (size_t) (strrchr(path, '\\') + 1 - path) : 0;
+	uint32_t const size = pc->given[file].size;
+	if (size >= sizeof(text) || !pc->content.read(pc->content.from, pc->given[file].file, 0, text, size)) {
+		return false;
+	}
+	for (uint32_t at = 0; at + 7 <= size; at++) {
+		uint32_t to = at + 2;
+		while (to < size && to - at < 10 && isalnum((unsigned char) text[to])) {
+			to++;
+		}
+		if (strncasecmp(text + at, "A:", 2) || to == at + 2 || to + 4 > size || strncasecmp(text + to, ".EXE", 4) || folder + (to - at) + 3 > sizeof(beside)) {
+			continue;
+		}
+		unsigned const all = (unsigned) snprintf(beside, sizeof(beside), "%.*s%.*s.EXE", (int) folder, path, (int) (to - at - 2), text + at + 2);
+		for (char* c = beside; *c; c++) {
+			*c = (char) toupper((unsigned char) *c);
+		}
+		// (Not what a BASIC program runs on)
+		if (strcmp(beside, path) && strncmp(beside + folder, "BASRUN", 6) && strncmp(beside + folder, "BRUN", 4) && givenFind(pc, beside, all) >= 0) {
+			return true;
+		}
+	}
+	return false;
+}
+
 static int rank(const struct Pc* pc, const char* path) {
 	static const char* const tools[] = { "SETUP", "INSTALL", "CONFIG", "SETSOUND", "SOUND", "README", "UNINST", "CATALOG", "ORDER", "SCORE",
 		"HELPME", "VIEW", "DOS4GW", "CWSDPMI", "LOADFIX", "UNIVBE", "PKUNZIP", "INST",
@@ -386,6 +414,7 @@ static int rank(const struct Pc* pc, const char* path) {
 	// The game's first letter and START, as a batch file of a few lines (a long one has a menu of papers to read)
 	value += letters == 6 && !strcmp(name + 1, "START.BAT") && *name == toupper((unsigned char) pc->title[!strncmp(pc->title, "The ", 4) ? 4 : 0]) && size < 128 ? 40 : 0;
 	value -= size && size <= 1024 && !strcmp(dot, ".COM") && startsMissing(pc, own, file) ? 10 : 0;
+	value -= size && size <= 2048 && !strcmp(dot, ".EXE") && startsFloppys(pc, own, file) ? 60 : 0;
 	bool const forCard = letters > 3 && (!strncmp(dot - 3, "CGA", 3) || !strncmp(dot - 3, "EGA", 3));
 	value += inTitle(pc->title, name, letters) || (!strcmp(dot, ".BAT") && !forCard && startsTitle(pc, own, inTitle)) ? 20 : 0;
 	// A batch file for another card than this one's
