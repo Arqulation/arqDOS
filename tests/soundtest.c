@@ -87,6 +87,11 @@ static void found(void) {
 	};
 	uint8_t data;
 	char says[40];
+	// (Its answer to a reset takes a while, and is there before the 100 us that a program is to wait for it)
+	start(PC_80486, PC_SOUND_SB16);
+	out(0x226, 1), out(0x226, 0);
+	CHECK(pcSoundIn(pc, 0x22e, pc->m.clock + 430, &data) && !(data & 0x80));
+	CHECK(pcSoundIn(pc, 0x22e, pc->m.clock + 1150, &data) && data & 0x80);
 	start(PC_8088, PC_SOUND_NONE);
 	CHECK(!pcSoundIn(pc, 0x22a, pc->m.clock, &data) && !pcSoundIn(pc, 0x388, pc->m.clock, &data));
 	for (unsigned n = 0; n < 3; n++) {

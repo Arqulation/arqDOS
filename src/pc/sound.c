@@ -20,7 +20,7 @@
 
 enum Kind { IDLE, BYTES, WORDS, PACKED, PAUSE };
 enum {
-	RESET_TIME = 1432,               // 100 us
+	RESET_TIME = 1002,               // 70 us: a program is to take it that there is no card when 100 have gone by, and some only look a hundred times
 	BYTE_TIME = 36,                  // 2.5 us, for a command's byte
 	IRQ_8 = 1, IRQ_16 = 2,
 	MIDDLE = 128,
