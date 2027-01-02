@@ -106,8 +106,17 @@ struct PcGate {
 	uint8_t index;                   // of the clock chip's memory
 	uint8_t shutdown;                // its byte 0Fh: what the BIOS does after a reset
 	uint8_t reset;                   // the processor was, and the BIOS hasn't seen it yet
-	uint8_t reserved[3];
+	uint8_t clockA, clockB;          // the clock chip's registers, as they differ from the BIOS's 26h and 02h
+	uint8_t clockC;                  // what has happened since it was read, and bit 0: somebody reads it
 };
+
+// The PC AT's second interrupt controller, as far as there is something on it: the clock chip on IRQ 8. What is zero is as the BIOS has it
+struct PcSlave {
+	uint8_t open, serving;           // not masked; in service
+	uint8_t base;                    // the first vector, exclusive-or 70h
+	uint8_t how;                     // enum PcSlaveHow
+};
+enum PcSlaveHow { PC_SLAVE_STEP = 3, PC_SLAVE_FOURTH = 4, PC_SLAVE_ISR = 8, PC_SLAVE_TAKEN = 16 };   // (the initialization word it waits for, and if there's a fourth)
 
 // The XMS driver's
 enum { PC_XMS_BLOCKS = 63, PC_UPPER_BLOCKS = 8, PC_HIGH_AREA = 1088 };   // (that in KB: past the 64 KB above the first megabyte)
@@ -185,7 +194,7 @@ struct PcState {
 	uint8_t processor;               // enum PcProcessor
 	uint8_t reserved;
 	uint32_t fraction;               // a faster processor's time past the clock, in PC_FRACTIONS of one
-	uint32_t reserved2;
+	struct PcSlave slave;
 	uint64_t delay;                  // when the wait a program asked the BIOS for is over
 	struct PcGate gate;
 	struct PcXms xms;

@@ -570,6 +570,62 @@ static void fastReset(void) {
 	on->m.gate.reset = 1;
 }
 
+// The clock chip's interrupts: one that comes again and again, from twice to 8192 times a second, and one a second. Its crystal's turns since
+// power-on, 32,768 a second, are the clock's by 11264 / 4921875
+enum { CLOCK_PERIODIC = 0x40, CLOCK_SECOND = 0x10, CLOCK_READ = 1 };
+static uint64_t crystal(uint64_t at) { return at * 11264 / 4921875; }
+static unsigned clockShift(const struct PcGate* g) {
+	unsigned const rate = (g->clockA ^ 0x26) & 15;
+	return !rate ? 0 : rate < 3 ? rate + 6 : rate - 1;
+}
+static bool clockAsks(const struct PcGate* g) { return g->clockC & (g->clockB ^ 2) & (CLOCK_PERIODIC | CLOCK_SECOND); }
+// From one time to another, both in the timer's clocks
+static void clockRun(struct PcGate* g, uint64_t from, uint64_t to) {
+	uint64_t const before = crystal(from * PC_TIMER_CLOCK), after = crystal(to * PC_TIMER_CLOCK);
+	unsigned const rate = (g->clockA ^ 0x26) & 15;
+	if (rate && before >> clockShift(g) != after >> clockShift(g)) {
+		g->clockC |= CLOCK_PERIODIC;
+	}
+	if (before >> 15 != after >> 15) {
+		g->clockC |= CLOCK_SECOND;
+	}
+}
+// When it next has something to ask for
+static uint64_t clockNext(const struct PcGate* g, uint64_t timed) {
+	uint64_t const turns = crystal(timed * PC_TIMER_CLOCK);
+	unsigned const on = g->clockB ^ 2, shift = on & CLOCK_PERIODIC && (g->clockA ^ 0x26) & 15 ? clockShift(g) : on & CLOCK_SECOND ? 15 : 64;
+	if (shift == 64) {
+		return UINT64_MAX;
+	}
+	uint64_t const at = (((turns >> shift) + 1) << shift) * 4921875 / 11264 + 1;
+	return (at + PC_TIMER_CLOCK - 1) / PC_TIMER_CLOCK * PC_TIMER_CLOCK;
+}
+
+// The second interrupt controller
+static bool slaveAsks(const struct PcState* m) {
+	return m->slave.open & 1 && !(m->slave.serving & 1) && !(m->slave.how & PC_SLAVE_TAKEN) && clockAsks(&m->gate);
+}
+static void slaveWrite(struct PcSlave* s, unsigned a0, uint8_t data) {
+	unsigned const step = s->how & PC_SLAVE_STEP;
+	if (a0 && step) {
+		if (step == 1) {
+			s->base = (data & 0xf8) ^ 0x70;
+		}
+		unsigned const next = step == 1 ? 2 : step == 2 && s->how & PC_SLAVE_FOURTH ? 3 : 0;
+		s->how = (uint8_t) ((s->how & ~PC_SLAVE_STEP) | next);
+	} else if (a0) {
+		s->open = (uint8_t) ~data;
+	} else if (data & 0x10) {
+		s->open = 0xff;
+		s->serving = 0;
+		s->how = (uint8_t) (1 | (data & 1 ? PC_SLAVE_FOURTH : 0));
+	} else if (data & 8) {
+		s->how = data & 2 ? (uint8_t) ((s->how & ~PC_SLAVE_ISR) | (data & 1 ? PC_SLAVE_ISR : 0)) : s->how;
+	} else if (data & 0x20) {
+		s->serving &= (uint8_t) (data & 0x40 ? ~(1u << (data & 7)) : s->serving - 1u);
+	}
+}
+
 // The PC AT's ports: false if this isn't one
 static bool gateIn(struct PcState* m, uint16_t port, uint8_t* data) {
 	struct PcGate* const g = &m->gate;
@@ -586,6 +642,17 @@ static bool gateIn(struct PcState* m, uint16_t port, uint8_t* data) {
 	case 0x71: {
 		uint32_t const more = (on->ramSize >> 10) - 1024;
 		switch (g->index) {
+		case 0x0a: *data = g->clockA ^ 0x26; break;
+		case 0x0b: *data = g->clockB ^ 2; break;
+		case 0x0c:
+			if (!(g->clockC & CLOCK_READ)) {
+				g->clockC |= CLOCK_PERIODIC | CLOCK_SECOND;     // (nobody has asked since power-on)
+			}
+			*data = (uint8_t) ((g->clockC & ~CLOCK_READ) | (clockAsks(g) ? 0x80 : 0));
+			g->clockC = CLOCK_READ;
+			m->slave.how &= (uint8_t) ~PC_SLAVE_TAKEN;
+			catchUp();
+			break;
 		case 0x0f: *data = g->shutdown; break;
 		case 0x15: *data = (uint8_t) (PC_LOW_RAM >> 10 & 0xff); break;
 		case 0x16: *data = PC_LOW_RAM >> 18; break;
@@ -596,9 +663,12 @@ static bool gateIn(struct PcState* m, uint16_t port, uint8_t* data) {
 		return true;
 	}
 	case 0x92: *data = (uint8_t) (g->a20 << 1); return true;
+	case 0xa0: *data = m->slave.how & PC_SLAVE_ISR ? m->slave.serving : clockAsks(g) && !(m->slave.how & PC_SLAVE_TAKEN); return true;
+	case 0xa1: *data = (uint8_t) ~m->slave.open; return true;
 	default: return false;
 	}
 }
+
 static bool gateOut(struct PcState* m, uint16_t port, uint8_t data) {
 	struct PcGate* const g = &m->gate;
 	switch (port) {
@@ -622,7 +692,14 @@ static bool gateOut(struct PcState* m, uint16_t port, uint8_t data) {
 	case 0x71:
 		if (g->index == 0x0f) {
 			g->shutdown = data;
+		} else if (g->index == 0x0a || g->index == 0x0b) {
+			*(g->index == 0x0a ? &g->clockA : &g->clockB) = g->index == 0x0a ? (data & 0x7f) ^ 0x26 : data ^ 2;
+			catchUp();
 		}
+		break;
+	case 0xa0: case 0xa1:
+		slaveWrite(&m->slave, port & 1, data);
+		catchUp();
 		break;
 	case 0xf0: cpu.fpu.ignored = cpu.fpu.status >> 7 & 1; break;   // the program has seen the floating-point error
 	case 0x92:
@@ -835,6 +912,11 @@ static void catchUp(void) {
 	for (unsigned n = 0; n < 3; n++) {
 		timerRun(m, n, clocks);
 	}
+	bool const clock = m->processor != PC_8088 && (m->gate.clockC & CLOCK_READ || (m->gate.clockB ^ 2) & (CLOCK_PERIODIC | CLOCK_SECOND));
+	if (__builtin_expect(clock, 0)) {
+		clockRun(&m->gate, m->timed, timed);
+		m->slave.how &= (uint8_t) (clockAsks(&m->gate) ? 0xff : ~PC_SLAVE_TAKEN);
+	}
 	m->timed = timed;
 	keyboardRun(m);
 	bool const syncs = pcHasEga(on) && pcEgaInterrupts(on);
@@ -855,6 +937,7 @@ static void catchUp(void) {
 		pcMpuTo(on, now);
 		up |= pcMpuLine(on) ? 1u << 2 : 0;
 	}
+	up |= clock && slaveAsks(m) ? 1u << 2 : 0;
 	for (unsigned n = 2; n < 8; n++) {
 		if (0xac >> n & 1) {
 			i8259Line(&m->pic, n, up >> n & 1);
@@ -863,6 +946,10 @@ static void catchUp(void) {
 	cpu.irq = i8259Output(&m->pic);
 	uint32_t const tick = i8253Next(&m->pit, 0), row = hidesRefresh(m) ? tick : i8253Next(&m->pit, 1);
 	due = (timed + (tick < row ? tick : row)) * PC_TIMER_CLOCK;
+	if (__builtin_expect(clock, 0)) {
+		uint64_t const next = clockNext(&m->gate, timed);
+		due = next < due ? next : due;
+	}
 	if (syncs) {
 		uint64_t const sync = pcEgaNext(on);
 		due = sync < due ? sync : due;
@@ -898,7 +985,15 @@ static void catchUp(void) {
 static uint8_t acknowledge(void) {
 	struct PcState* const m = &on->m;
 	catchUp();
-	uint8_t const vector = i8259Vector(&m->pic, i8259Acknowledge(&m->pic));
+	unsigned const level = i8259Acknowledge(&m->pic);
+	if (level == 2 && m->processor != PC_8088 && slaveAsks(m)) {
+		m->slave.serving |= 1;
+		m->slave.how |= PC_SLAVE_TAKEN;
+		i8259Line(&m->pic, 2, false);        // (a card on the same line comes after it)
+		catchUp();
+		return m->slave.base ^ 0x70;
+	}
+	uint8_t const vector = i8259Vector(&m->pic, level);
 	cpu.irq = i8259Output(&m->pic);
 	return vector;
 }

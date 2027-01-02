@@ -307,6 +307,16 @@ parent:
 	in al, 0x71
 	cmp al, 2
 	check 'Y', e
+	// The clock chip's interrupt goes on meanwhile, 1024 times a second
+	push es
+	mov ax, 0x3570
+	int 0x21
+	mov word ptr [before], bx
+	mov word ptr [before + 2], es
+	pop es
+	mov dx, offset ticked
+	mov ax, 0x2570
+	int 0x21
 	// The wait that lets the program go on: 20 ms, and a second isn't taken meanwhile
 	mov ax, 0x8300
 	xor cx, cx
@@ -333,6 +343,15 @@ parent:
 5:	cmp byte ptr [hooked], 0x81
 	loopne 5b
 	check '3', e
+	mov ax, [turns]
+	sub ax, 19
+	cmp ax, 3
+	check '7', b
+	push ds
+	lds dx, [before]
+	mov ax, 0x2570
+	int 0x21
+	pop ds
 	// LOCK where the 80386 doesn't take it any more
 	mov si, offset made
 	mov di, offset hooked
@@ -384,6 +403,10 @@ tail:	.byte 2
 packet:	.word 0, 0, 1, buffer, 0
 parameters: .word 0, tail, 0, 0x5c, 0, 0x6c, 0
 hooked:	.byte 0
+turns:	.word 0
+before:	.word 0, 0
+ticked:	inc word ptr cs:[turns]
+	jmp dword ptr cs:[before]
 ticks:	.word 0, 0
 line:	.byte 10, 0
 	.space 12

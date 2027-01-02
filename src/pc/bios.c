@@ -59,6 +59,7 @@ void pcServiceRom(uint8_t* rom) {
 	routine(rom, PC_DELAY, delay, sizeof(delay));
 	routine(rom, PC_COMMAND, plain, sizeof(plain));
 	routine(rom, PC_INVALID, plain, sizeof(plain));
+	routine(rom, PC_CLOCK_TICK, plain, sizeof(plain));
 	routine(rom, PC_ABSOLUTE, absolute, sizeof(absolute));
 	routine(rom, PC_ABSOLUTE_WRITE, absolute, sizeof(absolute));
 	routine(rom, PC_CD_STRATEGY, called, sizeof(called));
@@ -144,6 +145,7 @@ void pcServiceAgain(struct Pc* pc, int service) {
 void pcWaitOver(struct Pc* pc) {
 	uint16_t const at = bda16(pc, 0x98), segment = bda16(pc, 0x9a);
 	put8(pc, 0, PC_WAITING, 0);
+	pc->m.gate.clockB &= (uint8_t) ~0x40;
 	put8(pc, segment, at, get8(pc, segment, at) | 0x80);
 }
 
@@ -205,7 +207,7 @@ static void boot(struct Pc* pc) {
 		{ 0x00, PC_DIVIDE }, { 0x08, PC_TIMER }, { 0x09, PC_KEYBOARD }, { 0x10, PC_VIDEO }, { 0x11, PC_EQUIPMENT }, { 0x12, PC_MEMORY },
 		{ 0x13, PC_DISKS }, { 0x14, PC_SERIAL }, { 0x15, PC_CASSETTE }, { 0x16, PC_KEYS }, { 0x17, PC_PRINTER }, { 0x18, PC_BOOT },
 		{ 0x19, PC_BOOT }, { 0x1a, PC_TIME }, { 0x20, PC_DOS_END }, { 0x21, PC_DOS }, { 0x22, PC_SHELL }, { 0x23, PC_DOS_BREAK },
-		{ 0x24, PC_CRITICAL }, { 0x25, PC_ABSOLUTE }, { 0x26, PC_ABSOLUTE_WRITE }, { 0x27, PC_DOS_STAY }, { 0x29, PC_FAST_OUT }, { 0x2e, PC_COMMAND }, { 6, PC_INVALID }, { 0x2f, PC_MULTIPLEX },
+		{ 0x24, PC_CRITICAL }, { 0x25, PC_ABSOLUTE }, { 0x26, PC_ABSOLUTE_WRITE }, { 0x27, PC_DOS_STAY }, { 0x29, PC_FAST_OUT }, { 0x2e, PC_COMMAND }, { 6, PC_INVALID }, { 0x70, PC_CLOCK_TICK }, { 0x2f, PC_MULTIPLEX },
 		{ 0x0c, PC_MOUSE_IRQ }, { 0x33, PC_MOUSE }, { 0x75, PC_MATHS },
 	};
 	if (resume(pc)) {
@@ -217,6 +219,11 @@ static void boot(struct Pc* pc) {
 	}
 	for (unsigned n = 0; n < sizeof(chips) / sizeof(*chips); n++) {
 		pcBoardOut(pc, chips[n][0], chips[n][1]);
+	}
+	if (pc->m.processor != PC_8088) {        // the second controller's line is open, and the clock chip's on it isn't
+		pc->m.slave = (struct PcSlave) { 0 };
+		pc->m.gate.clockA = pc->m.gate.clockB = pc->m.gate.clockC = 0;
+		pcBoardOut(pc, 0x21, 0xa8);
 	}
 	for (unsigned n = 0; n < 0x78; n++) {
 		if (n < 0x60 || n >= 0x68) {
@@ -609,6 +616,7 @@ void pcService(struct Pc* pc, int service) {
 		// The PC AT's waits, of CX:DX millionths of a second: for a byte whose highest bit is set then, while the program goes on, or not
 		if (AH == 0x83 && pc->m.processor != PC_8088 && AL == 1) {
 			put8(pc, 0, PC_WAITING, 0);
+			pc->m.gate.clockB &= (uint8_t) ~0x40;
 			setFlag(pc, X86_CF, false);
 			break;
 		}
@@ -623,6 +631,10 @@ void pcService(struct Pc* pc, int service) {
 			setBda16(pc, 0x9c, DX);
 			setBda16(pc, 0x9e, CX);
 			put8(pc, 0, PC_WAITING, 1);
+			// (The AT counts it by the clock chip's interrupt, which programs take for a clock of their own)
+			pc->m.slave.open |= 1;
+			pcBoardOut(pc, 0x70, 0x0b);
+			pcBoardOut(pc, 0x71, (uint8_t) ((pc->m.gate.clockB ^ 2) | 0x40));
 			AH = 0;
 			setFlag(pc, X86_CF, false);
 			break;
@@ -643,6 +655,11 @@ void pcService(struct Pc* pc, int service) {
 		break;
 	case PC_KEYS: keys(pc); break;
 	case PC_TIME: timeOfDay(pc); break;
+	case PC_CLOCK_TICK:
+		pc->m.gate.clockC &= 1;
+		pcBoardOut(pc, 0xa0, 0x20);
+		pcBoardOut(pc, 0x20, 0x20);
+		break;
 	case PC_INVALID: {
 		// An instruction the processor hasn't got would come again for ever. Before the 80386, LOCK went before any, and some
 		// games have it before MOVS and STOS: they go on without it

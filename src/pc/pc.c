@@ -195,7 +195,7 @@ static void loaded(struct Pc* pc) {
 	m->fraction %= PC_FRACTIONS;
 	m->delay = m->delay < m->clock + (UINT64_C(315) << 32) / 22 ? m->delay : 0;
 	m->reserved = 0;
-	m->reserved2 = 0;
+	m->slave.how &= PC_SLAVE_STEP | PC_SLAVE_FOURTH | PC_SLAVE_ISR | PC_SLAVE_TAKEN;
 	pcBoardLoaded(pc);
 	pcDosLoaded(pc);
 	pcXmsLoaded(pc);
