@@ -299,7 +299,7 @@ static int rank(const struct Pc* pc, const char* path) {
 	// Papers and helpers, by their whole names: each may be the start of a game's
 	unsigned const letters = (unsigned) (dot - name);
 	static const char* const papers[] = { "HELP", "READ", "PRINT", "PRINTME", "PRINTMAN", "PRINTDOC", "REGISTER", "VERS", "FIX", "FIXIT", "MAKEBOOT", "DEMO", "INTRO", "COMMAND", "PROTECT",
-		"DISPLAY", "VALIDATE", "SETMODE", "ADLIB", "ADLIBG", "SBLASTER", "IBMSND", "IBMBAK", "TANDY", "PAUDIO", "SOURCE", "LANTSND", "CVXSND", "SMSND", "ECHOII", "MKCHRTAB", "IN", "INS" };
+		"DISPLAY", "VALIDATE", "SETMODE", "ADLIB", "ADLIBG", "SBLASTER", "IBMSND", "IBMBAK", "TANDY", "PAUDIO", "SOURCE", "LANTSND", "CVXSND", "SMSND", "ECHOII", "MKCHRTAB", "IN", "INS", "TITLE", "OPTIONS", "T3MAKE", "T3RES" };
 	for (unsigned n = 0; n < sizeof(papers) / sizeof(*papers); n++) {
 		value -= letters == strlen(papers[n]) && !strncmp(name, papers[n], letters) ? 30 : 0;
 	}
@@ -509,7 +509,7 @@ static bool startsNothing(struct Pc* pc, const struct PcGiven* g) {
 // with the game's name or its folder's, or one named as the first of several would be, or the largest
 bool pcDiskStory(struct Pc* pc, const char* path, char out[PC_STORY]) {
 	static const struct { const char* name; const char* before; const char* kinds; } players[] = {
-		{ "FROTZ", "", ".Z1.Z2.Z3.Z4.Z5.Z6.Z7.Z8.DAT." }, { "JZIP", "", ".Z1.Z2.Z3.Z4.Z5.Z6.Z7.Z8.DAT." }, { "TR", "", ".GAM." }, { "TRX", "", ".GAM." },
+		{ "FROTZ", "", ".Z1.Z2.Z3.Z4.Z5.Z6.Z7.Z8.DAT." }, { "JZIP", "", ".Z1.Z2.Z3.Z4.Z5.Z6.Z7.Z8.DAT." }, { "TR", "", ".GAM." }, { "TRX", "", ".GAM." }, { "TADSR", "", ".GAM." },
 		{ "BASIC", "", ".BAS." }, { "BASICA", "", ".BAS." }, { "GWBASIC", "", ".BAS." }, { "QBASIC", "/RUN ", ".BAS." } };
 	const char* const slash = strrchr(path, '\\');
 	const char* const name = slash ? slash + 1 : path;

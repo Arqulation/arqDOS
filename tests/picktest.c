@@ -42,6 +42,7 @@ static const char* const sets[][7] = {
 	{ "PS.EXE", "WORDS/WORDS1.EXE", "WORDS/WORDS2.EXE", "WORDS/WORDS3.EXE", "WORDS/PS.EXE" },
 	{ "RUGBY.EXE", "INROWS/IN.BAT", "INROWS/RUGBY.EXE" },
 	{ "RUNME.BAT", "MOON/MOON.EXE", "MOON/RUNME.BAT" },
+	{ "NM30.COM", "NIGHT/TITLE.EXE", "NIGHT/NM30.COM" },
 	// (A loader has the game's name inside, and so has what changes it)
 	{ "MAKER.COM", "WAR/END.EXE", "WAR/MAKER.COM", "WAR/OPEN.DAT" },
 	{ "END.EXE", "WAR/END.EXE", "WAR/WARCRK.COM", "WAR/OPEN.DAT" },
@@ -51,6 +52,7 @@ static const char* const sets[][7] = {
 static const char* const stories[][7] = {
 	{ "FROTZ.EXE", "CAVE.DAT", "CAVES/FROTZ.EXE", "CAVES/CAVE.DAT", "CAVES/CWSDPMI.EXE" },
 	{ "FROTZ.EXE", "", "CAVES/FROTZ.EXE", "CAVES/SOUND.DAT" },
+	{ "TADSR.EXE", "TALE.GAM", "TOLD/T3MAKE.EXE", "TOLD/TADSR.EXE", "TOLD/TALE.GAM" },
 	{ "TR.EXE", "TALE.GAM", "TOLD/TRCOLOR.EXE", "TOLD/TR.EXE", "TOLD/TALE.GAM" },
 	{ "BASICA.COM", "LANTERNS.BAS", "FLY/BASICA.COM", "FLY/A.BAS", "FLY/LANTERNS.BAS", "FLY/START.BAS" },
 	{ "QBASIC.EXE", "/RUN MENU.BAS", "FLY/QBASIC.EXE", "FLY/A.BAS", "FLY/MENU.BAS" },
