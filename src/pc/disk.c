@@ -165,6 +165,23 @@ static bool give(struct Pc* pc, const char* name, uint32_t file, uint32_t size) 
 // What is likely a game's program: near the root, named like its folder or the files beside it, not a tool
 // Whether a program is called as a word of the game's title, or as much of one as DOS has room for
 // Or by its capitals and numbers, "3D Sea Battle" as 3DSB.EXE, without an article before or behind
+// By the first letters of all its words, the small ones too: "Lamp and Wick" as LAW.EXE or L&W.EXE
+static bool isEveryInitial(const char* title, const char* name, size_t length) {
+	size_t same = 0, words = 0;
+	title += !strncmp(title, "The ", 4) ? 4 : 0;
+	while (isalnum((unsigned char) *title)) {
+		char const first = (char) toupper((unsigned char) *title);
+		if (same >= length || (name[same] != first && !(name[same] == '&' && !strncmp(title, "and ", 4)))) {
+			return false;
+		}
+		same++, words++;
+		while (isalnum((unsigned char) *title) || *title == '\'') {
+			title++;
+		}
+		title += *title == ' ';
+	}
+	return words > 2 && same == length;
+}
 static bool isInitials(const char* title, const char* name, size_t length) {
 	size_t same = 0;
 	title += !strncmp(title, "The ", 4) ? 4 : 0;
@@ -182,6 +199,8 @@ static bool isInitials(const char* title, const char* name, size_t length) {
 static bool isShortened(const char* title, const char* name, size_t length) {
 	size_t same = 0;
 	title += !strncmp(title, "The ", 4) ? 4 : 0;
+	const char* const whose = strstr(title, "'s ");   // ("Somebody's Sea Battle")
+	title = whose && !memchr(title, ' ', (size_t) (whose - title)) ? whose + 3 : title;
 	while (isalnum((unsigned char) *title)) {
 		size_t word = 0;
 		while (isalnum((unsigned char) title[word])) {
@@ -307,6 +326,7 @@ static int rank(const struct Pc* pc, const char* path) {
 	}
 	value -= *name == '_' ? 30 : 0;             // (put aside)
 	value += !strcmp(name, "SIERRA.COM") ? 10 : 0;
+	value -= strstr(name + 1, "INSTAL") ? 50 : 0;
 	value -= strstr(name, "EDIT") ? 50 : 0;   // (a game's editor)
 	value -= !strcmp(name, "MRESET.COM") || !strcmp(name, "TRCOLOR.EXE") || !strncmp(name, "MOUSE.", 6) ? 130 : 0;   // (the mouse's own, and an interpreter's colours)
 	value -= dot - name > 3 && (!strncmp(dot - 3, "FIX", 3) || !strncmp(dot - 3, "CRK", 3)) ? 130 : 0;   // (run once, and even beside the folder of the game)
@@ -357,7 +377,7 @@ static int rank(const struct Pc* pc, const char* path) {
 	for (unsigned n = 0; n < sizeof(papers) / sizeof(*papers); n++) {
 		value -= letters == strlen(papers[n]) && !strncmp(name, papers[n], letters) ? 30 : 0;
 	}
-	value += letters == 4 && !strncmp(name, "GAME", 4) ? 8 : isInitials(pc->title, name, letters) || (!strcmp(dot, ".BAT") && startsTitle(pc, own, isInitials)) ? 8 : 0;
+	value += letters == 4 && !strncmp(name, "GAME", 4) ? 8 : isInitials(pc->title, name, letters) || isEveryInitial(pc->title, name, letters) || (!strcmp(dot, ".BAT") && startsTitle(pc, own, isInitials)) ? 8 : 0;
 	value += isShortened(pc->title, name, letters) ? 15 : 0;
 	int const file = pcOnCd(own) ? -1 : givenFind(pc, own, (unsigned) strlen(own));
 	uint32_t const size = file < 0 ? 0 : pc->given[file].size;
@@ -442,6 +462,7 @@ bool pcDiskGive(struct Pc* pc, const struct PcContent* content) {
 	snprintf(pc->title, sizeof(pc->title), "%s", title);
 	pcDiskForget(pc);
 	pc->content = *content;
+	pc->programAsked = false;
 	size_t const top = topOf(content);
 	if (top) {
 		const char* const first = content->name(content->from, 0);
@@ -470,6 +491,7 @@ bool pcDiskGive(struct Pc* pc, const struct PcContent* content) {
 		}
 		if (content->program && !strcmp(content->program, name)) {
 			memcpy(pc->program, g->path, sizeof(pc->program));
+			pc->programAsked = true;
 		}
 	}
 	pc->content.program = pc->content.title = NULL;   // (they needn't live on)
@@ -696,6 +718,11 @@ static const struct PcGiven* loaderOf(struct Pc* pc, const char* path) {
 }
 
 void pcDiskChoose(struct Pc* pc) {
+	// (For want of another before the CD's were there)
+	int const before = pc->program[0] && !pc->programAsked && !pcOnCd(pc->program) ? givenFind(pc, pc->program, (unsigned) strlen(pc->program)) : -1;
+	if (before >= 0 && isNone(pc, &pc->given[before])) {
+		pc->program[0] = 0;
+	}
 	bool const asked = pc->program[0];
 	// The likeliest, or the next that can be it
 	int most = INT32_MAX;

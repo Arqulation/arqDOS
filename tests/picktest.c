@@ -52,6 +52,8 @@ static const char* const sets[][7] = {
 	// (A .COM that starts the .EXE after another, that isn't there; or is)
 	{ "BLOB.EXE", "BALLS/BLOB.COM", "BALLS/BLOB.EXE" },
 	{ "BLOB.COM", "BALLS/SONG.EXE", "BALLS/BLOB.COM", "BALLS/BLOB.EXE" },
+	// (Somebody's, and what puts a game on the hard disk)
+	{ "BOOTS.EXE", "FEET/GBINSTAL.EXE", "FEET/BOOTS.EXE" },
 	// (A loader has the game's name inside, and so has what changes it)
 	{ "MAKER.COM", "WAR/END.EXE", "WAR/MAKER.COM", "WAR/OPEN.DAT" },
 	{ "END.EXE", "WAR/END.EXE", "WAR/WARCRK.COM", "WAR/OPEN.DAT" },
@@ -112,6 +114,32 @@ int main(void) {
 		bool const good = pcDiskGive(&pc, &content) && (pcDiskStory(&pc, pc.program, story), true);
 		if (!good || strcmp(pc.program, stories[n][0]) || strcmp(story, stories[n][1])) {
 			printf("picktest: %s given '%s' rather than %s given '%s'\n", pc.program, story, stories[n][0], stories[n][1]);
+			wrong++;
+		}
+	}
+	// By the title: all its first letters, the small words' too, and not whose it is
+	static const struct { const char *title, *files[7]; } titled[] = {
+		{ "Lamp of the Night (1988).zip", { "LOTN.EXE", "LAMP/LEVELS.EXE", "LAMP/LOTN.EXE" } },
+		{ "Lamp and Wick (1988).zip", { "L&W.COM", "LAMP/LEVELS.EXE", "LAMP/L&W.COM" } },
+		{ "Somebody's Yellow Lanterns (1988).zip", { "YLANTERN.EXE", "LAMP/SOUNDS.EXE", "LAMP/YLANTERN.EXE" } },
+	};
+	for (unsigned n = 0; n < sizeof(titled) / sizeof(*titled); n++, count++) {
+		struct PcContent content = { .from = (void*) &titled[n].files, .name = name, .size = size, .read = readFile, .title = titled[n].title, .count = 2 };
+		pc.program[0] = 0;
+		if (!pcDiskGive(&pc, &content) || strcmp(pc.program, titled[n].files[0])) {
+			printf("picktest: %s rather than %s\n", pc.program, titled[n].files[0]);
+			wrong++;
+		}
+	}
+	// A batch file that starts nothing there is, until the CD is there. One that was asked for stays
+	static const char* const disc[7] = { "CHASED", "CHASE/GO.BAT" };
+	for (unsigned asked = 0; asked < 2; asked++, count++) {
+		struct PcContent content = { .from = (void*) &disc, .name = name, .size = size, .read = readFile, .title = "Chase (1994).zip", .count = 1, .program = asked ? "CHASE/GO.BAT" : NULL };
+		pc.program[0] = 0;
+		bool const good = pcDiskGive(&pc, &content) && !strcmp(pc.program, "GO.BAT") && pcDiskGiveCd(&pc, "D:", "CHASE.EXE", pc.givenCount, (struct PcGiven) { .size = 1000 });
+		pcDiskChoose(&pc);
+		if (!good || strcmp(pc.program, asked ? "GO.BAT" : "D:\\CHASE.EXE")) {
+			printf("picktest: with a CD %s\n", pc.program);
 			wrong++;
 		}
 	}

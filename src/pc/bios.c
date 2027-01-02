@@ -10,7 +10,8 @@
 
 // --- The ROM
 
-enum { FONT_AT = 0xfa6e, FONT_HIGH = 0xd000, POWER_AT = 0xfff0, EMS_AT = 0x1000, PROTECT_AT = 0x1800, PAUSE_AT = 0x1900 };
+enum { FONT_AT = 0xfa6e, FONT_HIGH = 0xd000, POWER_AT = 0xfff0, EMS_AT = 0x1000, PROTECT_AT = 0x1800, PAUSE_AT = 0x1900, MODEL_AT = 0xe6f5 };
+_Static_assert(PC_SERVICES + PC_ROUTINES * PC_SERVICE_SIZE <= MODEL_AT, "MODEL_AT");
 
 static void routine(uint8_t* rom, unsigned n, const uint8_t* code, unsigned size) {
 	uint8_t* const at = rom + PC_SERVICES + n * PC_SERVICE_SIZE;
@@ -131,7 +132,14 @@ void pcServiceRom(uint8_t* rom) {
 
 void pcModelRom(struct Pc* pc) {
 	bool const tandy = pcHasTandy(pc);
-	pc->rom[0xfffe] = tandy ? 0xff : 0xfe;
+	// (From the 80286 on the model is a PC AT. What its BIOS says of it, where IBM's has that: AT, of November 1985, with a second interrupt
+	// controller and a clock chip)
+	static uint8_t const at[] = { 8, 0, 0xfc, 1, 0, 0x60, 0, 0, 0, 0 };
+	bool const isAt = pc->m.processor != PC_8088 && !tandy;
+	pc->rom[0xfffe] = tandy ? 0xff : isAt ? at[2] : 0xfe;
+	for (unsigned n = 0; n < sizeof(at); n++) {
+		pc->rom[MODEL_AT + n] = isAt ? at[n] : 0xff;
+	}
 	pc->rom[0xc000] = tandy ? 0x21 : 0xff;
 	memcpy(pc->rom + 0xc010, tandy ? "Tandy" : "\xff\xff\xff\xff\xff", 5);
 }
@@ -643,6 +651,13 @@ void pcService(struct Pc* pc, int service) {
 			pc->m.delay = pcBoardNow() + ((uint64_t) CX << 16 | DX) * 315 / 22;
 			setFlag(pc, X86_CF, false);
 			delayMore(pc);
+			break;
+		}
+		if (AH == 0xc0 && pc->rom[MODEL_AT] == 8) {
+			setSegment(pc, X86_ES, PC_ROM >> 4);
+			BX = MODEL_AT;
+			AH = 0;
+			setFlag(pc, X86_CF, false);
 			break;
 		}
 		AH = 0x86;

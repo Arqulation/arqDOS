@@ -16,7 +16,7 @@ enum { SIZE = 2 << 20, CODE = 0x10000, DATA = 0x20000, STACK = 0x38000, PAGES = 
 static struct X86 cpu;
 static uint8_t memory[SIZE], start[SIZE], first[SIZE];
 static uint64_t now, ending;
-static uint32_t device, lines, soon;
+static uint32_t device, lines, soon, turned;
 static bool interrupts;
 static enum X86Model model;
 
@@ -62,6 +62,11 @@ static void portOut(uint32_t port, uint32_t data) {
 	cpu.irq = interrupts && device >> 29 == 3;
 	if (device >> 20 & 1 && ending - now > 200) {
 		ending = now + 60 + (device >> 8 & 127);
+		// (And the 21st address line comes or goes, as by the PC's port 92h)
+		if (device >> 15 & 1) {
+			lines ^= 1u << 20;
+			turned++;
+		}
 	}
 }
 static void store(uint32_t at, unsigned n, uint32_t data) {
@@ -165,8 +170,9 @@ static void operand(unsigned reg, bool memoryOnly) {
 		return;
 	}
 	if (how < 5) {
+		// (Or a megabyte above it, which is the same place while the 21st address line is off)
 		put(reg << 3 | 5, 1);
-		put(DATA + any(0x4000), 4);
+		put(DATA + any(0x4000) + (any(4) ? 0 : 1 << 20), 4);
 	} else if (how < 7) {
 		put(reg << 3 | 5, 1);
 		put(how == 5 ? 0xa0000 - any(6) + any(64) * (any(2)) : (1 << 20) - 4 + any(8), 4);
@@ -806,7 +812,7 @@ int main(int argc, char** argv) {
 		x86j_.done = 0;
 #endif
 	}
-	printf("%u programs, %lu differ; %.2f%% of the clocks were compiled code's, %.0f%% with pages, %.0f%% in virtual-8086 mode; %u writes to the device in short\n", count, bad, 100.0 * (double) compiled[0] / (double) (all[0] + 1), 100.0 * (double) compiled[1] / (double) (all[1] + 1), 100.0 * (double) compiled[2] / (double) (all[2] + 1), soon);
+	printf("%u programs, %lu differ; %.2f%% of the clocks were compiled code's, %.0f%% with pages, %.0f%% in virtual-8086 mode; %u writes to the device in short; %u turns of the 21st address line\n", count, bad, 100.0 * (double) compiled[0] / (double) (all[0] + 1), 100.0 * (double) compiled[1] / (double) (all[1] + 1), 100.0 * (double) compiled[2] / (double) (all[2] + 1), soon, turned);
 #ifdef X86J_OPS
 	bad += operations();
 #endif

@@ -317,6 +317,36 @@ parent:
 	mov dx, offset ticked
 	mov ax, 0x2570
 	int 0x21
+	// The caller's registers are left below its stack, and below the interrupt's own six bytes (nothing else may come there meanwhile)
+	push bp
+	mov bp, sp
+	mov si, 0x1234
+	mov ah, 0x19
+	cli
+	int 0x21
+	mov ax, [bp-16]
+	mov dx, [bp-10]
+	sti
+	pop bp
+	mov bx, ds
+	cmp dx, bx
+	check '&', e
+	cmp ax, 0x1234
+	check '&', e
+	// What the BIOS says of the model, and where programs look for that
+	push es
+	mov ah, 0xc0
+	stc
+	int 0x15
+	check '8', nc
+	mov al, es:[bx+2]
+	mov cx, 0xffff
+	mov es, cx
+	cmp al, es:[0xe]
+	check '9', e
+	cmp al, 0xfc
+	check '0', e
+	pop es
 	// The wait that lets the program go on: 20 ms, and a second isn't taken meanwhile
 	mov ax, 0x8300
 	xor cx, cx

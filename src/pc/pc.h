@@ -230,6 +230,7 @@ struct Pc {
 	struct PcCdKept cdKept[4];
 	char top[13];                    // the one folder all of the player's files are in, which is drive C; "" none
 	char program[PC_PATH];           // what starts, "" nothing
+	bool programAsked;              // it is somebody's choice, not the likeliest
 	uint8_t* touched;                // for each page a bit for each place: written since that state was made or loaded
 	uint8_t* code;                   // for each page of the RAM whether there is code compiled from it, or NULL
 	bool interpreted;                // the 80386 and 80486 without their recompiler, which does the same faster

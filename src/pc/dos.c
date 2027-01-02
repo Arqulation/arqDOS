@@ -2127,9 +2127,31 @@ static void absolute(struct Pc* pc, bool write) {
 	setFlag(pc, X86_CF, !good);
 }
 
+// DOS keeps the caller's registers on the caller's stack while it works, and the results go to them there. Nothing should look at what is left
+// of them, but a program may take one for a value it never set
+static void keep(struct Pc* pc) {
+	uint16_t const kept[] = { SEG(X86_ES), SEG(X86_DS), BP, DI, SI, DX, CX, BX, AX };
+	for (unsigned n = 0; n < sizeof(kept) / sizeof(*kept); n++) {
+		put16(pc, SEG(X86_SS), (uint16_t) (SP - 2 * (n + 1)), kept[n]);
+	}
+}
+static void dosKept(struct Pc* pc) {
+	// (These few don't: interrupts may ask for them at any time)
+	if (AH == 0x33 || AH == 0x50 || AH == 0x51 || AH == 0x62 || AH == 0x64) {
+		dos(pc);
+		return;
+	}
+	uint16_t const segment = SEG(X86_SS), at = SP;
+	keep(pc);
+	dos(pc);
+	if (SEG(X86_SS) == segment && SP == at) {
+		keep(pc);
+	}
+}
+
 void pcDosService(struct Pc* pc, int service) {
 	switch (service) {
-	case PC_DOS: dos(pc); break;
+	case PC_DOS: dosKept(pc); break;
 	case PC_DOS_END: terminate(pc, 0, 0, 0); break;
 	case PC_DOS_BREAK: terminate(pc, 0, 1, 0); break;
 	case PC_DOS_STAY: terminate(pc, 0, 3, (uint16_t) ((DX + 15u) / 16)); break;
