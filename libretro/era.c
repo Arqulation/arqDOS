@@ -124,6 +124,24 @@ bool eraLoader(const struct PcContent* content) {
 	return false;
 }
 
+bool eraTandy(const struct PcContent* content) {
+	static char const mark[] = "TANDY 1000 GWBASIC";
+	enum { MOST = 100000 };
+	bool found = false;
+	for (unsigned n = 0; n < content->count && !found; n++) {
+		const char* const name = content->name(content->from, n);
+		int64_t const size = name && endsIn(name, "BASIC.EXE") ? content->size(content->from, n) : 0;
+		uint8_t* const data = size >= (int64_t) sizeof(mark) && size <= MOST ? malloc((size_t) size) : NULL;
+		if (data && content->read(content->from, n, 0, data, (uint32_t) size)) {
+			for (int64_t at = 0; at + (int64_t) sizeof(mark) - 1 <= size && !found; at++) {
+				found = !memcmp(data + at, mark, sizeof(mark) - 1);
+			}
+		}
+		free(data);
+	}
+	return found;
+}
+
 uint8_t eraProcessor(const char* path, const struct PcContent* content) {
 	int const year = eraYear(path);
 	if (year >= 1992) {

@@ -246,8 +246,8 @@ static struct retro_core_option_v2_definition optionDefinitions[] = {
 		"system", { { "folders", "Folders" }, { "flat", "One List" }, { NULL, NULL } }, "folders" },
 	{ "arq_dos_ems", "Expanded Memory", NULL, "Many games from about 1988 to 1994 use it, but a few refuse to start while it is there. Turn it off for those. A few more want the machine without any memory driver, and say so when they start. Not for the 8088. Applies on Restart.", NULL,
 		"system", { { "enabled", "On" }, { "disabled", "Off" }, { "none", "Off, and No Extended Memory Driver" }, { NULL, NULL } }, "enabled" },
-	{ "arq_dos_video", "Graphics Card", NULL, "VGA has 256 colors and up to 640x480, and shows nearly all EGA and CGA games too. EGA has 16 colors and takes less work. CGA has 4 colors, and suits a few early games better. Tandy is a Tandy 1000's, with 16 colors and three voices of sound for the games of the 1980s that know it; choose the 8088 or 80286 with it. Hercules is sharp and has one color. Applies on Restart.", NULL,
-		"system", { { "vga", "VGA" }, { "ega", "EGA" }, { "cga", "CGA" }, { "tandy", "Tandy" }, { "hercules", "Hercules" }, { NULL, NULL } }, "vga" },
+	{ "arq_dos_video", "Graphics Card", NULL, "Automatic is the VGA, or the Tandy for a game that comes with the Tandy 1000's own BASIC. VGA has 256 colors and up to 640x480, and shows nearly all EGA and CGA games too. EGA has 16 colors and takes less work. CGA has 4 colors, and suits a few early games better. Tandy is a Tandy 1000's, with 16 colors and three voices of sound for the games of the 1980s that know it; choose the 8088 or 80286 with it. Hercules is sharp and has one color. Applies on Restart.", NULL,
+		"system", { { "auto", "Automatic" }, { "vga", "VGA" }, { "ega", "EGA" }, { "cga", "CGA" }, { "tandy", "Tandy" }, { "hercules", "Hercules" }, { NULL, NULL } }, "auto" },
 	{ "arq_dos_voodoo", "3dfx Voodoo", NULL, "A 3D card beside the VGA, for the games of 1996 to 1999 with a version for 3dfx or Glide. Choose the Pentium with it, or at least the 80486. Only with the VGA. Applies when a game is opened.", NULL,
 		"system", { { "disabled", "Off" }, { "enabled", "On" }, { NULL, NULL } }, "disabled" },
 	{ "arq_dos_rate", "Frame Rate", NULL, "VGA shows 70 pictures a second in most games, more than a 60 Hz screen can, so at 60 one in seven is left out. If your screen does 70 Hz or more, follow the graphics card for smoother movement. The screen may blink when a game changes modes.", NULL,
@@ -447,10 +447,12 @@ static void midiReady(void) {
 	fontData = NULL;
 }
 
+static bool suitsTandy;
 static uint8_t chosenCard(void) {
 	struct retro_variable video = { "arq_dos_video", NULL };
 	bool const given = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &video) && video.value;
-	return given && !strcmp(video.value, "tandy") ? PC_CARD_TANDY : given && !strcmp(video.value, "hercules") ? PC_CARD_HERC : given && !strcmp(video.value, "cga") ? PC_CARD_CGA : given && !strcmp(video.value, "ega") ? PC_CARD_EGA : PC_CARD_VGA;
+	return given && !strcmp(video.value, "tandy") ? PC_CARD_TANDY : given && !strcmp(video.value, "hercules") ? PC_CARD_HERC : given && !strcmp(video.value, "cga") ? PC_CARD_CGA : given && !strcmp(video.value, "ega") ? PC_CARD_EGA :
+		(!given || !strcmp(video.value, "auto")) && suitsTandy ? PC_CARD_TANDY : PC_CARD_VGA;
 }
 static uint32_t chosenMemory(void) {
 	int const processor = chosenProcessor();
@@ -963,6 +965,7 @@ bool retro_load_game(const struct retro_game_info* game) {
 	}
 	struct PcContent const content = { .count = memberCount, .name = memberName, .size = memberSize, .read = memberRead, .title = path };
 	suits = eraProcessor(path, &content);
+	suitsTandy = eraTandy(&content);
 	// (The memory is in the save states, whose size may not change while the game is open)
 	bool ready = pcCreate(&pc, chosenMemory()) && pcVoodoo(&pc, wantsVoodoo());
 	pc.card = chosenCard();          // (some games have a program for each)

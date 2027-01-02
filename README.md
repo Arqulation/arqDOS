@@ -14,7 +14,7 @@ What a game writes is kept beside your saves. Your own files are never changed.
 
 - **Processor** is picked by the year in the file's name, as in `Name (1993).zip`. Choose another if a game runs too fast, too slowly or
   not at all.
-- **Graphics Card** is a VGA with SVGA modes unless you choose an older one. **3dfx Voodoo** adds the 3D card.
+- **Graphics Card** is a VGA with SVGA modes unless you choose an older one, or a game comes with the Tandy 1000's own BASIC. **3dfx Voodoo** adds the 3D card.
 - **Sound Card** is a Sound Blaster 16 at port 220, IRQ 7, DMA 1 and 5: choose that in a game's setup. The **Gravis Ultrasound** is an
   option of its own.
 - **Discs and disks:** `.cue`, `.chd`, `.iso`, `.ccd`, `.mds` and `.ecm` are drive D, in the game's zip too; `.img` and `.ima` are floppies, or a

@@ -66,6 +66,16 @@ int main(void) {
 	is("Name (1985).zip", outside, 1, PC_8088);
 	is("Name (1985).zip", large, 1, PC_8088);
 	is("Name.zip", NULL, 0, PC_80386);
+	// (The Tandy's BASIC, and another)
+	static const struct File basics[] = { { "GAME.BAS", 300, "TANDY 1000 GWBASIC", 9 }, { "GAME/Basic.exe", 70000, "TANDY 1000 GWBASIC", 69982 }, { "GAME/GWBASIC.EXE", 80000, "GW-BASIC", 9 } };
+	struct PcContent content = { .count = 2, .name = name, .size = size, .read = readFile };
+	files = basics;
+	bool const tandy = eraTandy(&content);
+	files = basics + 2, content.count = 1;
+	if (!tandy || eraTandy(&content)) {
+		printf("the Tandy's BASIC isn't told from another\n");
+		wrong++;
+	}
 	printf(wrong ? "%d wrong\n" : "the processor is the one meant, all %d times\n", wrong ? wrong : (int) (sizeof(years) / sizeof(*years)) + 6);
 	return wrong != 0;
 }
