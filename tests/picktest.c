@@ -43,6 +43,15 @@ static const char* const sets[][7] = {
 	{ "RUGBY.EXE", "INROWS/IN.BAT", "INROWS/RUGBY.EXE" },
 	{ "RUNME.BAT", "MOON/MOON.EXE", "MOON/RUNME.BAT" },
 	{ "NM30.COM", "NIGHT/TITLE.EXE", "NIGHT/NM30.COM" },
+	// (By the first letters of the title and its last word, whole or as much as there's room for)
+	{ "YLANTERN.EXE", "SEA/DB.EXE", "SEA/GO.BAT", "SEA/YLANTERN.EXE", "SEA/TITLE.EXE" },
+	{ "GO.BAT", "SEA/YLAMPS.EXE", "SEA/GO.BAT" },
+	// (Its first letter and START: a few lines, not a menu of papers)
+	{ "YSTART.BAT", "YELLOW/YELLOW.EXE", "YELLOW/YSTART.BAT" },
+	{ "YELLOW.EXE", "YELLOW/YELLOW.EXE", "YELLOW/YSTART.BAT", "YELLOW/LONG.DOC" },
+	// (A .COM that starts the .EXE after another, that isn't there; or is)
+	{ "BLOB.EXE", "BALLS/BLOB.COM", "BALLS/BLOB.EXE" },
+	{ "BLOB.COM", "BALLS/SONG.EXE", "BALLS/BLOB.COM", "BALLS/BLOB.EXE" },
 	// (A loader has the game's name inside, and so has what changes it)
 	{ "MAKER.COM", "WAR/END.EXE", "WAR/MAKER.COM", "WAR/OPEN.DAT" },
 	{ "END.EXE", "WAR/END.EXE", "WAR/WARCRK.COM", "WAR/OPEN.DAT" },
@@ -61,7 +70,7 @@ static const char* const stories[][7] = {
 	{ "CHASED.BAT", "", "FLY/CHASED.BAT", "FLY/GWBASIC.EXE", "FLY/GO.BAS" },
 };
 static const char* name(void* from, unsigned n) { return (*(const char* const(*)[7]) from)[n + 1]; }
-static int64_t size(void* from, unsigned n) { return (void) from, (void) n, 1000; }
+static int64_t size(void* from, unsigned n) { return strcmp(name(from, n), "YELLOW/YSTART.BAT") || name(from, 2) ? 1000 : 40; }
 static bool readFile(void* from, unsigned n, uint32_t at, void* to, uint32_t count) {
 	(void) at;
 	const char* const first = name(from, 0);
@@ -69,7 +78,7 @@ static bool readFile(void* from, unsigned n, uint32_t at, void* to, uint32_t cou
 		!strcmp(name(from, n), "CAVES/CAVE.DAT") ? "\3" : !strcmp(name(from, n), "FLY/CHASED.BAT") ? "basica go\r\n" :
 		!strcmp(name(from, n), "LENS/DRIVE.BAT") ? "sound\r\nYL\r\n" :
 		!strcmp(name(from, n), "SKY/AUTOEXEC.BAT") ? "\r\nREM of the card\r\nset BLASTER=A220\r\n" : !strcmp(name(from, n), "SKY/BLUE.BAT") ? "blue\r\n" :
-		!strcmp(name(from, n), "WAR/MAKER.COM") || !strcmp(name(from, n), "WAR/WARCRK.COM") ? "driver.com $end.exe" : !strcmp(name(from, n), "WAR/OTHER.COM") ? "bend.exe end.exec" : "";
+		!strcmp(name(from, n), "WAR/MAKER.COM") || !strcmp(name(from, n), "WAR/WARCRK.COM") ? "driver.com $end.exe" : !strcmp(name(from, n), "BALLS/BLOB.COM") ? "song.exe $blob.exe" : !strcmp(name(from, n), "WAR/OTHER.COM") ? "bend.exe end.exec" : "";
 	memset(to, 0, count);
 	memcpy(to, text, strlen(text) < count ? strlen(text) : count);
 	return true;

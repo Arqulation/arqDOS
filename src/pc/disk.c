@@ -178,6 +178,31 @@ static bool isInitials(const char* title, const char* name, size_t length) {
 	return length > 1 && same == length;
 }
 
+// Or by the first letters of its words and the last word whole, "Sea Battle" as SBATTLE.EXE
+static bool isShortened(const char* title, const char* name, size_t length) {
+	size_t same = 0;
+	title += !strncmp(title, "The ", 4) ? 4 : 0;
+	while (isalnum((unsigned char) *title)) {
+		size_t word = 0;
+		while (isalnum((unsigned char) title[word])) {
+			word++;
+		}
+		bool const last = title[word] != ' ' || !isalnum((unsigned char) title[word + 1]);
+		if (last) {
+			size_t at = 0;
+			while (at < word && same + at < length && toupper((unsigned char) title[at]) == name[same + at]) {
+				at++;
+			}
+			return same && word > 2 && same + at == length && (at == word || length == 8);
+		}
+		if (same >= length || toupper((unsigned char) *title) != name[same++]) {
+			return false;
+		}
+		title += word + 1;
+	}
+	return false;
+}
+
 static bool inTitle(const char* title, const char* name, size_t length) {
 	while (length > 3 && *title) {
 		size_t word = 0, same = 0;
@@ -225,6 +250,35 @@ static bool startsTitle(const struct Pc* pc, const char* path, bool (*called)(co
 		}
 	}
 	return false;
+}
+
+// Whether a little .COM has an .EXE of its own name beside it, and starts that after another that isn't there
+static bool startsMissing(const struct Pc* pc, const char* path, int file) {
+	char text[1025], beside[PC_PATH];
+	size_t const length = strlen(path), folder = strrchr(path, '\\') ? (size_t) (strrchr(path, '\\') + 1 - path) : 0;
+	uint32_t const size = pc->given[file].size < sizeof(text) ? pc->given[file].size : (uint32_t) sizeof(text) - 1;
+	snprintf(beside, sizeof(beside), "%.*sEXE", (int) length - 3, path);
+	if (givenFind(pc, beside, (unsigned) length) < 0 || !pc->content.read(pc->content.from, pc->given[file].file, 0, text, size)) {
+		return false;
+	}
+	bool missing = false, its = false;
+	for (uint32_t at = 1; at + 4 <= size; at++) {
+		uint32_t from = at;
+		while (from && at - from < 8 && isalnum((unsigned char) text[from - 1])) {
+			from--;
+		}
+		if (strncasecmp(text + at, ".EXE", 4) || from == at || folder + (at - from) + 5 > sizeof(beside)) {
+			continue;
+		}
+		unsigned const all = (unsigned) snprintf(beside, sizeof(beside), "%.*s%.*s.EXE", (int) folder, path, (int) (at - from), text + from);
+		for (char* c = beside; *c; c++) {
+			*c = (char) toupper((unsigned char) *c);
+		}
+		bool const there = givenFind(pc, beside, all) >= 0;
+		missing |= !there;
+		its |= all == length && !strncmp(beside, path, length - 3);
+	}
+	return missing && its;
 }
 
 static int rank(const struct Pc* pc, const char* path) {
@@ -304,6 +358,12 @@ static int rank(const struct Pc* pc, const char* path) {
 		value -= letters == strlen(papers[n]) && !strncmp(name, papers[n], letters) ? 30 : 0;
 	}
 	value += letters == 4 && !strncmp(name, "GAME", 4) ? 8 : isInitials(pc->title, name, letters) || (!strcmp(dot, ".BAT") && startsTitle(pc, own, isInitials)) ? 8 : 0;
+	value += isShortened(pc->title, name, letters) ? 15 : 0;
+	int const file = pcOnCd(own) ? -1 : givenFind(pc, own, (unsigned) strlen(own));
+	uint32_t const size = file < 0 ? 0 : pc->given[file].size;
+	// The game's first letter and START, as a batch file of a few lines (a long one has a menu of papers to read)
+	value += letters == 6 && !strcmp(name + 1, "START.BAT") && *name == toupper((unsigned char) pc->title[!strncmp(pc->title, "The ", 4) ? 4 : 0]) && size < 128 ? 40 : 0;
+	value -= size && size <= 1024 && !strcmp(dot, ".COM") && startsMissing(pc, own, file) ? 10 : 0;
 	bool const forCard = letters > 3 && (!strncmp(dot - 3, "CGA", 3) || !strncmp(dot - 3, "EGA", 3));
 	value += inTitle(pc->title, name, letters) || (!strcmp(dot, ".BAT") && !forCard && startsTitle(pc, own, inTitle)) ? 20 : 0;
 	// A batch file for another card than this one's
