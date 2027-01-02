@@ -327,11 +327,16 @@ parent:
 	mov ax, [bp-16]
 	mov dx, [bp-10]
 	sti
+	// (And where, in the program's own segment)
+	lea cx, [bp-24]
+	mov di, cs:[0x2e]
 	pop bp
 	mov bx, ds
 	cmp dx, bx
 	check '&', e
 	cmp ax, 0x1234
+	check '&', e
+	cmp di, cx
 	check '&', e
 	// What the BIOS says of the model, and where programs look for that
 	push es

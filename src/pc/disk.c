@@ -377,6 +377,8 @@ static int rank(const struct Pc* pc, const char* path) {
 	for (unsigned n = 0; n < sizeof(papers) / sizeof(*papers); n++) {
 		value -= letters == strlen(papers[n]) && !strncmp(name, papers[n], letters) ? 30 : 0;
 	}
+	// (A sound card's driver is never the game, however deep that lies)
+	value -= !strncmp(name, "SBFMDRV.", 8) || !strncmp(name, "SBSIM.", 6) ? 130 : 0;
 	value += letters == 4 && !strncmp(name, "GAME", 4) ? 8 : isInitials(pc->title, name, letters) || isEveryInitial(pc->title, name, letters) || (!strcmp(dot, ".BAT") && startsTitle(pc, own, isInitials)) ? 8 : 0;
 	value += isShortened(pc->title, name, letters) ? 15 : 0;
 	int const file = pcOnCd(own) ? -1 : givenFind(pc, own, (unsigned) strlen(own));

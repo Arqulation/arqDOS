@@ -17,22 +17,32 @@ static int failures;
 static struct Pc pc;
 static uint8_t data[3000];
 static char const batch[] = "@echo off\r\nset WHO=you\r\necho one>r.txt\r\nif %WHO%==you echo two >>r.txt\r\nif %WHO%==me echo three>>r.txt\r\n"
-	"type r.txt > s.txt\r\ntype r.txt >>s.txt\r\necho unseen>nul\r\nsay>p.txt\r\nsay >>p.txt\r\nsay>nul\r\necho Hello %WHO% %0\r\nif exist data.bin goto there\r\necho missing\r\n:there\r\n"
+	"type r.txt > s.txt\r\ntype r.txt >>s.txt\r\necho unseen>nul\r\nsay>p.txt\r\nsay >>p.txt\r\nsay>nul\r\necho Hello %WHO% %0 %THEIRS%%LOST%\r\nif exist data.bin goto there\r\necho missing\r\n:there\r\n"
 	"test\r\nif errorlevel 4 echo four\r\nif errorlevel 3 echo three\a\r\ncall \"\"\r\nchoice /c:xYz Which\r\nif errorlevel = 3 echo no\r\nif not errorlevel 3 if errorlevel 2 echo second\r\ncd sub\r\n";
 // Says "nine" by AH=09h, "!" by 02h and "two" by 40h
 static uint8_t const sayProgram[] = {
 	0xba, 0x1b, 0x01, 0xb4, 0x09, 0xcd, 0x21, 0xb2, '!', 0xb4, 0x02, 0xcd, 0x21, 0xb4, 0x40, 0xbb, 0x01, 0x00, 0xb9, 0x03, 0x00, 0xba, 0x20, 0x01, 0xcd, 0x21, 0xc3,
 	'n', 'i', 'n', 'e', '$', 't', 'w', 'o',
 };
+// (What it sets is taken, but for folders that aren't there)
+static char const settings[] = "@echo off\r\nREM the game's\r\nset theirs=C:\\Sub\r\nSET LOST=C:\\NOWHERE\r\n";
 static struct { const char* name; const void* bytes; uint32_t size; } const files[] = {
 	{ "Go.bat", batch, sizeof(batch) - 1 }, { "test.com", dosProgram, sizeof(dosProgram) }, { "data.bin", data, sizeof(data) },
-	{ "say.com", sayProgram, sizeof(sayProgram) },
+	{ "say.com", sayProgram, sizeof(sayProgram) }, { "autoexec.bat", settings, sizeof(settings) - 1 },
 	{ "sub/", NULL, 0 }, { "sub/A long name.text", data, 5 }, { "sub/A long nose.text", data, 6 },
 };
 static const char* name(void* from, unsigned n) { return (void) from, files[n].name; }
 static int64_t size(void* from, unsigned n) { return (void) from, files[n].size; }
 static bool readFile(void* from, unsigned n, uint32_t at, void* to, uint32_t count) {
 	memcpy(to, (const uint8_t*) files[n].bytes + at, count);
+	return (void) from, true;
+}
+
+static const char* driven;            // the batch file beside the driver
+static const char* driverName(void* from, unsigned n) { return (void) from, n ? "sbfmdrv.com" : "go.bat"; }
+static int64_t driverSize(void* from, unsigned n) { return (void) from, n ? (int64_t) sizeof(sayProgram) : (int64_t) strlen(driven); }
+static bool driverRead(void* from, unsigned n, uint32_t at, void* to, uint32_t count) {
+	memcpy(to, (n ? sayProgram : (const uint8_t*) driven) + at, count);
 	return (void) from, true;
 }
 
@@ -93,7 +103,7 @@ int main(int argc, char** argv) {
 	pc.processor = argc > 1 ? (!strcmp(argv[1], "486") ? PC_80486 : !strcmp(argv[1], "386") ? PC_80386 : PC_80286) : PC_8088;
 	pcPower(&pc);
 	frames(220);
-	CHECK(strstr(look(), "Hello you GO.BAT\nchild") && strstr(screen, " key?\n"));
+	CHECK(strstr(look(), "Hello you GO.BAT C:\\Sub\nchild") && strstr(screen, " key?\n"));
 	if (failures) {
 		puts(screen);
 	}
@@ -165,6 +175,25 @@ int main(int argc, char** argv) {
 	}
 	free(state);
 	pcDestroy(&pc);
+
+	// Creative's FM driver (here what says "nine") beside the game: started first, once, unless the batch file does it or there's no such card
+	static const struct { const char* text; unsigned card, times; } drivers[] = {
+		{ "echo game\r\n", PC_SOUND_SB2, 1 }, { "sbfmdrv\r\necho game\r\n", PC_SOUND_SB2, 1 }, { "echo game\r\n", PC_SOUND_ADLIB, 0 },
+	};
+	for (unsigned n = 0; n < sizeof(drivers) / sizeof(*drivers); n++) {
+		driven = drivers[n].text;
+		struct PcContent const two = { .count = 2, .name = driverName, .size = driverSize, .read = driverRead };
+		CHECK(pcCreate(&pc, 1 << 20) && pcDiskGive(&pc, &two) && !strcmp(pc.program, "GO.BAT"));
+		pc.soundCard = (uint8_t) drivers[n].card;
+		pcPower(&pc);
+		frames(220);
+		unsigned times = 0;
+		for (const char* c = look(); (c = strstr(c, "nine!two")); c++) {
+			times++;
+		}
+		CHECK(times == drivers[n].times && strstr(screen, "game"));
+		pcDestroy(&pc);
+	}
 	puts(failures ? "FAILED" : "OK");
 	return failures != 0;
 }

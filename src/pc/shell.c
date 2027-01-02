@@ -6,6 +6,7 @@
 
 #include "service.h"
 
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1071,8 +1072,41 @@ static bool menuStart(struct Pc* pc) {
 	menuShow(pc);
 	return true;
 }
+// Creative's FM driver beside a program, or beside a batch file that doesn't name it: the game looks for it in memory and says no more than
+// that it isn't there, or plays no music. It is started first, once
+enum { STARTED_DRIVER = 2, HAS_DRIVER };
+static bool wantsDriver(struct Pc* pc, const char* path, char driver[PC_PATH]) {
+	const char* const slash = strrchr(path, '\\');
+	const char* const dot = strrchr(path, '.');
+	size_t const folder = slash ? (size_t) (slash + 1 - path) : 0;
+	if (pc->m.dos.started != 1 || pc->m.sound.card < PC_SOUND_SB2 || pcDriveOf(path) != 2 || !dot || (strcmp(dot, ".EXE") && strcmp(dot, ".BAT")) || folder + 12 > PC_PATH || pcDiskSetsUp(path)) {
+		return false;
+	}
+	if (!strcmp(dot, ".BAT")) {
+		char text[2048] = "";
+		struct PcInfo info;
+		int const file = pcDiskFind(pc, path);
+		if (!pcDiskInfo(pc, file, &info)) {
+			return false;
+		}
+		pcDiskRead(pc, file, 0, text, info.size < sizeof(text) - 1 ? info.size : sizeof(text) - 1);
+		for (char* c = text; *c; c++) {
+			*c = (char) toupper((unsigned char) *c);
+		}
+		if (strstr(text, "SBFMDRV")) {
+			return false;
+		}
+	}
+	memcpy(driver, path, folder);
+	strcpy(driver + folder, "SBFMDRV.COM");
+	return pcDiskFind(pc, driver) >= 0;
+}
 static enum Did startPath(struct Pc* pc, const char* path) {
 	struct PcDos* const d = &pc->m.dos;
+	char driver[PC_PATH];
+	bool const first = wantsDriver(pc, path, driver);
+	d->started = first ? STARTED_DRIVER : d->started;
+	path = first ? driver : path;
 	const char* const slash = strrchr(path, '\\');
 	memset(d->directory, 0, sizeof(d->directory));
 	if (slash) {
@@ -1135,7 +1169,48 @@ static bool menuKey(struct Pc* pc, uint16_t key) {
 
 // --- Its turn
 
+// DOS runs AUTOEXEC.BAT when it starts. Of a game's own only what it sets is taken, for what nothing is set yet: the rest is another PC's
+static void startsWith(struct Pc* pc) {
+	struct PcInfo info;
+	int const file = pcDiskFind(pc, "AUTOEXEC.BAT");
+	char text[2048] = "";
+	if (!pcDiskInfo(pc, file, &info) || info.attributes & PC_DIRECTORY) {
+		return;
+	}
+	pcDiskRead(pc, file, 0, text, info.size < sizeof(text) - 1 ? info.size : sizeof(text) - 1);
+	for (char* line = strtok(text, "\r\n\x1a"); line; line = strtok(NULL, "\r\n\x1a")) {
+		line += strspn(line, " \t@");
+		if (strncasecmp(line, "SET ", 4)) {
+			continue;
+		}
+		line += 4 + strspn(line + 4, " \t");
+		const char* const equals = strchr(line, '=');
+		char was[PC_LINE];
+		// (A folder has to be there)
+		bool const path = equals && (equals[1] & ~0x20) == 'C' && equals[2] == ':' && equals[3] == '\\';
+		if (!equals || equals == line || strchr(line, '%') || strlen(line) >= PC_LINE || variable(pc, line, (unsigned) (equals - line), was)) {
+			continue;
+		}
+		if (path && equals[4]) {
+			char folder[PC_PATH];
+			snprintf(folder, sizeof(folder), "%s", equals + 4);
+			for (char* c = folder; *c; c++) {
+				*c = (char) toupper((unsigned char) *c);
+			}
+			size_t const length = strlen(folder);
+			if (length && folder[length - 1] == '\\') {
+				folder[length - 1] = 0;
+			}
+			if (pcDiskFind(pc, folder) < 0) {
+				continue;
+			}
+		}
+		setVariable(pc, line);
+	}
+}
+
 void pcShellStart(struct Pc* pc) {
+	startsWith(pc);
 	pc->m.dos.echo = 1;
 	pc->m.dos.started = 0;
 	pc->m.dos.menu = pc->menu;
@@ -1166,6 +1241,15 @@ void pcShell(struct Pc* pc) {
 				}
 			} else {
 				d->menu = PC_MENU_NEVER;
+			}
+		} else if (d->started == STARTED_DRIVER && !d->pausing && !b) {
+			char chosen[PC_PATH] = "";
+			d->started = HAS_DRIVER;
+			if (d->menu != PC_MENU_NEVER) {
+				chosenRead(pc, chosen);
+			}
+			if (startPath(pc, chosen[0] ? chosen : pc->program) == STARTED) {
+				return;
 			}
 		} else if (d->pausing) {
 			if (!pcKeyWaiting(pc, &key)) {

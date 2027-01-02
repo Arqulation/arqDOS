@@ -11,7 +11,7 @@
 
 enum {
 	ROOT_PSP = 0x60, DOS_DATA = 0x70, FIRST_BLOCK = 0xb0,
-	LIST = 0x26, CRITICAL_FLAG = 3, IN_DOS = 4, MEDIA = 6, STACK = 0x200,
+	LIST = 0x26, CRITICAL_FLAG = 3, IN_DOS = 4, MEDIA = 6, STACK = 0x1f0,
 	// The 8088's DOS takes about the room a real one did, and the first program's image goes at 1000h; with memory to go high into it is
 	// smaller, and programs packed by EXEPACK, which fail in the first 64 KB, are loaded past them
 	FIRST_FREE = 0xfee, FIRST_HIGH_FREE = 0x500, PACKED_FROM = 0xff0,
@@ -2143,6 +2143,8 @@ static void dosKept(struct Pc* pc) {
 	}
 	uint16_t const segment = SEG(X86_SS), at = SP;
 	keep(pc);
+	// (And where they are: a program that ends goes back to its parent's. Loaders call DOS just for that before they start what they loaded)
+	farPut(pc, pc->m.dos.psp, 0x2e, segment, (uint16_t) (at - 18));
 	dos(pc);
 	if (SEG(X86_SS) == segment && SP == at) {
 		keep(pc);
@@ -2240,12 +2242,17 @@ void pcDosStart(struct Pc* pc) {
 	put16(pc, DOS_DATA, LIST + 0x10, 512);
 	put16(pc, DOS_DATA, LIST + 0x20, 0x0503);
 	uint16_t const first = pcHasDrivers(pc) ? FIRST_HIGH_FREE : FIRST_FREE;
+	// (The shell's own two, its prefix and its variables: programs that look for the variables go on from the one before its prefix)
+	block(pc, ROOT_PSP - 1, 'M', ROOT_PSP, PC_MASTER_ENV - 1 - ROOT_PSP);
+	block(pc, PC_MASTER_ENV - 1, 'M', ROOT_PSP, FIRST_BLOCK - PC_MASTER_ENV);
 	block(pc, FIRST_BLOCK, 'M', SYSTEM, (uint16_t) (first - FIRST_BLOCK - 1));
 	block(pc, first, 'Z', 0, (uint16_t) (memoryEnd(pc) - first - 1));
 	prefix(pc, ROOT_PSP, memoryEnd(pc), ROOT_PSP, PC_MASTER_ENV);
 	for (unsigned n = 0; n < 5; n++) {
 		put8(pc, ROOT_PSP, 0x18 + n, n < 3 ? 0 : (uint8_t) (n - 2));
 	}
+	// (The shell's errors are its own, and it is its own parent: programs go up through the parents until those two are one)
+	farPut(pc, ROOT_PSP, 0x12, ROOT_PSP, 0x50);
 	pcShellStart(pc);
 }
 

@@ -54,6 +54,8 @@ static const char* const sets[][7] = {
 	{ "BLOB.COM", "BALLS/SONG.EXE", "BALLS/BLOB.COM", "BALLS/BLOB.EXE" },
 	// (Somebody's, and what puts a game on the hard disk)
 	{ "BOOTS.EXE", "FEET/GBINSTAL.EXE", "FEET/BOOTS.EXE" },
+	// (The sound card's driver isn't the game)
+	{ "DEEP\\OTHER.EXE", "TUNE/SBFMDRV.COM", "TUNE/DEEP/OTHER.EXE", "TUNE/SB/SBFMDRV.COM" },
 	// (A loader has the game's name inside, and so has what changes it)
 	{ "MAKER.COM", "WAR/END.EXE", "WAR/MAKER.COM", "WAR/OPEN.DAT" },
 	{ "END.EXE", "WAR/END.EXE", "WAR/WARCRK.COM", "WAR/OPEN.DAT" },
