@@ -48,6 +48,7 @@ int pcDiskRank(const struct Pc* pc, const char* path);
 bool pcDiskSetsUp(const char* path);   // a program that sets a game up, by its name
 enum { PC_STORY = 20 };
 bool pcDiskStory(struct Pc* pc, const char* path, char out[PC_STORY]);   // what an interpreter is to be given; false for none
+bool pcDiskFloppyStory(struct Pc* pc, const char* path, char out[PC_STORY]);   // or a BASIC, from the floppy in A
 const char* pcDiskBasic(const char* name, unsigned turn);
 // Picks what starts, if nothing has been yet
 void pcDiskChoose(struct Pc* pc);

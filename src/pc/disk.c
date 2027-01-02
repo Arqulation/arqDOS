@@ -251,6 +251,8 @@ static int rank(const struct Pc* pc, const char* path) {
 	for (unsigned n = 0; n < sizeof(tools) / sizeof(*tools); n++) {
 		value -= !strncmp(name + (*name == '_'), tools[n], strlen(tools[n])) ? 50 : 0;
 	}
+	value -= *name == '_' ? 30 : 0;             // (put aside)
+	value += !strcmp(name, "SIERRA.COM") ? 10 : 0;
 	value -= strstr(name, "EDIT") ? 50 : 0;   // (a game's editor)
 	value -= !strcmp(name, "MRESET.COM") || !strcmp(name, "TRCOLOR.EXE") || !strncmp(name, "MOUSE.", 6) ? 130 : 0;   // (the mouse's own, and an interpreter's colours)
 	value -= dot - name > 3 && (!strncmp(dot - 3, "FIX", 3) || !strncmp(dot - 3, "CRK", 3)) ? 130 : 0;   // (run once, and even beside the folder of the game)
@@ -546,7 +548,7 @@ bool pcDiskStory(struct Pc* pc, const char* path, char out[PC_STORY]) {
 		if (strstr(players[player].kinds, ".Z3.") && (!version || version > 8)) {
 			continue;                // (every story starts with its version)
 		}
-		static const char* const first[] = { "MENU", "START", "MAIN", "GAME", "AUTO", "AUTOEXEC" };
+		static const char* const first[] = { "MENU", "START", "MAIN", "GAME", "AUTO", "AUTOEXEC", "BOOT" };
 		size_t const length = (size_t) (dot - own);
 		int value = 1 + (length > 1 && length <= wide && !strncmp(in, own, length < 4 ? length : 4) ? 2 : 0) + (inTitle(pc->title, own, length) ? 4 : isInitials(pc->title, own, length) ? 3 : 0);
 		for (unsigned i = 0; i < sizeof(first) / sizeof(*first); i++) {
@@ -571,6 +573,30 @@ const char* pcDiskBasic(const char* name, unsigned turn) {
 		is |= strlen(all[n]) == length && !strncasecmp(name, all[n], length);
 	}
 	return is && turn < 3 ? all[turn] : NULL;
+}
+// A BASIC without a listing beside it is for the one on the floppy in A: what starts the others there, or the largest
+bool pcDiskFloppyStory(struct Pc* pc, const char* path, char out[PC_STORY]) {
+	static const char* const first[] = { "BOOT", "AUTOEXEC", "MENU", "START" };
+	const char* const slash = strrchr(path, '\\');
+	const char* const name = slash ? slash + 1 : path;
+	struct PcFat const* const f = pcDriveOf(path) >= 2 && pcDiskBasic(name, 0) && !strstr(name, ".BAT") && pc->m.floppies.disks[0][0] ? pcFat(pc, 0) : NULL;
+	uint32_t most = 0;
+	for (unsigned n = 0; f && n < f->count; n++) {
+		const char* const own = f->files[n].path + 3;
+		const char* const dot = strrchr(own, '.');
+		if (!dot || strcmp(dot, ".BAS") || strchr(own, '\\')) {
+			continue;
+		}
+		uint32_t value = (f->files[n].size & 0xffffff) + 1;
+		for (unsigned i = 0; i < sizeof(first) / sizeof(*first); i++) {
+			value += strlen(first[i]) == (size_t) (dot - own) && !strncmp(first[i], own, (size_t) (dot - own)) ? 1 << 24 : 0;
+		}
+		if (value > most) {
+			most = value;
+			snprintf(out, PC_STORY, "%.12s", own);
+		}
+	}
+	return most != 0;
 }
 // Neither can be what is wanted
 static bool isNone(struct Pc* pc, const struct PcGiven* g) { return isForWindows(pc, g) || startsNothing(pc, g); }

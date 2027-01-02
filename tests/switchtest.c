@@ -36,12 +36,25 @@ static uint8_t const waits[] = {
 };
 
 static uint8_t image[737280];
+// Says which drive it is on and what it was given: mov ah,19h; int 21h; add al,'A'; then that and the line by INT 10h
+static uint8_t const tells[] = {
+	0xb4, 0x19, 0xcd, 0x21, 0x04, 'A', 0xbe, 0x81, 0x00, 0xb4, 0x0e, 0xcd, 0x10, 0xac, 0x3c, 0x0d, 0x75, 0xf7, 0xeb, 0xfe,
+};
 static bool floppy, waiting;
 static const char* name(void* from, unsigned n) { return (void) from, (void) n, floppy ? "game/DISK.IMA" : "game/GAME.COM"; }
 static int64_t size(void* from, unsigned n) { return (void) from, (void) n, floppy ? (int64_t) sizeof(image) : waiting ? (int64_t) sizeof(waits) : (int64_t) sizeof(program); }
 static bool readFile(void* from, unsigned n, uint32_t at, void* to, uint32_t count) {
 	(void) from, (void) n;
 	memcpy(to, (floppy ? image : waiting ? waits : program) + at, count);
+	return true;
+}
+
+// A BASIC, and the floppy with what it is for
+static const char* pairName(void* from, unsigned n) { return (void) from, n ? "game/DISK.IMA" : "game/GWBASIC.EXE"; }
+static int64_t pairSize(void* from, unsigned n) { return (void) from, n ? (int64_t) sizeof(image) : (int64_t) sizeof(tells); }
+static bool pairRead(void* from, unsigned n, uint32_t at, void* to, uint32_t count) {
+	(void) from;
+	memcpy(to, (n ? image : tells) + at, count);
 	return true;
 }
 
@@ -98,7 +111,30 @@ static void page(uint8_t processor, uint8_t kept) {
 	pcDestroy(&pc);
 }
 
+static void pair(void) {
+	struct PcContent const content = { .count = 2, .name = pairName, .size = pairSize, .read = pairRead };
+	makeDisk(false);
+	uint8_t* const root = image + 512 * 7;
+	memcpy(root + 32, "LARGE   BAS\x20", 12);
+	root[32 + 26] = 3, root[32 + 29] = 2;
+	memcpy(root + 64, "BOOT    BAS\x20", 12);
+	root[64 + 26] = 4, root[64 + 28] = 9;
+	CHECK(pcCreate(&pc, 1 << 20) && pcDiskGive(&pc, &content));
+	pc.processor = PC_8088;
+	pcPower(&pc);
+	for (unsigned n = 0; n < 250; n++) {
+		pcRunFrame(&pc);
+	}
+	char seen[11] = "";
+	for (unsigned n = 0; n < 10; n++) {
+		seen[n] = (char) pcRead8(&pc, 0xb8000 + n * 2);
+	}
+	CHECK(!strcmp(seen, "A BOOT.BAS"));
+	pcDestroy(&pc);
+}
+
 int main(void) {
+	pair();
 	page(PC_8088, 0x01);
 	page(PC_80386, 0x11);
 	static uint8_t const processors[] = { PC_80286, PC_80386, PC_80486, PC_PENTIUM_133 };

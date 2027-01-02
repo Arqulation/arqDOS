@@ -1083,6 +1083,12 @@ static enum Did startPath(struct Pc* pc, const char* path) {
 	d->drive = (uint8_t) pcDriveOf(path);
 	char story[PC_STORY + 1] = " ";
 	bool const has = pcDiskStory(pc, path, story + 1);
+	if (!has && pcDiskFloppyStory(pc, path, story + 1)) {
+		char whole[PC_PATH + 3];
+		snprintf(whole, sizeof(whole), "C:\\%s", path);
+		d->drive = 0;
+		return start(pc, whole, story, false);
+	}
 	return start(pc, slash ? slash + 1 : path, has ? story : "", false);
 }
 // A key in it; whether a program started
