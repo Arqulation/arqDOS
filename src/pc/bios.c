@@ -115,7 +115,7 @@ void pcServiceRom(uint8_t* rom) {
 	memcpy(rom + FONT_HIGH, pcFont + 128, 128 * 8);
 	static uint8_t const power[] = {
 		0xea, PC_SERVICES & 0xff, PC_SERVICES >> 8, 0x00, 0xf0,              // jmp f000:PC_BOOT's
-		'0', '1', '/', '0', '1', '/', '9', '0', 0xff,
+		'0', '1', '/', '0', '1', '/', '9', '2', 0xff,   // (some games keep to the PC they were put on, by this date)
 		0xfe, 0xff,                                                          // the model: a PC XT
 	};
 	memcpy(rom + POWER_AT, power, sizeof(power));

@@ -146,8 +146,8 @@ Check: a protected-mode CPU test program, then games that use DOS extenders.
 Done: the PC speaker, and in `src/pc/sound.c` the AdLib and the Sound Blaster 2.0, Pro 2 and 16 at port 220h, IRQ 7 or 5, DMA 1 and 5,
 from Creative's programming guide, with the YMF262 of `snd/opl4`. The 80286 and 80386 have the PC AT's second DMA controller for the
 16-bit channel. A test of our own (`tests/soundtest.c`) checks what is heard by its pitch and loudness; nothing was compared with a
-real card. The Pro's output filter is on until a program turns it off, and the 16's goes by the sampling rate. Not there: the input filters and tone controls, recording (it gives silence), MIDI, commands E2h and E3h, the Game
-Blaster's chips, and the second interrupt controller. The ADPCM formats aren't in the guide and no game has shown them right yet.
+real card. The Pro's output filter is on until a program turns it off, and the 16's goes by the sampling rate. Not there: the input filters and tone controls, recording (it gives silence), MIDI, the Game
+Blaster's chips, and the second interrupt controller's lines but for the clock chip's. The ADPCM formats aren't in the guide and no game has shown them right yet.
 
 The Tandy 1000 is a choice of graphics card: the CGA with the PCjr's palette, 16-colour modes and pages (`src/pc/cga.c`), the picture in
 the top 16 KB of the RAM, which leaves programs 624 KB, and its SN76496 at port C0h (`src/pc/speaker.c`), where a PC AT has its second

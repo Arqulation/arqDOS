@@ -699,7 +699,9 @@ static uint16_t load(struct Pc* pc, int file, const char* path, uint16_t environ
 		}
 	}
 	// Its memory: as much as it asks for, if it has to do with less
-	uint32_t const fixed = 0x10 + (bytes + 15) / 16;
+	// (DOS goes by whole pages, however full the last one is, and some programs count on what is over)
+	uint32_t const paged = exe && h.pages * 32u > h.paragraphs ? h.pages * 32u - h.paragraphs : (bytes + 15) / 16;
+	uint32_t const fixed = 0x10 + (paged > (bytes + 15) / 16 ? paged : (bytes + 15) / 16);
 	uint32_t const least = fixed + (exe ? h.least : 0x10), most = exe && (h.least || h.most) ? fixed + h.most : 0xffff;
 	uint16_t psp;
 	uint16_t taken[16];
@@ -1514,14 +1516,15 @@ static void attributes(struct Pc* pc) {
 	if (AL == 0) {
 		CX = info.attributes;
 		AX = CX;
-	} else if (AL == 1 && !(CX & 0x18) && !(info.attributes & PC_DIRECTORY)) {
-		if (CX != info.attributes) {
+	} else if (AL == 1 && !(CX & 0x18)) {
+		uint8_t const kept = info.attributes & PC_DIRECTORY;     // (a folder takes the others, and stays one)
+		if ((CX | kept) != info.attributes) {
 			file = changing(pc, file);
 			if (file < 0) {
 				fail(pc, E_ACCESS);
 				return;
 			}
-			pcDiskStamp(pc, file, info.date, info.time, CL & 0x27);
+			pcDiskStamp(pc, file, info.date, info.time, (uint8_t) ((CL & 0x27) | kept));
 		}
 	} else {
 		fail(pc, AL == 1 ? E_ACCESS : E_FUNCTION);

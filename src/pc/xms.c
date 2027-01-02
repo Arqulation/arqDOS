@@ -220,6 +220,7 @@ void pcXms(struct Pc* pc) {
 	struct PcXms* const x = &pc->m.xms;
 	struct PcXmsBlock* const b = block(pc, DX);
 	uint8_t error = 0;
+	bool const answers = AH == 0x0c || AH == 0x0e || AH == 0x10;   // in BX
 	switch (AH) {
 	case 0x00:
 		AX = 0x0200;
@@ -293,8 +294,8 @@ void pcXms(struct Pc* pc) {
 	default: error = X_NONE; break;
 	}
 	AX = !error;
-	if (error) {
-		BL = error;
+	if (error || !answers) {
+		BL = error;                  // (some programs look at it alone, so that it's 0 without one)
 	}
 }
 
