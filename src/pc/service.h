@@ -31,7 +31,7 @@ static inline int pcServiceAt(uint32_t ip) {
 	return ip >= PC_SERVICES && (n < PC_SERVICE_COUNT || n == PC_COMMAND || n == PC_INVALID) ? (int) n : -1;
 }
 void pcService(struct Pc* pc, int service);
-enum { PC_WAITING = 0x4a0 };                         // INT 15h's wait while a program goes on, in the BIOS's memory: 1 while there is one
+enum { PC_WAIT_LEFT = 0x49c, PC_WAITING = 0x4a0 };                         // INT 15h's wait while a program goes on, in the BIOS's memory: 1 while there is one
 void pcWaitOver(struct Pc* pc);
 
 // The CPU's registers

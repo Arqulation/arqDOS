@@ -318,6 +318,17 @@ parent:
 	mov ax, 0x8300
 	int 0x15
 	check '2', c
+	// What is left of it is counted down in the BIOS's memory
+	push es
+	mov ax, 0x40
+	mov es, ax
+	xor cx, cx
+5:	cmp word ptr es:[0x9c], 10000
+	jbe 6f
+	loop 5b
+6:	cmp word ptr es:[0x9c], 10000
+	pop es
+	check '6', be
 	xor cx, cx
 5:	cmp byte ptr [hooked], 0x81
 	loopne 5b

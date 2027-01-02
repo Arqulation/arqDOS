@@ -883,7 +883,14 @@ static void catchUp(void) {
 		if (now >= m->delay) {
 			pcWaitOver(on);
 		} else {
-			due = m->delay < due ? m->delay : due;
+			// What is left is counted down in the BIOS's memory, by 976 about 1024 times a second as the AT's clock chip has it done:
+			// some programs start the longest wait there is, and time themselves by that
+			uint32_t const count = (uint32_t) ((m->delay - now) * 22 / 315 / 976 * 976);
+			for (unsigned n = 0; n < 4; n++) {
+				on->ram[PC_WAIT_LEFT + n] = (uint8_t) (count >> n * 8);
+			}
+			uint64_t const next = count ? m->delay - (uint64_t) count * 315 / 22 + 1 : m->delay;
+			due = next < due ? next : due;
 		}
 	}
 }
